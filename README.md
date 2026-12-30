@@ -301,7 +301,7 @@ A change to the generated code belongs in
 
 ## License
 
-[MIT](LICENSE). The definitions in the section `Rattle` of
-[CrossCheck.lean](proof/BloodJit/CrossCheck.lean) are changed copies under the
-[Apache License 2.0](proof/licenses/rattle-LICENSE.txt), with their
-[notice](proof/licenses/rattle-NOTICE.txt).
+jit-blood is released under the [MIT License](LICENSE). The adapted Rattle definitions in
+[CrossCheck.lean](proof/BloodJit/CrossCheck.lean) are licensed under the
+[Apache License 2.0](licenses/rattle-LICENSE.txt). See the
+[third-party notices](THIRD-PARTY-NOTICES.md) for Blood and Rattle.
