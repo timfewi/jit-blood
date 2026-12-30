@@ -49,6 +49,11 @@ differential first='1' groups='16': build prove
 limits: build prove
     @scripts/limits.sh
 
+# Check that the JIT refuses programs that official Blood refuses.
+[group('Development')]
+acceptance: build
+    @scripts/acceptance.sh
+
 # ── Checks ────────────────────────────────────────────────────────────────────
 
 # Check, lint and test the workspace.
@@ -58,9 +63,9 @@ check:
     @blood --frozen lint
     @blood --frozen test
 
-# Include release tests, builds, proof, differential and limit tests.
+# Include release tests, builds, proof, differential, limit and acceptance tests.
 [group('Checks')]
 verify: check
     @blood --frozen test --release
-    @just limits differential
+    @just limits acceptance differential
     @nix flake check --no-write-lock-file .

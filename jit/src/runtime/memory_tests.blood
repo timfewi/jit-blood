@@ -1,0 +1,238 @@
+namespace jit_blood
+
+/// Why a run or a load is refused, or how it ends.
+priv fn attempt(source: str, hosts: Vec<HostFunction>, arguments: [u64], context: [u8], depth: u64, stack_limit: u64, answer: Request -> Answer) -> str needs { Memory, Code, std.Unsafe } fails { SourceError, UnknownEntry, std.os.Errno } {
+    let image = lower_with(source, hosts)?.image("main") catch {
+        Unsupported { reason } => return reason.clone()
+        _ => ?
+    }
+    let loaded = load(image, depth, stack_limit) catch {
+        Unsupported { reason } => return reason.clone()
+        _ => ?
+    }
+    defer release(move loaded)?
+    let end = loaded.run_with(arguments, context, FUEL, answer) catch {
+        Unsupported { reason } => return reason.clone()
+        BadArguments { reason } => return reason.clone()
+        BadAnswer { reason } => return reason.clone()
+    }
+    match end.outcome {
+        .Returned(value) => "$value"
+        .Trapped(trap) => trap.name()
+    }
+}
+
+test "sizes grow to whole pages" {
+    for case in [(0u64, 0u64), (1, 4096), (4095, 4096), (4096, 4096), (4097, 8192), (1 << 40, 1 << 40), ((1 << 40) + 1, (1 << 40) + 4096)] {
+        let (bytes, pages) = case
+        assert whole_pages(bytes) == pages
+    }
+}
+
+test "arguments are checked against the parameters" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(a: u64, d: [u8], b: u8, c: bool) -> u64 { a + b.to_u64() + d.len() + if c { 1 } else { 0 } }"
+            let cases = [
+                ([1u64, 255, 1], "259"), ([1, 256, 1], "argument 2 is not a u8"), ([1, 0, 2], "argument 3 is not a bool"), ([0, std.u64.MAX, 9], "argument 2 is not a u8")
+                ([std.u64.MAX, 0, 0], "integer_overflow")
+            ]
+            for case in cases {
+                let (arguments, end) = case
+                assert attempt(source, [], arguments, "xy", 1, STACK_LIMIT) { _ => .Done }? == end
+            }
+            assert attempt(source, [], [1, 2], "xy", 1, STACK_LIMIT) { _ => .Done }? == "expected 3 arguments, got 2"
+            assert attempt(source, [], [1, 2, 0, 0], "xy", 1, STACK_LIMIT) { _ => .Done }? == "expected 3 arguments, got 4"
+            assert attempt("fn main() { }", [], [1], "", 1, STACK_LIMIT) { _ => .Done }? == "expected 0 arguments, got 1"
+        }
+    }
+}
+
+test "a context for a `str` has to be valid UTF-8" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let bad: Vec<Vec<u8>> = [[0x80], [0xC3], [0xC0, 0x80], [0xED, 0xA0, 0x80], [0xF5, 0x80, 0x80, 0x80], [97, 0xFF, 97]]
+            for context in bad {
+                assert attempt("fn main(s: str) -> u64 { s.len() }", [], [], context, 1, STACK_LIMIT) { _ => .Done }? == "the context is not valid UTF-8"
+                assert attempt("fn main(s: [u8]) -> u64 { s.len() }", [], [], context, 1, STACK_LIMIT) { _ => .Done }? == "${context.len()}"
+            }
+            assert attempt("fn main(s: str) -> u64 { s.len() }", [], [], "\u{10ffff}\u{e9}", 1, STACK_LIMIT) { _ => .Done }? == "6"
+        }
+    }
+}
+
+test "a program that asks needs a host" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower_with("fn main(n: u64) -> u64 { if n > 0 { ask(n, 0) } else { 7 } }", host_functions())?.image("main")?, 1, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([0], [], FUEL)?.outcome == .Returned(7)
+            let reason = try {
+                let _ = loaded.run([1], [], FUEL)?
+                "none"
+            } catch {
+                Unsupported { reason } => reason
+                BadArguments { reason } => reason
+            }
+            assert reason == "the program calls a function of the host"
+            assert loaded.run([0], [], FUEL)?.outcome == .Returned(7)
+        }
+    }
+}
+
+test "every kind of answer is checked against the result of its function" {
+    let names = ["u64", "u8", "bool", "[u8]", "()"]
+    let results: [Type; 5] = [.U64, .U8, .Bool, .Bytes, .Unit]
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for i in 0..5 {
+                let hosts: Vec<HostFunction> = [HostFunction { name: "give", parameters: [], result: results[i] }]
+                let source = if i == 3 { "fn main() -> u64 { give().len() }" } else if i == 4 { "fn main() -> u64 { give(); 9 }" } else { "fn main() -> ${names[i]} { give() }" }
+                let wrong = "the answer of `give` is not a ${names[i]}"
+                assert attempt(source, hosts, [], "", 1, STACK_LIMIT) { _ => .Done }? == if i == 4 { "9" } else { wrong }
+                assert attempt(source, hosts, [], "", 1, STACK_LIMIT) { _ => .Number(1) }? == if i < 3 { "1" } else { wrong }
+                assert attempt(source, hosts, [], "", 1, STACK_LIMIT) { _ => .Number(2) }? == if i < 2 { "2" } else { wrong }
+                assert attempt(source, hosts, [], "", 1, STACK_LIMIT) { _ => .Number(256) }? == if i < 1 { "256" } else { wrong }
+                assert attempt(source, hosts, [], "", 1, STACK_LIMIT) { _ => .Text([1, 2, 3]) }? == if i == 3 { "3" } else { wrong }
+            }
+        }
+    }
+}
+
+test "answers of a run follow each other and end with it" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let hosts: Vec<HostFunction> = [HostFunction { name: "give", parameters: [.U64], result: .Bytes }]
+            let loaded = load(lower_with("fn main(d: [u8], n: u64) -> [u8] {\n    let a = give(n)\n    let b = give(n + 1)\n    let c = give(0)\n    let s: [u8] = \"xyz\"\n    if a[0] == 'a' && b[n] == 'b' && c.is_empty() && s[1] == 'y' && d[0] == 'd' { b } else { a }\n}", hosts)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            for n in 1..40 {
+                let end = loaded.run_with([n], "d", FUEL) { request =>
+                    let count = request.arguments[0]
+                    .Text([if count == n { 'a' } else { 'b' } for _ in 0..count])
+                }?
+                assert end.text() == std.bytes.of_str("b".repeat(n + 1))
+                assert loaded.answers.len() == 2 * n + 1
+            }
+        }
+    }
+}
+
+test "a report has a text only for a result that is one" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            assert report("fn main(d: [u8]) -> u64 { d.len() }", [], "abc", FUEL, 1)?.text().is_empty()
+            assert report("fn main(d: [u8]) -> [u8] { d[9..] }", [], "abc", FUEL, 1)?.text().is_empty()
+            assert report("fn main(d: [u8]) -> [u8] { d[3..] }", [], "abc", FUEL, 1)?.text().is_empty()
+            assert report("fn main(d: [u8]) -> [u8] { d[1..] }", [], "abc", FUEL, 1)?.text() == b"bc"
+            assert report("fn main() -> [u8] { \"abc\" }", [], "", FUEL, 1)?.text() == b"abc"
+        }
+    }
+}
+
+test "the stack limit is exact" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let refused = "the call depth needs more stack memory than allowed"
+            for source in ["fn main() -> u64 { 7 }", "fn main(a: u64, b: u64) -> u64 { let c = a; let d = b; 7 + c * 0 + d * 0 }"] {
+                let image = lower(source)?.image("main")?
+                let arguments: Vec<u64> = [1 for _ in 0..image.arity]
+                for depth in [0u64, 1, 10, 1000] {
+                    let bytes = 8 * (image.arity + image.frame * (depth + 1))
+                    assert attempt(source, [], arguments, "", depth, bytes) { _ => .Done }? == "7"
+                    assert attempt(source, [], arguments, "", depth, bytes + 7) { _ => .Done }? == "7"
+                    assert attempt(source, [], arguments, "", depth, bytes - 1) { _ => .Done }? == refused
+                }
+                assert attempt(source, [], arguments, "", 0, 0) { _ => .Done }? == refused
+                for depth in [SLOT_LIMIT / 2 + 1, SLOT_LIMIT, std.u64.MAX] {
+                    assert attempt(source, [], arguments, "", depth, std.u64.MAX) { _ => .Done }? == refused
+                }
+            }
+        }
+    }
+}
+
+/// The permissions of the page at an address, or none if nothing is mapped there.
+priv fn permissions(address: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    for line in std.sys.Fs.read_text("/proc/self/maps")?.lines() {
+        let words = line.split(" ")
+        let ends = words[0].split("-")
+        let from: u64 = 0
+        for c in std.bytes.of_str(ends[0]) { from = from * 16 + digit_value(c) }
+        let to: u64 = 0
+        for c in std.bytes.of_str(ends[1]) { to = to * 16 + digit_value(c) }
+        if address >= from && address < to { return words[1].clone() }
+    }
+    "none"
+}
+
+/// Checks the pages of a loaded program and returns addresses in all of them.
+priv fn mapped_pages() -> Vec<u64> needs { std.sys.Fs, Memory, Code, std.Unsafe } fails { SourceError, UnknownEntry, Unsupported, BadArguments, std.os.Errno, std.sys.IoError, std.Malformed } {
+    let loaded = load(lower("fn main(n: u64) -> u64 { n * 2 }")?.image("main")?, 5000, STACK_LIMIT)?
+    defer release(move loaded)?
+    assert loaded.run([21], [], FUEL)?.outcome == .Returned(42)
+    let code = loaded.code
+    let stack = loaded.stack
+    let last = stack + loaded.stack_bytes - 1
+    for at in [code, code + loaded.code_bytes - 1] { assert permissions(at)? == "r-xp" }
+    for at in [stack, stack + PAGE - 1] { assert permissions(at)? == "---p" }
+    for at in [stack + PAGE, loaded.block, last] { assert permissions(at)? == "-w-p" }
+    assert loaded.block % 8 == 0 && loaded.block + 8 * BLOCK_WORDS == last + 1
+    assert loaded.block - 8 * loaded.arity - 8 * 5001 * 2 - SIGNAL_SLACK >= stack + PAGE
+    [code, stack, stack + PAGE, last]
+}
+
+test "no page is writable and executable, and a guard page ends the stack" {
+    provide { std.sys.Host } {
+        provide { std.Unsafe } {
+            provide { Memory, Code } {
+                for at in mapped_pages()? { assert permissions(at)? == "none" }
+            }
+        }
+    }
+}
+
+test "the mapped code is the image with its entries behind it" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let image = lower("fn main(d: [u8]) -> u64 { d.count_byte('a') }")?.image("main")?
+            let loaded = load(image, 1, STACK_LIMIT)?
+            defer release(move loaded)?
+            let mapped = std.ffi.MutPtr.from_raw<u8>(loaded.code)
+            for i in 0..image.code_size() { assert mapped.read_at(i) == image.bytes.byte(i) }
+            let offset = loaded.stubs - loaded.code
+            assert offset % 16 == 0 && offset >= image.code_size() && offset < image.code_size() + 16
+            for i in 0..STUBS.len() { assert mapped.read_at(offset + i) == STUBS[i] }
+            for case in [(START_ENTRY, 0u64), (RESUME_ENTRY, RESUME)] {
+                let (entry, target) = case
+                let start: [u8; 5] = [0xF3, 0x0F, 0x1E, 0xFA, 0xE9]
+                for i in 0..5 { assert mapped.read_at(offset + entry + i) == start[i] }
+                let distance: u64 = 0
+                for i in 0..4 { distance |= mapped.read_at(offset + entry + 5 + i).to_u64() << (8 * i) }
+                assert (offset + entry + 9 + distance) % 0x1_0000_0000 == target
+            }
+            for i in offset + STUB_BYTES..loaded.code_bytes { assert mapped.read_at(i) == 0 }
+        }
+    }
+}
+
+test "programs are independent of each other" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let first = load(lower("fn main(n: u64) -> u64 { if n == 0 { 1 } else { n * main(n - 1) } }")?.image("main")?, 30, STACK_LIMIT)?
+            defer release(move first)?
+            let second = load(lower_with("fn main(n: u64) -> u64 { ask(n, 1) * 2 }", host_functions())?.image("main")?, 1, STACK_LIMIT)?
+            defer release(move second)?
+            for n in 1..15 {
+                let expected: u64 = 1
+                for i in 1..=n - 1 { expected *= i }
+                let end = second.run_with([n], [], FUEL) { request =>
+                    match first.run([request.arguments[0] - request.arguments[1]], [], FUEL)?.outcome {
+                        .Returned(value) => .Number(value)
+                        _ => .Done
+                    }
+                }?
+                assert end.outcome == .Returned(2 * expected)
+            }
+        }
+    }
+}

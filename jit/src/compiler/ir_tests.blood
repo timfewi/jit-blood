@@ -1,0 +1,274 @@
+namespace jit_blood
+
+/// One node of every kind above three literals, a condition and two argument lists.
+priv fn every_node() -> Program {
+    let p = Program.new([1])
+    for value in [5u64, 6, 7] { let _ = p.add(.Lit(value)) }
+    let condition = p.add(.CndTerm(0))
+    let empty = p.add(.ArgNil)
+    let one = p.add(.ArgCons(1, empty))
+    let nodes: Vec<Node> = [.Var(0), .CtxLen, .CtxAt(1), .Bin(.Add, 1, 2), .Set(0, 2), .Seq(0, 1), .Ite(condition, 1, 2), .Loop(condition, 1), .Ret(2), .Brk, .Cont, .Stop(.Bounds), .Call(0, one), .Host(0, one), .CndCompare(.Less, 0, 1), .CndAnd(condition, condition)]
+    for node in nodes { let _ = p.add(node) }
+    p.functions.push(Function { name: "main", arity: 1, locals: 1, body: 0 })
+    p
+}
+
+const OPERATORS: [BinOp; 16] = [.Add, .Sub, .Mul, .Div, .Rem, .And, .Or, .Xor, .Shl, .Shr, .Compare(.Equal), .Compare(.NotEqual), .Compare(.Less), .Compare(.LessEqual), .Compare(.Greater), .Compare(.GreaterEqual)]
+
+/// Numbers around every limit that an operator has.
+const NUMBERS: [u64; 17] = [0, 1, 2, 3, 63, 64, 65, 255, 256, 4_294_967_295, 4_294_967_296, 4_294_967_297, 9_223_372_036_854_775_807, 9_223_372_036_854_775_808, 9_223_372_036_854_775_809, 18_446_744_073_709_551_614, 18_446_744_073_709_551_615]
+
+test "the arena keeps size, stack words and nesting of every node" {
+    let p = every_node()
+    let expected = [
+        (10u64, 0u64, 1u64), (10, 0, 1), (10, 0, 1), (19, 0, 2), (0, 0, 1), (12, 1, 2)
+        (7, 0, 1), (3, 0, 1), (24, 0, 2), (29, 1, 2), (17, 0, 2), (20, 0, 2), (44, 0, 3), (74, 0, 3), (15, 0, 2)
+        (15, 0, 1), (15, 0, 1), (5, 0, 1), (63, 1, 3), (50, 2, 3), (29, 1, 2), (38, 0, 3)
+    ]
+    assert p.nodes.len() == expected.len()
+    for i in 0..expected.len() {
+        let (size, need, depth) = expected[i]
+        assert p.sizes[i] == size
+        assert p.needs[i] == need
+        assert p.depths[i] == depth
+    }
+    assert p.is_well_formed()
+}
+
+test "only operands that load in one instruction are atoms" {
+    let p = every_node()
+    for i in 0..p.nodes.len() {
+        let size = atom_size(p.nodes[i])
+        let is_atom = p.nodes[i] is .Lit(_) || p.nodes[i] is .Var(_) || p.nodes[i] is .CtxLen
+        assert size is .Some(_) == is_atom
+        assert p.right_size(i) == if is_atom { p.sizes[i] } else { p.sizes[i] + 7 }
+    }
+}
+
+test "a tampered arena is not well-formed" {
+    let count = every_node().nodes.len()
+    for i in 0..count {
+        let sizes = every_node()
+        sizes.sizes[i] += 1
+        assert !sizes.is_well_formed()
+        let needs = every_node()
+        needs.needs[i] += 1
+        assert !needs.is_well_formed()
+        let depths = every_node()
+        depths.depths[i] -= 1
+        assert !depths.is_well_formed()
+    }
+    let short = every_node()
+    let _ = short.needs.pop()?
+    assert !short.is_well_formed()
+    let longer = every_node()
+    longer.sizes.push(0)
+    assert !longer.is_well_formed()
+    let shallow = every_node()
+    let _ = shallow.depths.pop()?
+    assert !shallow.is_well_formed()
+}
+
+test "children precede their parents and have the right kind" {
+    let term: u64 = 0
+    let condition: u64 = 1
+    let list: u64 = 2
+    let cases: Vec<(Node, bool)> = [
+        (.CtxAt(term), true), (.CtxAt(condition), false), (.CtxAt(list), false)
+        (.Bin(.Add, term, term), true), (.Bin(.Add, condition, term), false), (.Bin(.Add, term, list), false)
+        (.Set(0, term), true), (.Set(0, condition), false), (.Set(std.u64.MAX, term), false), (.Var(std.u64.MAX), false)
+        (.Seq(term, term), true), (.Seq(list, term), false), (.Seq(term, condition), false)
+        (.Ite(condition, term, term), true), (.Ite(condition, condition, term), false), (.Ite(condition, term, list), false), (.Ite(term, term, term), false)
+        (.Loop(condition, term), true), (.Loop(term, term), false), (.Loop(condition, condition), false)
+        (.Ret(term), true), (.Ret(list), false), (.Brk, true), (.Cont, true), (.Stop(.Fuel), true)
+        (.CndTerm(term), false), (.CndCompare(.Equal, term, term), false), (.CndAnd(condition, condition), false), (.ArgCons(term, list), false)
+    ]
+    for case in cases {
+        let (node, accepted) = case
+        assert with_body(node).is_well_formed() == accepted
+    }
+    for node in [Node.CndTerm(condition), .CndCompare(.Less, term, condition), .CndCompare(.Less, list, term), .CndAnd(condition, term), .CndAnd(term, condition), .ArgCons(term, term), .ArgCons(condition, list), .ArgCons(list, list)] {
+        let p = with_body(.Lit(1))
+        assert p.is_well_formed()
+        let _ = p.add(node)
+        assert !p.is_well_formed()
+    }
+}
+
+test "a node cannot point at itself or a later one" {
+    for index in [3u64, 4, std.u64.MAX] {
+        for node in [Node.CtxAt(index), .Bin(.Add, index, 0), .Bin(.Add, 0, index), .Seq(0, index), .Ite(1, 0, index), .Loop(index, 0), .Ret(index), .Set(0, index), .Call(0, index)] {
+            let p = with_body(.Lit(1))
+            p.nodes[3] = node
+            assert !p.is_well_formed() && !assembles(p)
+        }
+    }
+}
+
+test "calls pass as many arguments as their function takes" {
+    for arity in 0..4 {
+        for count in 0..4 {
+            let p = Program.new([arity])
+            let value = p.add(.Lit(1))
+            let list = p.add(.ArgNil)
+            for _ in 0..count { list = p.add(.ArgCons(value, list)) }
+            p.functions.push(Function { name: "f", arity, locals: arity, body: value })
+            assert p.is_well_formed()
+            let host = p.add(.Host(0, list))
+            assert p.is_well_formed() == (arity == count)
+            p.functions[0].body = host
+            assert p.is_well_formed() == (arity == count)
+            let q = Program.new([])
+            let one = q.add(.Lit(1))
+            let arguments = q.add(.ArgNil)
+            for _ in 0..count { arguments = q.add(.ArgCons(one, arguments)) }
+            let _ = q.add(.Call(0, arguments))
+            assert !q.is_well_formed()
+            q.functions.push(Function { name: "f", arity, locals: arity + 1, body: one })
+            assert q.is_well_formed() == (arity == count)
+        }
+    }
+}
+
+test "folding agrees with the machine for every operator" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for op in OPERATORS {
+                let code = Program.new([])
+                let left = code.add(.Var(0))
+                let right = code.add(.Var(1))
+                let body = code.add(.Bin(op, left, right))
+                code.functions.push(Function { name: "main", arity: 2, locals: 2, body })
+                let module = Module { program: move code, texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64, .U64]], results: [.U64] }
+                let loaded = load(build_image(module, 0)?, 1, STACK_LIMIT)?
+                defer release(move loaded)?
+                for x in NUMBERS {
+                    for y in NUMBERS {
+                        let p = Program.new([])
+                        let a = p.add(.Lit(x))
+                        let b = p.add(.Lit(y))
+                        let folded = p.constants[p.add(.Bin(op, a, b))]
+                        let end = loaded.run([x, y], [], FUEL)?.outcome
+                        if op is .Compare(_) {
+                            assert folded is .None && (end == .Returned(0) || end == .Returned(1))
+                        } else if folded is .Some(value) {
+                            assert end == .Returned(value)
+                        } else {
+                            assert end is .Trapped(_)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "comparisons order the whole range of numbers" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for (sign, op) in [("==", 0u64), ("!=", 1), ("<", 2), ("<=", 3), (">", 4), (">=", 5)] {
+                let loaded = load(lower("fn main(x: u64, y: u64) -> u64 { let v = x $sign y; if x $sign y { if v { 1 } else { 2 } } else { if v { 3 } else { 0 } } }")?.image("main")?, 1, STACK_LIMIT)?
+                defer release(move loaded)?
+                for i in 0..NUMBERS.len() {
+                    for j in 0..NUMBERS.len() {
+                        let holds = match op {
+                            0 => i == j
+                            1 => i != j
+                            2 => i < j
+                            3 => i <= j
+                            4 => i > j
+                            _ => i >= j
+                        }
+                        assert loaded.run([NUMBERS[i], NUMBERS[j]], [], FUEL)?.outcome == .Returned(if holds { 1 } else { 0 })
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "only literals and operators on them have a constant" {
+    let p = every_node()
+    for i in 0..p.nodes.len() {
+        let expected: Option<u64> = match p.nodes[i] {
+            .Lit(value) => .Some(value)
+            .Bin(_, _, _) => .Some(13)
+            _ => .None
+        }
+        assert p.constants[i] == expected
+    }
+    let kept = p.unfolded(0)
+    assert kept != 0 && p.constants[kept] is .None && p.nodes[kept] is .Lit(5) && p.constants[0] == .Some(5)
+    assert p.unfolded(kept) == kept
+    let sum = p.add(.Bin(.Add, 0, kept))
+    assert p.constants[sum] is .None
+}
+
+test "sizes stop at the largest number" {
+    let p = with_body(.Lit(1))
+    let last: u64 = 3
+    for _ in 0..70 { last = p.add(.Seq(last, last)) }
+    assert p.sizes[last] == std.u64.MAX && p.sizes[last - 9] == std.u64.MAX && p.sizes[last - 10] == 10 << 60
+    assert p.sizes[last - 62] == 2560
+    assert p.needs[last] == 0 && p.depths[last] == 71
+    p.functions[0].body = last
+    assert p.function_size(0) == std.u64.MAX && p.longest_pass() == std.u64.MAX
+}
+
+test "a frame holds the return address, the old frame, locals and temporaries" {
+    let p = every_node()
+    let host = p.nodes.len() - 3
+    for case in [(1u64, 1u64, 0u64, 2u64), (0, 0, 0, 2), (2, 5, 0, 5), (1, 1, host, 4), (0, 7, host, 11), (std.u64.MAX, std.u64.MAX, 0, 2)] {
+        let (arity, locals, body, words) = case
+        p.functions[0] = Function { name: "main", arity, locals, body }
+        assert p.frame_words(0) == words
+        assert p.largest_frame() == words
+    }
+    assert p.frame_words(1) == 0 && p.function_size(1) == 0
+    p.functions.push(Function { name: "wide", arity: 0, locals: 30, body: 0 })
+    assert p.largest_frame() == 32
+}
+
+test "the longest pass takes one branch of two" {
+    let p = Program.new([])
+    let short = p.add(.Lit(1))
+    let long = p.add(.CtxAt(short))
+    let condition = p.add(.CndTerm(short))
+    let bodies: Vec<(Node, u64)> = [(.Lit(1), 10), (.Ite(condition, long, short), 19 + 24 + 5), (.Ite(condition, short, long), 19 + 24), (.Seq(long, long), 48), (.Loop(condition, long), 45 + 19 + 24)]
+    p.functions.push(Function { name: "main", arity: 0, locals: 3, body: 0 })
+    for case in bodies {
+        let (node, bytes) = case
+        p.functions[0].body = p.add(node)
+        assert p.longest_pass() == 21 + 6 + bytes
+        assert p.longest_pass() <= p.function_size(0)
+    }
+    p.functions.push(Function { name: "short", arity: 0, locals: 0, body: short })
+    assert p.longest_pass() == 27 + 88
+}
+
+test "an empty program has no frame and no code" {
+    let p = Program.new([])
+    assert p.is_well_formed() && p.is_certifiable()
+    assert p.largest_frame() == 0 && p.longest_pass() == 0
+    assert !assembles(p)
+}
+
+test "the children of a node are its operands in order" {
+    let p = every_node()
+    for i in 0..p.nodes.len() {
+        let expected: [Option<u64>; 3] = match p.nodes[i] {
+            .CtxAt(_) => [.Some(1), .None, .None]
+            .Bin(_, _, _) => [.Some(1), .Some(2), .None]
+            .Set(_, _) | .Ret(_) => [.Some(2), .None, .None]
+            .Seq(_, _) | .CndCompare(_, _, _) => [.Some(0), .Some(1), .None]
+            .Ite(_, _, _) => [.Some(3), .Some(1), .Some(2)]
+            .Loop(_, _) => [.Some(3), .Some(1), .None]
+            .Call(_, _) | .Host(_, _) => [.Some(5), .None, .None]
+            .ArgCons(_, _) => [.Some(1), .Some(4), .None]
+            .CndTerm(_) => [.Some(0), .None, .None]
+            .CndAnd(_, _) => [.Some(3), .Some(3), .None]
+            _ => [.None, .None, .None]
+        }
+        assert children(p.nodes[i]) == expected
+    }
+}

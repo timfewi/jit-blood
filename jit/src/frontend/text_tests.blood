@@ -1,0 +1,270 @@
+namespace jit_blood
+
+/// A context whose bytes come from a few letters, so that searches often succeed.
+priv fn letters_of(mut c: Chooser, letters: [u8], limit: u64) -> Vec<u8> {
+    [letters[draw(mut c, letters.len())] for _ in 0..draw(mut c, limit)]
+}
+
+const LETTERS: [u8] = b"aab"
+const SPACES: [u8] = b"a \t\n\r\x0b\x0c\x00\x1f!"
+
+test "address and length of a text share a word" {
+    for address in [0u64, 1, ANSWERS - 1, ANSWERS, TEXTS, LENGTH] {
+        for length in [0u64, 1, 255, 1_073_741_824, LENGTH] {
+            assert unpacked(packed(address, length)) == (address, length)
+        }
+    }
+    assert packed(1, 0) == 4_294_967_296 && packed(0, 7) == 7
+    assert ANSWERS < TEXTS && TEXTS + SOURCE_LIMIT <= LENGTH + 1
+}
+
+test "the library has the names of its functions" {
+    let expected = ["count_byte", "ends_with", "eq", "find", "find_byte", "is_space", "next_line", "starts_with", "trim_ascii", "trim_ascii_end", "trim_ascii_start"]
+    assert LIBRARY_NAMES.len() == expected.len()
+    for name in expected {
+        assert is_library_name(name)
+        assert LIBRARY.contains("fn $name(")
+    }
+    for name in ["", "contains", "require", "len", "find_", "trim", "is_empty", "std", "Eq"] { assert !is_library_name(name) }
+    for name in ["starts_with", "ends_with", "contains", "eq"] { assert is_string_method(name) }
+    for name in ["", "find", "find_byte", "trim_ascii", "len", "next_line", "Contains"] { assert !is_string_method(name) }
+}
+
+test "parts of a text keep its word" {
+    for address in [0u64, 5, TEXTS] {
+        for length in [0u64, 6, 1000] {
+            for from in 0..=larger(3, 3) {
+                for to in from..=6 {
+                    let p = Program.new([])
+                    let word = packed(address, length)
+                    let literal = p.add(.Lit(word))
+                    let variable = p.add(.Var(0))
+                    let first = p.add(.Lit(from))
+                    let last = p.add(.Lit(to))
+                    for text in [literal, variable] {
+                        let nodes = [p.length(text), p.address(text), p.part(text, first, last), p.lower_half(text), p.upper_half(text)]
+                        let values = [length, address, packed(address + from, to - from), length, address]
+                        for i in 0..nodes.len() {
+                            p.functions = [Function { name: "f", arity: 1, locals: 1, body: nodes[i] }]
+                            assert p.is_well_formed()
+                            let (_, end) = run_reference(p, [word], [], 0, 0)
+                            assert end == .Returned(values[i])
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "the context itself starts at zero" {
+    let p = Program.new([])
+    let text = p.add(.CtxLen)
+    assert p.length(text) == text && p.nodes[p.address(text)] is .Lit(0)
+    let one = p.add(.Lit(1))
+    let three = p.add(.Lit(3))
+    p.functions = [Function { name: "f", arity: 0, locals: 0, body: p.part(text, one, three) }]
+    let (_, end) = run_reference(p, [], "abcd", 0, 0)
+    assert end == .Returned(packed(1, 2))
+}
+
+test "a guard keeps the value or ends the program" {
+    for (value, end) in [(1u64, Outcome.Returned(9)), (0, Outcome.Trapped(.Contract))] {
+        let p = Program.new([])
+        let term = p.add(.Lit(value))
+        let condition = p.add(.CndTerm(term))
+        let nine = p.add(.Lit(9))
+        p.functions = [Function { name: "f", arity: 0, locals: 0, body: p.guarded(condition, nine, .Contract) }]
+        let (_, found) = run_reference(p, [], [], 0, 0)
+        assert found == end
+    }
+}
+
+test "the reader of strings returns every byte at its address" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for length in [1u64, 2, 7, 8, 9, 15, 16, 17, 24, 63, 64, 65, 200] {
+                let texts: Vec<u8> = [((i * 37 + length) % 255 + 1).to_u8() for i in 0..length]
+                let p = Program.new([])
+                p.add_text_reader(texts)
+                assert p.is_well_formed() && p.functions.len() == 1
+                let module = Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64]], results: [.U64] }
+                let loaded = load(build_image(module, 0)?, 1, STACK_LIMIT)?
+                defer release(move loaded)?
+                for i in 0..length {
+                    let (_, end) = run_reference(p, [TEXTS + i], [], 0, 0)
+                    assert end == .Returned(texts[i].to_u64())
+                    assert loaded.run([TEXTS + i], [], 0)?.outcome == end
+                }
+            }
+        }
+    }
+}
+
+/// Runs `main` for a text and two numbers.
+priv fn searched(mut loaded: Loaded, text: [u8], from: u64, to: u64) -> Outcome needs { Code, std.Unsafe } fails { BadArguments, Unsupported } {
+    loaded.run([from, to], text, FUEL)?.outcome
+}
+
+priv fn loaded_search(body: str) -> Loaded needs { Memory, std.Unsafe } fails { SourceError, UnknownEntry, Unsupported, std.os.Errno } {
+    load(lower("fn main(d: [u8], from: u64, to: u64) -> u64 { $body }")?.image("main")?, 5, STACK_LIMIT)?
+}
+
+test "searches find what `std.bytes` finds" (seed: u64) {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let choice = Chooser { state: 31 + seed }
+            let find_byte = loaded_search("d.find_byte(from, to, 'b')")?
+            defer release(move find_byte)?
+            let find = loaded_search("d.find(from, to, \"ab\")")?
+            defer release(move find)?
+            let find_part = loaded_search("d.find(0, d.len(), d[from..to])")?
+            defer release(move find_part)?
+            let count = loaded_search("d[from..to].count_byte('a')")?
+            defer release(move count)?
+            for _ in 0..60 {
+                let text = letters_of(mut choice, LETTERS, 12)
+                let n = text.len()
+                let from = draw(mut choice, n + 2)
+                let to = draw(mut choice, n + 2)
+                let fits = from <= to && to <= n
+                assert searched(mut find_byte, text, from, to)? == if fits { Outcome.Returned(std.bytes.find_byte(text, from, to, 'b')) } else { Outcome.Trapped(.Contract) }
+                assert searched(mut find, text, from, to)? == if fits { Outcome.Returned(std.bytes.find(text, from, to, "ab")) } else { Outcome.Trapped(.Contract) }
+                assert searched(mut find_part, text, from, to)? == if fits { Outcome.Returned(std.bytes.find(text, 0, n, text[from..to])) } else { Outcome.Trapped(.Bounds) }
+                assert searched(mut count, text, from, to)? == if fits { Outcome.Returned(std.bytes.count_byte(text[from..to], 'a')) } else { Outcome.Trapped(.Bounds) }
+            }
+        }
+    }
+}
+
+test "comparisons of texts agree with `std.bytes`" (seed: u64) {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let choice = Chooser { state: 47 + seed }
+            let same = loaded_search("(if d[..from] == d[to..] { 1u64 } else { 0 }) + if d[..from] != d[to..] { 2 } else { 0 } + if d[..from].eq(d[to..]) { 4 } else { 0 }")?
+            defer release(move same)?
+            let ends = loaded_search("(if d.starts_with(d[from..to]) { 1u64 } else { 0 }) + if d.ends_with(d[from..to]) { 2 } else { 0 } + if d[from..to].starts_with(d) { 4 } else { 0 } + if d[from..to].ends_with(d) { 8 } else { 0 }")?
+            defer release(move ends)?
+            for _ in 0..80 {
+                let text = letters_of(mut choice, LETTERS, 9)
+                let n = text.len()
+                let from = draw(mut choice, n + 1)
+                let to = from + draw(mut choice, n - from + 1)
+                let is_same = std.bytes.eq(text[..from], text[to..])
+                assert searched(mut same, text, from, to)? == .Returned(if is_same { 5 } else { 2 })
+                let part = text[from..to]
+                let expected: u64 = 0
+                if std.bytes.starts_with(text, part) { expected += 1 }
+                if std.bytes.ends_with(text, part) { expected += 2 }
+                if std.bytes.starts_with(part, text) { expected += 4 }
+                if std.bytes.ends_with(part, text) { expected += 8 }
+                assert searched(mut ends, text, from, to)? == .Returned(expected)
+            }
+        }
+    }
+}
+
+/// The text that a program returns. A trap is no empty text.
+priv fn returned_text(source: str, text: [u8]) -> Vec<u8> needs { Memory, Code, std.Unsafe } fails { SourceError, std.os.Errno, UnknownEntry, Unsupported, BadArguments } {
+    let end = report(source, [], text, FUEL, 9)?
+    assert end.outcome is .Returned(_)
+    [b for b in end.text()]
+}
+
+test "trimming agrees with `std.bytes`" (seed: u64) {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let choice = Chooser { state: 59 + seed }
+            let texts: Vec<Vec<u8>> = [std.bytes.of_str(text) for text in ["", " ", " \t\r\n ", "a", " a", "a ", " a b "]]
+            for _ in 0..40 { texts.push(letters_of(mut choice, SPACES, 10)) }
+            for text in texts {
+                assert returned_text("fn main(d: [u8]) -> [u8] { d.trim_ascii() }", text)? == std.bytes.trim_ascii(text)
+                assert returned_text("fn main(d: [u8]) -> [u8] { std.bytes.trim_ascii_start(d) }", text)? == std.bytes.trim_ascii_start(text)
+                assert returned_text("fn main(d: [u8]) -> [u8] { d[0..].trim_ascii_end() }", text)? == std.bytes.trim_ascii_end(text)
+            }
+        }
+    }
+}
+
+test "every byte is a space like in `std.bytes`" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower("fn main(c: u8) -> bool { std.bytes.is_space(c) }")?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            for c in 0..256 { assert loaded.run([c], [], FUEL)?.outcome == .Returned(if std.bytes.is_space(c.to_u8()) { 1 } else { 0 }) }
+        }
+    }
+}
+
+test "lines end where `std.bytes` ends them" (seed: u64) {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let choice = Chooser { state: 61 + seed }
+            let source = "fn main(d: [u8]) -> u64 {\n    let at: u64 = 0\n    let sum: u64 = 7\n    while at < d.len() {\n        let from = at\n        let line = d[from..d.next_line(mut at)]\n        sum = (sum * 31 + 1000 * line.len() + at) % 1000003\n    }\n    sum\n}"
+            let loaded = load(lower(source)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            for _ in 0..60 {
+                let text = letters_of(mut choice, b"ab\n\r\n", 30)
+                let at: u64 = 0
+                let sum: u64 = 7
+                while at < text.len() {
+                    let from = at
+                    let to = std.bytes.next_line(text, mut at)
+                    sum = (sum * 31 + 1000 * (to - from) + at) % 1000003
+                }
+                assert loaded.run([], text, FUEL)?.outcome == .Returned(sum)
+            }
+            assert report("fn main(d: [u8]) -> u64 { let at = d.len(); d.next_line(mut at) }", [], "ab", FUEL, 9)?.outcome == .Trapped(.Contract)
+        }
+    }
+}
+
+test "strings compare with each other" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let texts = ["", "a", "ab", "abc", "bc", "b", "cab", "\u{e9}"]
+            for a in texts {
+                for b in texts {
+                    let source = "fn main(s: str) -> u64 {\n    let t = \"$b\"\n    let n: u64 = 0\n    if s.contains(t) { n += 1 }\n    if s.starts_with(t) { n += 2 }\n    if s.ends_with(t) { n += 4 }\n    if s == t { n += 8 }\n    if s.eq(\"$b\") { n += 16 }\n    if s != t { n += 32 }\n    n\n}"
+                    let expected: u64 = 0
+                    if a.contains(b) { expected += 1 }
+                    if a.starts_with(b) { expected += 2 }
+                    if a.ends_with(b) { expected += 4 }
+                    expected += if a == b { 24 } else { 32 }
+                    assert report(source, [], a, FUEL, 9)?.outcome == .Returned(expected)
+                }
+            }
+        }
+    }
+}
+
+test "positions in a text are checked like in the reference" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for (text, base) in [("d", 0u64), ("d[2..]", 2), ("s", 0), ("s[1..]", 1)] {
+                let source = "fn main(d: [u8], from: u64, to: u64) -> u64 {\n    let s: [u8] = \"abcdef\"\n    let t = $text\n    let part = t[from..to]\n    let n = part.len() * 1000\n    for c in part { n += c.to_u64() }\n    if from < to { n + part[0].to_u64() + t[to - 1].to_u64() } else { n }\n}"
+                let inclusive = source.replace("[from..to]", "[from..=to]").replace("from < to", "from <= to").replace("t[to - 1]", "t[to]")
+                let bytes: [u8] = "abcdef"
+                for from in 0..8 {
+                    for to in 0..8 {
+                        for (written, end) in [(source.clone(), to), (inclusive.clone(), to + 1)] {
+                            let fits = base + end <= 6 && from <= end
+                            let expected = if !fits { Outcome.Trapped(.Bounds) } else {
+                                let n = (end - from) * 1000
+                                for c in bytes[base + from..base + end] { n += c.to_u64() }
+                                if from < end { n += bytes[base + from].to_u64() + bytes[base + end - 1].to_u64() }
+                                Outcome.Returned(n)
+                            }
+                            assert report(written, [from, to], bytes, FUEL, 9)?.outcome == expected
+                        }
+                    }
+                }
+                for case in [(0u64, std.u64.MAX), (std.u64.MAX, 0), (std.u64.MAX, std.u64.MAX), (1, 4_294_967_296), (4_294_967_296, 4_294_967_296)] {
+                    let (from, to) = case
+                    assert report(source, [from, to], bytes, FUEL, 9)?.outcome == .Trapped(.Bounds)
+                    assert report(inclusive, [from, to], bytes, FUEL, 9)?.outcome == .Trapped(.Bounds)
+                }
+            }
+        }
+    }
+}

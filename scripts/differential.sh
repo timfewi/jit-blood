@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Runs random programs and the fixed cases in tests/order and tests/texts through the JIT, the
-# official compiler and the Lean interpreter. The official compiler sees the functions of the host as
-# part of the program and writes a trace of every call to them, which has to match the requests
-# and answers in the certificate. Every invocation gets its own directory below the work directory and
-# keeps it after a failure.
+# Runs random programs and the fixed cases in tests/order, tests/texts and tests/numbers through
+# the JIT, the official compiler and the Lean interpreter. The official compiler sees the functions
+# of the host as part of the program and writes a trace of every call to them, which has to match
+# the requests and answers in the certificate. Every invocation gets its own directory below the
+# work directory and keeps it after a failure.
 # usage: scripts/differential.sh [FIRST_SEED] [GROUPS] [WORK_DIRECTORY]
 set -euo pipefail
 
@@ -210,6 +210,9 @@ check_group() {
   elif [ "$seed" = texts ]; then
     cp "$root"/tests/texts/* "$dir/" || return 1
     expected=110
+  elif [ "$seed" = numbers ]; then
+    cp "$root"/tests/numbers/* "$dir/" || return 1
+    expected=273
   elif ! "$fuzz" "$seed" "$dir" || [ ! -s "$dir/runs.txt" ]; then
     echo "seed $seed: the generator failed"
     return 1
@@ -357,5 +360,5 @@ if ! check_name_trap; then
   exit 1
 fi
 
-{ echo order && echo texts && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
+{ echo order && echo texts && echo numbers && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
 rm -r "$work"

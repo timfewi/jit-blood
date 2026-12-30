@@ -1,0 +1,230 @@
+namespace jit_blood
+
+/// The tokens of a source with a letter for each kind, without the end.
+priv fn shapes(source: str) -> str fails { SourceError } {
+    let tokens = tokenize(source)?
+    let out = ""
+    for t in tokens.list {
+        let kind = match t.kind {
+            .Name => "n"
+            .Number => "0"
+            .Char => "c"
+            .Text => "t"
+            .Bytes => "b"
+            .Symbol => "s"
+            .Doc => "d"
+            .End => "."
+        }
+        if t.first_on_line { out.push("|") }
+        out.push(kind)
+    }
+    out
+}
+
+/// The refusal of the lexer alone.
+priv fn lexed(source: str) -> str {
+    match try tokenize(source) {
+        .Ok(_) => "accepted"
+        .Err(e) => "${e.line}:${e.column} ${e.message}"
+    }
+}
+
+priv fn first_value(source: str) -> u64 fails { SourceError } { tokenize(source)?.list[0].value }
+
+/// The bytes of the only string in a source.
+priv fn string_bytes(source: str) -> Vec<u8> fails { SourceError } {
+    let tokens = tokenize(source)?
+    let (address, length) = unpacked(tokens.list[0].value)
+    assert address == TEXTS && length == tokens.texts.len()
+    std.bytes.Bytes.into_vec(move tokens.texts)
+}
+
+test "the lexer tells the kinds of tokens apart" {
+    assert shapes("")? == "|."
+    assert shapes("a _b C9 b")? == "|nnnn|."
+    assert shapes("1 0x1f 0b10 7u8")? == "|0000|."
+    assert shapes("'a' '\\n' \"a\" b\"a\"")? == "|cctb|."
+    assert shapes("/// text\nfn")? == "|d|n|."
+    assert shapes("// text\nfn // more")? == "|n|."
+    assert shapes("a.b(c)")? == "|nsnsns|."
+    assert shapes("a\nb c\n\nd")? == "|n|nn|n|."
+    assert shapes("\ta \r\n b")? == "|n|n|."
+}
+
+test "tokens cover exactly their text" {
+    let source = "let x_1 = 0xFFu64+y<<=3 // end\n  'c' \"d\\n\" b\"e\""
+    let words = ["let", "x_1", "=", "0xFFu64", "+", "y", "<<=", "3", "'c'", "\"d\\n\"", "b\"e\"", ""]
+    let tokens = tokenize(source)?.list
+    assert tokens.len() == words.len()
+    for i in 0..words.len() { assert source[tokens[i].from..tokens[i].to] == words[i] }
+}
+
+test "the longest symbol wins" {
+    let symbols = ["<<=", ">>=", "..=", "->", "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^=", "(", ")", "{", "}", "[", "]", ",", ".", ":", "=", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "!", "~", "@", "?", ";"]
+    for symbol in symbols {
+        let list = tokenize("${symbol}a")?.list
+        assert list.len() == 3 && list[0].kind == .Symbol && list[0].to == symbol.len()
+        assert tokenize(symbol)?.list.len() == 2
+    }
+    for pair in [("<<<", 2u64), ("<<==", 2), ("...", 2), ("..==", 2), ("===", 2), ("&&&", 2), (">>>=", 2), ("-->", 2), ("!!=", 2), ("+-", 2), ("=>", 2), ("|||", 2), ("....", 2), ("<=>", 2)] {
+        let (text, count) = pair
+        assert tokenize(text)?.list.len() == count + 1
+    }
+}
+
+test "numbers have the value of their digits" {
+    let max = std.u64.MAX
+    let cases = [("0", 0u64), ("007", 7), ("1_000_000", 1_000_000), ("1__0", 10), ("0x0", 0), ("0xfF", 255), ("0x1_0", 16), ("0b1011", 11), ("0b1_0", 2), ("18446744073709551615", max), ("0xFFFFFFFFFFFFFFFF", max), ("0x0000000000000000000001", 1), ("00000000000000000000000000001", 1)]
+    for case in cases {
+        let (text, value) = case
+        assert first_value(text)? == value
+        assert first_value("${text}u64")? == value
+        assert first_value("${text}u8")? == value
+    }
+    let bits = "1".repeat(64)
+    assert first_value("0b$bits")? == max
+    assert lexed("0b1$bits") == "1:1 the number does not fit in u64"
+}
+
+test "a suffix gives a number its type" {
+    let suffixes = [("5", Suffix.Absent), ("5u64", .U64), ("5u8", .U8), ("0xAu8", .U8), ("0b1u64", .U64), ("999u8", .U8)]
+    for case in suffixes {
+        let (text, suffix) = case
+        assert tokenize(text)?.list[0].suffix == suffix
+    }
+    for text in ["5u32", "5i64", "5u", "5u640", "5f64", "5abc", "1e3", "0b12", "0o17", "0X10", "0xfg"] {
+        assert lexed(text).ends_with("only u64 and u8 literals are supported")
+    }
+}
+
+test "broken numbers are refused at their place" {
+    assert lexed("a 0x") == "1:3 a number needs at least one digit"
+    assert lexed("a 0b") == "1:3 a number needs at least one digit"
+    assert lexed("0b2") == "1:1 a number needs at least one digit"
+    assert lexed("0x_1") == "1:1 a number needs at least one digit"
+    assert lexed("1_") == "1:2 expected a digit after `_`"
+    assert lexed("1__") == "1:3 expected a digit after `_`"
+    assert lexed("1_u64") == "1:2 expected a digit after `_`"
+    assert lexed("0xf_ ") == "1:4 expected a digit after `_`"
+    assert lexed("\n 1.5") == "2:2 floating-point numbers are not supported"
+    assert lexed("18446744073709551616") == "1:1 the number does not fit in u64"
+    assert lexed("99999999999999999999999999") == "1:1 the number does not fit in u64"
+    assert lexed("0x10000000000000000") == "1:1 the number does not fit in u64"
+    assert shapes("1..5")? == "|0s0|."
+    assert shapes("1.to")? == "|0sn|."
+}
+
+test "characters stand for one byte" {
+    for code in 32..127 {
+        let c = code.to_u8()
+        if c == '\'' || c == '\\' { continue }
+        let source = std.bytes.Bytes.new()
+        source.push_byte('\'')
+        source.push_byte(c)
+        source.push_byte('\'')
+        assert first_value(source.to_str()?)? == code
+    }
+    for case in [("'\\n'", 10u64), ("'\\r'", 13), ("'\\t'", 9), ("'\\0'", 0), ("'\\\\'", 92), ("'\\''", 39), ("'\\\"'", 34)] {
+        let (text, value) = case
+        assert first_value(text)? == value
+        assert tokenize(text)?.list[0].to == text.len()
+    }
+}
+
+test "broken characters are refused" {
+    for text in ["''", "'", "'\n'", "'\t'", "'é'", "'\x7f'"] { assert lexed("a $text") == "1:3 only ASCII character literals are supported" }
+    for text in ["'ab'", "'a", "'\\n", "'\\n "] { assert lexed("a $text") == "1:3 unterminated character literal" }
+    for text in ["'\\x41'", "'\\u{41}'", "'\\a'", "'\\", "'\\e'", "'\\N'"] { assert lexed("a $text") == "1:3 unsupported escape in a character literal" }
+}
+
+test "strings hold the bytes of their text" {
+    let cases = [("\"\"", ""), ("\"ab c\"", "ab c"), ("\"\\n\\r\\t\\0\\\\\\'\\\"\"", "\n\r\t\0\\'\""), ("\"\\x00\\x41\\x7f\\x7F\"", "\x00A\x7f\x7f"), ("\"$$\"", "$$"), ("\"$$$$\"", "$$"), ("\"$$$$a\"", "$$a"), ("\"$$$$$$$$\"", "$$$$"), ("\"a$ \"", "a$$ "), ("\"$1\"", "$$1"), ("\"$\"", "$$"), ("\"// a\"", "// a"), ("\"'\"", "'"), ("\"\t\"", "\t"), ("\"é\"", "é")]
+    for case in cases {
+        let (text, bytes) = case
+        assert string_bytes(text)? == std.bytes.of_str(bytes)
+    }
+    assert string_bytes("b\"\"")? == std.bytes.of_str("")
+    assert string_bytes("b\"\\x7f\\n$$ {a} $$a $$$$\"")? == std.bytes.of_str("\x7f\n$$ {a} $$a $$$$")
+}
+
+/// A string with one escaped scalar.
+priv fn scalar(digits: str) -> str {
+    let open = "{"
+    let close = "}"
+    "\"\\u$open$digits$close\""
+}
+
+test "a scalar becomes its UTF-8 bytes" {
+    let cases: Vec<(str, Vec<u8>)> = [("0", [0]), ("41", [0x41]), ("7f", [0x7F]), ("80", [0xC2, 0x80]), ("7FF", [0xDF, 0xBF]), ("800", [0xE0, 0xA0, 0x80]), ("d7ff", [0xED, 0x9F, 0xBF]), ("e000", [0xEE, 0x80, 0x80]), ("FFFF", [0xEF, 0xBF, 0xBF]), ("10000", [0xF0, 0x90, 0x80, 0x80]), ("10FFFF", [0xF4, 0x8F, 0xBF, 0xBF]), ("000041", [0x41])]
+    for case in cases {
+        let (digits, bytes) = case
+        assert string_bytes(scalar(digits))? == bytes
+    }
+    for digits in ["d800", "DFFF", "110000", "ffffffffffffffffffff", ""] {
+        assert lexed(scalar(digits)).ends_with("this is not a Unicode character")
+    }
+    for text in ["\"\\u41\"", "\"\\u{41\"", "\"\\u{4g}\"", "\"\\u\""] { assert lexed(text).ends_with("`\\u` needs hexadecimal digits in braces") }
+}
+
+test "broken strings are refused" {
+    for text in ["\"", "\"a", "b\"a", "\"a\nb\"", "\"\\\"", "\"\n"] { assert lexed("a $text") == "1:3 unterminated string" }
+    for text in ["\"\"\"a\"\"\"", "\"\"\"", "b\"\"\"a\"\"\""] { assert lexed("a $text") == "1:3 multi-line strings are not supported" }
+    for text in ["r\"a\"", "r#\"a\"#", "r#a", "ab\"c\"", "x\"c\""] { assert lexed("a $text") == "1:3 raw strings and raw names are not supported" }
+    for text in ["\"\\a\"", "b\"\\u{41}\"", "\"\\X41\"", "\"\\ \""] { assert lexed(text).ends_with("unsupported escape in a string") }
+    for text in ["\"\\x80\"", "\"\\xff\"", "\"\\x4\"", "\"\\x\"", "\"\\xg0\"", "\"\\x4g\"", "\"\\x4G\"", "\"\\x4/\"", "\"\\x4:\"", "\"\\x4@\"", "b\"\\x80\""] { assert lexed(text).ends_with("`\\x` needs two hexadecimal digits up to 7F") }
+    for text in ["\"$$a\"", "\"$${a}\"", "\"x$$_\""] {
+        assert lexed(text).ends_with("string interpolation is not supported")
+        assert lexed(text.replace("$$", "$$$$")) == "accepted"
+    }
+    assert lexed("b\"é\"") == "1:3 byte strings hold ASCII only"
+    assert lexed("\"a\r\nb\"") == "1:3 write a carriage return as `\\r`"
+}
+
+test "the strings of a source follow each other" {
+    let tokens = tokenize("\"ab\" b\"\" \"cde\" b\"f\"")?
+    assert tokens.texts.to_str()? == "abcdef"
+    let places = [(0u64, 2u64), (2, 0), (2, 3), (5, 1)]
+    for i in 0..places.len() {
+        let (start, length) = places[i]
+        assert tokens.list[i].value == packed(TEXTS + start, length)
+    }
+}
+
+test "a documentation comment reaches the next declaration" {
+    for source in ["/// a\nfn", "/// a\n/// b\nfn", "/// a\n// b\nfn", "/// a\n   fn", "///\nfn", "/// a\r\nfn", "/// a\n// b\n/// c\nfn", "//// a\nfn", "/// a\n\t// b\n\tfn", "/// a\n/ b\n\nfn", "/// a\nb//\n\nfn"] { assert lexed(source) == "accepted" }
+    for source in ["/// a", "/// a\n", "/// a\n\nfn", "/// a\n  \nfn", "/// a\n// b\n\nfn", "/// a\n// b", "/// a\r\n\r\nfn", "///", "//// a\n\nfn"] { assert lexed("a\n$source") == "2:1 a `///` comment needs a declaration below it" }
+}
+
+test "unknown characters are refused with a position" {
+    for c in ["#", "$$", "`", "\\", "é", "\x01", "\x0b", "\x0c", "\x7f", "\u{feff}", "\u{a0}"] { assert lexed("a\n b $c") == "2:4 unsupported character" }
+    assert lexed("// é \x01\na") == "accepted"
+    assert lexed("a\n\0") == "2:1 a source file cannot contain zero bytes"
+    assert lexed("// \0") == "1:4 a source file cannot contain zero bytes"
+    assert lexed("\"\0\"") == "1:2 a source file cannot contain zero bytes"
+}
+
+test "positions count lines and bytes from one" {
+    let source = "ab\n\ncd"
+    let places = [(1u64, 1u64), (1, 2), (1, 3), (2, 1), (3, 1), (3, 2), (3, 3)]
+    for i in 0..places.len() {
+        let (line, column) = places[i]
+        let e = error_at(source, i, "here")
+        assert e.line == line && e.column == column && e.message == "here"
+    }
+}
+
+test "only plain identifiers are names" {
+    for name in ["a", "_", "_1", "A_b9", "main", "a1"] { assert is_name(name) }
+    for name in ["", "1", "1a", "a.b", "a b", "a-b", "é", "a\n", " a", "a\0"] { assert !is_name(name) }
+}
+
+test "a carriage return without a line feed is refused everywhere" {
+    for before in ["", "a", "a ", "// c", "/// c", "\"a", "b\"a", "a\n", "\t", "a\r\n// c", "'"] {
+        let (line, column) = if before.contains("\n") { (2u64, before.len() - before.find("\n")?) } else { (1u64, before.len() + 1) }
+        for after in ["", "a", "\r\n", " \n", "\"", "// c", "\t\n", "'"] {
+            assert lexed("$before\r$after") == "$line:$column a carriage return needs a line feed behind it"
+        }
+    }
+    for source in ["\r\n", "a\r\nb", "// c\r\na", "a // c\r\n", "\r\n\r\na\r\n"] { assert lexed(source) == "accepted" }
+    assert shapes("a\r\n  b // c\r\n\tc")? == shapes("a\n  b // c\n\tc")?
+}

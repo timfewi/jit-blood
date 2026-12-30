@@ -1,0 +1,58 @@
+namespace jit_blood
+
+priv fn sealed(names: [str]) -> NameTable {
+    let t = NameTable.new()
+    for i in 0..names.len() { t.add(names[i], 100 + i) }
+    assert t.seal() is .None
+    t
+}
+
+test "a sealed table finds every name in any order" (seed: u64) {
+    let t = NameTable.new()
+    let count = 1 + 13 * seed
+    for i in 0..count { t.add("n${(i * 7 + seed) % count * 3}", i) }
+    let repeated = t.seal()
+    if count % 7 != 0 {
+        assert repeated is .None
+        for i in 0..count { assert t.find("n${(i * 7 + seed) % count * 3}") == .Some(i) }
+    } else {
+        assert repeated is .Some(_)
+    }
+    for i in 0..count { assert t.find("n${3 * i + 1}") is .None }
+}
+
+test "names differ in every byte" {
+    let t = sealed(["b", "ab", "a", "abc", "B", "_", "aa", "a_", "a1"])
+    for name in ["b", "ab", "a", "abc", "B", "_", "aa", "a_", "a1"] { assert t.find(name) is .Some(_) }
+    for name in ["", "A", "c", "abcd", "abb", "bb", "0", "~", "__"] { assert t.find(name) is .None }
+    assert t.find("b") == .Some(0) && t.find("ab") == .Some(1) && t.find("a1") == .Some(8)
+}
+
+test "an empty table has no names" {
+    let t = sealed([])
+    assert t.find("") is .None && t.find("a") is .None
+    assert t.shared(sealed(["a"])) is .None && sealed(["a"]).shared(t) is .None
+}
+
+test "a repeated name is reported with a position" {
+    for names in [["a", "b", "a"], ["b", "a", "a"], ["a", "a", "b"]] {
+        let t = NameTable.new()
+        for i in 0..names.len() { t.add(names[i], 10 + i) }
+        let at = t.seal() ?? 0
+        assert names[at - 10] == "a"
+    }
+}
+
+test "the later one of two shared declarations is reported" {
+    let first = sealed(["a", "b", "c"])
+    let second = NameTable.new()
+    second.add("x", 1)
+    second.add("b", 500)
+    assert second.seal() is .None
+    assert first.shared(second) == .Some(500) && second.shared(first) == .Some(500)
+    let early = NameTable.new()
+    early.add("b", 2)
+    assert early.seal() is .None
+    assert first.shared(early) == .Some(101) && early.shared(first) == .Some(101)
+    assert first.shared(sealed(["d", "e"])) is .None
+}

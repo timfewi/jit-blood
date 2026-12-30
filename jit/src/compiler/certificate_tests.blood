@@ -1,0 +1,81 @@
+namespace jit_blood
+
+test "a certificate has a line for every kind of node" {
+    let lines = ["lit 5", "lit 6", "lit 7", "term 0", "nil", "cons 1 4", "var 0", "len", "at 1", "bin add 1 2", "set 0 2", "seq 0 1", "ite 3 1 2", "loop 3 1", "ret 2", "brk", "cont", "stop 4", "call 0 5", "host 0 5", "cmp lt 0 1", "both 3 3"]
+    let p = every_node()
+    assert p.nodes.len() == lines.len()
+    for i in 0..lines.len() { assert node_text(p.nodes[i]) == lines[i] }
+    let code = std.bytes.Bytes.new()
+    code.push_u32_be(0x00_0f_a0_ff)
+    p.functions.push(Function { name: "other", arity: 0, locals: 12, body: 9 })
+    assert certificate(p, 1, code) == "jit-blood 3\nentry 1\n${std.text.join([line.clone() for line in lines], "\n")}\nfn 1 1 0\nfn 0 12 9\ncode 000fa0ff\n"
+}
+
+test "every operator and trap has a name of its own in a certificate" {
+    let names = ["add", "sub", "mul", "div", "rem", "and", "or", "xor", "shl", "shr", "eq", "ne", "lt", "le", "gt", "ge"]
+    for i in 0..OPERATORS.len() {
+        assert node_text(.Bin(OPERATORS[i], 3, 40)) == "bin ${names[i]} 3 40"
+        if OPERATORS[i] is .Compare(c) { assert node_text(.CndCompare(c, 40, 3)) == "cmp ${names[i]} 40 3" }
+    }
+    let traps: [Trap; 7] = [.Overflow, .DivisionByZero, .Shift, .Bounds, .Fuel, .Depth, .Contract]
+    for t in traps { assert node_text(.Stop(t)) == "stop ${t.code()}" }
+    assert node_text(.Lit(std.u64.MAX)) == "lit 18446744073709551615"
+}
+
+test "bytes become two hexadecimal digits each" {
+    let all: Vec<u8> = [i.to_u8() for i in 0..256]
+    let out = std.bytes.Bytes.new()
+    push_hex(mut out, all)
+    let text = out.to_str()?
+    assert text.len() == 512 && text.starts_with("000102030405060708090a0b0c0d0e0f1011") && text.ends_with("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff")
+    for i in 0..256 { assert digit_value(text.byte(2 * i)) * 16 + digit_value(text.byte(2 * i + 1)) == i }
+}
+
+test "a request is traced with texts as digits and numbers as they are" {
+    let context: [u8] = "ab"
+    let request = Request { function: 4, arguments: [7, 99, 0, 1], fuel_left: 12, texts: ["", context, "", ""] }
+    assert request.trace([.U64, .Bytes, .Text, .Bool]) == "ask 12 4 7 x6162 x 1\n"
+    assert Request { function: 0, arguments: [], fuel_left: 0, texts: [] }.trace([]) == "ask 0 0\n"
+}
+
+test "an answer is traced like its request" {
+    assert Answer.Done.trace() == "answer 0\n"
+    assert Answer.Number(std.u64.MAX).trace() == "answer 18446744073709551615\n"
+    assert Answer.Text([]).trace() == "answer x\n"
+    assert Answer.Text([0, 255, 97]).trace() == "answer x00ff61\n"
+}
+
+test "an observation tells inputs, requests and the ending" {
+    let done = Report { outcome: .Returned(42), fuel_left: 3, text: std.bytes.Bytes.new() }
+    assert observation(.Some(done), [], [], [], 9, 100) == "run 9 100 -\nend 0 42 3\n"
+    let stopped = Report { outcome: .Trapped(.Shift), fuel_left: 0, text: std.bytes.Bytes.new() }
+    assert observation(.Some(stopped), [], [5, 0], [0, 171], 1, 0) == "run 1 0 00ab 5 0\nend 3 0 0\n"
+    let exchanges = [Exchange { function: 1, arguments: [3, 4], fuel_left: 8, answer: .Some(7) }, Exchange { function: 0, arguments: [], fuel_left: 7, answer: .None }]
+    assert observation(.None, exchanges, [1], [], 9, 2) == "run 9 2 - 1\nask 8 1 3 4\nanswer 7\nask 7 0\n"
+}
+
+test "a certificate describes the image that runs" (seed: u64) {
+    let sources = [
+        "fn main(x: u64) -> u64 { x + 1 }"
+        "fn main(d: [u8]) -> u64 { d.count_byte('a') }"
+        "fn other() -> u64 { 1 }\nfn main() -> u64 { other() }"
+        "fn main(d: [u8]) -> bool { d == b\"abc\" }"
+        "fn main(n: u64) -> u64 { let s: u64 = 0; for i in 0..n { s += i }; s }"
+        "fn main() { }"
+        "const A: u64 = 7\nfn main() -> u64 { A }"
+        "fn main(d: str) -> bool { d.contains(\"a\") }"
+    ]
+    let module = lower(sources[seed % sources.len()])?
+    let image = module.image("main")?
+    let text = module.certificate("main", image)?
+    let lines = text.lines()
+    let count = module.program.nodes.len()
+    let functions = module.program.functions.len()
+    let entry = module.find("main") ?? 99
+    assert lines.len() == 2 + count + functions + 1
+    assert lines[0] == "jit-blood 3" && lines[1] == "entry $entry"
+    for i in 0..count { assert lines[2 + i] == node_text(module.program.nodes[i]) }
+    for i in 0..functions { assert lines[2 + count + i].starts_with("fn ") }
+    assert lines[2 + count + functions].len() == 5 + 2 * image.code_size()
+    assert lines[2 + count + functions] == "code ${hexadecimal(image.bytes)}"
+}
