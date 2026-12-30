@@ -115,6 +115,11 @@ def binOp : String → Except String BinOp
   | "shl" => .ok .shl | "shr" => .ok .shr
   | s => .cmp <$> cmp s
 
+def trap (s : String) : Except String Trap :=
+  match allTraps.find? fun t => toString t.code == s with
+  | some t => .ok t
+  | none => .error s!"unknown trap {s}"
+
 namespace Certificate
 
 def tm (c : Certificate) (s : String) : Except String Tm := do
@@ -166,7 +171,7 @@ def continueRun (c : Certificate) (ready : Run → Bool) (f : Run → Run) : Exc
 
 def line (c : Certificate) (text : String) : Except String Certificate := do
   match text.splitOn " " with
-  | ["jit-blood", "2"] =>
+  | ["jit-blood", "3"] =>
     if c.header then .error "duplicate header"
     return { c with header := true }
   | ["entry", n] =>
@@ -184,6 +189,7 @@ def line (c : Certificate) (text : String) : Except String Certificate := do
   | ["ret", e] => c.addTm [e] (.ret (← c.tm e))
   | ["brk"] => c.addTm [] .brk
   | ["cont"] => c.addTm [] .cont
+  | ["stop", t] => c.addTm [] (.stop (← trap t))
   | ["call", f, as] => c.addTm [as] (.call (← nat f) (← c.args as))
   | ["host", f, as] =>
     let f ← word f
@@ -285,7 +291,7 @@ def verdict (lines : List String) : Bool :=
   | .ok _ => true
   | .error _ => false
 
-def sample : List String := ["jit-blood 2", "entry 0", "lit 5", "fn 0 0 0", "code " ++ sampleCode]
+def sample : List String := ["jit-blood 3", "entry 0", "lit 5", "fn 0 0 0", "code " ++ sampleCode]
 
 #guard verdict sample
 #guard verdict (sample ++ ["run 9 9 -", "end 0 5 9"])
@@ -295,7 +301,7 @@ def sample : List String := ["jit-blood 2", "entry 0", "lit 5", "fn 0 0 0", "cod
 #guard !verdict (sample ++ ["run 9 9 -", "run 9 9 -", "end 0 5 9"])
 #guard !verdict (sample ++ ["run 9 9 -", "end 0 6 9"])
 #guard !verdict (sample ++ ["run 9 9 -", "end 0 5 8"])
-#guard !verdict (sample ++ ["run 9 9 -", "end 7 5 9"])
+#guard !verdict (sample ++ ["run 9 9 -", "end 8 5 9"])
 #guard !verdict (sample ++ ["run 18446744073709551616 0 -", "end 0 5 0"])
 #guard !verdict (sample ++ ["run 0 18446744073709551616 -", "end 0 5 0"])
 #guard !verdict (sample ++ ["code " ++ sampleCode])
@@ -304,11 +310,23 @@ def sample : List String := ["jit-blood 2", "entry 0", "lit 5", "fn 0 0 0", "cod
 #guard !verdict sample.dropLast
 #guard !verdict (sample.drop 1)
 
+/-- Stops with trap `written`, compiled as trap `t`. -/
+def stopping (t : Trap) (written : Nat) : List String :=
+  let program : Prog := [{ arity := 0, locals := 0, body := .stop t }]
+  ["jit-blood 3", "entry 0", s!"stop {written}", "fn 0 0 0",
+    "code " ++ String.join (((assemble program 0).getD []).map hexByte), "run 9 9 -"]
+
+#guard allTraps.all fun t => verdict (stopping t t.code ++ [s!"end {t.code} 0 9"])
+#guard !verdict (stopping .contract 4 ++ ["end 4 0 9"])
+#guard !verdict (stopping .contract 7 ++ ["end 4 0 9"])
+#guard !verdict (stopping .contract 0 ++ ["end 7 0 9"])
+#guard !verdict (stopping .contract 8 ++ ["end 7 0 9"])
+
 /-- Asks host function 9 twice, with 5 and with the first answer, and returns the second one. -/
 def askingProgram : Prog := [{ arity := 0, locals := 0, body := .host 9#64 [.host 9#64 [.lit 5#64]] }]
 
 def asking : List String :=
-  ["jit-blood 2", "entry 0", "lit 5", "nil", "cons 0 1", "host 9 2", "cons 3 1", "host 9 4", "fn 0 0 5",
+  ["jit-blood 3", "entry 0", "lit 5", "nil", "cons 0 1", "host 9 2", "cons 3 1", "host 9 4", "fn 0 0 5",
     "code " ++ String.join (((assemble askingProgram 0).getD []).map hexByte), "run 4 0 -"]
 
 #guard verdict (asking ++ ["ask 3 9 5"])
@@ -320,8 +338,8 @@ def asking : List String :=
 #guard !verdict (asking ++ ["ask 3 9 5", "ask 2 9 6"])
 #guard !verdict (asking ++ ["ask 3 9 5", "answer 6"])
 #guard !verdict (asking ++ ["ask 3 9 5", "end 0 7 2"])
-#guard !verdict (asking ++ ["end 7 0 3"])
-#guard !verdict (asking ++ ["ask 3 9 5", "answer 6", "end 7 0 2"])
+#guard !verdict (asking ++ ["end 8 0 3"])
+#guard !verdict (asking ++ ["ask 3 9 5", "answer 6", "end 8 0 2"])
 #guard !verdict (asking ++ ["ask 2 9 5"])
 #guard !verdict (asking ++ ["ask 3 8 5"])
 #guard !verdict (asking ++ ["ask 3 9 4"])
@@ -333,7 +351,7 @@ def asking : List String :=
 def calling (other : Nat) : List String :=
   let program : Prog :=
     [{ arity := 0, locals := 0, body := .seq (.host 9#64 []) (.host (BitVec.ofNat 64 other) [.lit 5#64]) }]
-  ["jit-blood 2", "entry 0", "lit 5", "nil", "cons 0 1", "host 9 1", s!"host {other} 2", "seq 3 4", "fn 0 0 5",
+  ["jit-blood 3", "entry 0", "lit 5", "nil", "cons 0 1", "host 9 1", s!"host {other} 2", "seq 3 4", "fn 0 0 5",
     "code " ++ String.join (((assemble program 0).getD []).map hexByte)]
 
 #guard verdict (calling 8)
@@ -344,23 +362,23 @@ def crowded (count : Nat) : List String :=
   let last : Fn := { arity := 0, locals := 0, body := .lit 5#64 }
   let caller : Fn := { last with body := .call count [] }
   let code := (assembleFast (List.replicate count caller ++ [last]) 0).getD []
-  ["jit-blood 2", "entry 0", "nil", s!"call {count} 0", "lit 5"] ++
+  ["jit-blood 3", "entry 0", "nil", s!"call {count} 0", "lit 5"] ++
     List.replicate count "fn 0 0 1" ++ ["fn 0 0 2", "code " ++ String.join (code.map hexByte)]
 
 /-- Each line doubles the tree of the line before. -/
 def doubled (count : Nat) : List String :=
-  ["jit-blood 2", "entry 0", "lit 5"] ++ (List.range count).map (fun i => s!"seq {i} {i}") ++
+  ["jit-blood 3", "entry 0", "lit 5"] ++ (List.range count).map (fun i => s!"seq {i} {i}") ++
     [s!"fn 0 0 {count}", "code 00"]
 
 /-- Functions whose locals would need gigabytes of code. -/
 def padded (count : Nat) : List String :=
-  ["jit-blood 2", "entry 0", "lit 5"] ++ List.replicate count "fn 0 1048573 0" ++ ["code 00"]
+  ["jit-blood 3", "entry 0", "lit 5"] ++ List.replicate count "fn 0 1048573 0" ++ ["code 00"]
 
 /-- A program whose body has the given depth. -/
 def nested (depth : Nat) : List String :=
   let body := (List.range (depth - 1)).foldl (fun t _ => .ctxAt t) (.lit 0#64)
   let code := (assembleFast [{ arity := 0, locals := 0, body }] 0).getD []
-  ["jit-blood 2", "entry 0", "lit 0"] ++ (List.range (depth - 1)).map (fun i => s!"at {i}") ++
+  ["jit-blood 3", "entry 0", "lit 0"] ++ (List.range (depth - 1)).map (fun i => s!"at {i}") ++
     [s!"fn 0 0 {depth - 1}", "code " ++ String.join (code.map hexByte)]
 
 #guard verdict (nested 1000)

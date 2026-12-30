@@ -27,8 +27,8 @@ repeat() {
 }
 
 # A command that hangs ends with exit code 124, which no case expects.
-jit() { timeout 120 "$root/build/jit-blood" "$@"; }
-checker() { timeout 120 "$root/proof/.lake/build/bin/certify" "$@"; }
+jit() { timeout -k 5 120 "$root/build/jit-blood" "$@"; }
+checker() { timeout -k 5 120 "$root/proof/.lake/build/bin/certify" "$@"; }
 
 expect() {
   local name=$1 wanted=$2 status=0 out err
@@ -100,6 +100,31 @@ recorded_run() {
     END { if (runs != 1) print runs + 0, "runs" }' "$work/$1.cert"
 }
 
+# The context and the arguments that a certificate has to record for these options of the JIT.
+inputs() {
+  local context='' numbers=''
+  while [ $# -gt 0 ]; do
+    case $1 in
+    --context)
+      context=$(od -An -v -tx1 "$2" | tr -d ' \n')
+      shift
+      ;;
+    --*) shift ;;
+    *) numbers+=" $1" ;;
+    esac
+    shift
+  done
+  echo "${context:--}$numbers"
+}
+
+# Whether the last line of a certificate has its end.
+is_complete() {
+  if [ -n "$(tail -c 1 "$2")" ]; then
+    echo "$1: the last line of the certificate is incomplete"
+    return 1
+  fi
+}
+
 # Certifies a program of this size whose first function runs, spends `fuel` units and ends
 # with `status` and `value`.
 certify() {
@@ -108,8 +133,13 @@ certify() {
   expect "$name.certificate" 0 jit certificate "$work/$name.blood" "$@" --observe
   cmp /dev/null "$work/$name.certificate.err"
   mv "$work/$name.certificate.out" "$work/$name.cert"
+  is_complete "$name" "$work/$name.cert"
   if [ "$(recorded_run "$name")" != "0 $status $value $fuel" ]; then
     echo "$name: the certificate records '$(recorded_run "$name")' instead of '0 $status $value $fuel'"
+    return 1
+  fi
+  if [ "$(sed -n 's/^run [0-9]* 10000 //p' "$work/$name.cert")" != "$(inputs "$@")" ]; then
+    echo "$name: the certificate records other arguments or another context"
     return 1
   fi
   if ! has_size "$name" "$functions" "$nodes"; then
@@ -147,6 +177,12 @@ repeat body x 1000
 printf '%s' "$body" >"$work/thousand.txt"
 example 600 best_part 100 --context "$work/thousand.txt" --host "$root/examples/best_part_host.blood"
 
+printf 'start\nerror disk: full\nerror  network down: retry\nerr\nerror\nend' >"$work/log.txt"
+example 'an error without a message' ask_lines --context "$work/log.txt" --host "$root/examples/ask_lines_host.blood"
+printf 'start\nerror disk: full\nerror  network down: retry\nend' >"$work/log.txt"
+example 'network down' ask_lines --context "$work/log.txt" --host "$root/examples/ask_lines_host.blood"
+example 'no errors' ask_lines --host "$root/examples/ask_lines_host.blood"
+
 refused() {
   local name=$1 wanted=$2
   refuses "$name" "$work/$name.blood:$wanted" jit run "$work/$name.blood"
@@ -162,6 +198,12 @@ echo 'fn main(n: u64) -> u64 { for i in 0..n { ask(i) }; n }' >"$work/requests.b
 refused requests '1:42: unknown function `ask`'
 echo 'fn ask(i: u64) { }' >"$work/silent.blood"
 certify requests 1 25 0 500 1001 accepted 500 --host "$work/silent.blood"
+sed -n '/^run /,$p' "$work/requests.cert" >"$work/requests.calls"
+awk -v fuel="$(sed -n 's/^run \([0-9]*\) .*/\1/p' "$work/requests.cert")" 'BEGIN {
+  printf "run %d 10000 - 500\n", fuel
+  for (i = 0; i < 500; i++) printf "ask %d 0 %d\nanswer 0\n", fuel - 2 - 2 * i, i
+  printf "end 0 500 %d\n", fuel - 1001
+}' | cmp - "$work/requests.calls"
 expect most_requests 0 jit certificate "$work/requests.blood" 4096 --host "$work/silent.blood" --fuel 10000 --observe
 cmp /dev/null "$work/most_requests.err"
 sed '/^run /,$d' "$work/requests.cert" >"$work/most_requests.wanted"
@@ -185,6 +227,37 @@ breaks_off wide_host 'cannot run `ask`: the call depth needs more stack memory t
 returns unused_host 0 jit run "$work/requests.blood" 0 --host "$work/wide.blood" --stack 1
 echo 'fn ask(i: u64) { while true { } }' >"$work/endless.blood"
 traps host_fuel fuel_exhausted jit run "$work/requests.blood" 9 --host "$work/endless.blood" --fuel 1000
+for name in first second; do printf 'fn %s(n: u64) -> u64 { let i: u64 = 0; while i < n { i += 1 }; i }\n' "$name"; done >"$work/counts.blood"
+echo 'fn main(n: u64, m: u64) -> u64 { first(n) + second(m) }' >"$work/shares.blood"
+returns first_share 400000000 jit run "$work/shares.blood" 400000000 0 --host "$work/counts.blood"
+returns second_share 400000000 jit run "$work/shares.blood" 0 400000000 --host "$work/counts.blood"
+traps shared_fuel fuel_exhausted jit run "$work/shares.blood" 400000000 400000000 --host "$work/counts.blood"
+
+echo 'fn main(text: str) -> u64 { text.len() }' >"$work/valid.blood"
+printf '\303\251' >"$work/valid.txt"
+returns valid_text 2 jit run "$work/valid.blood" --context "$work/valid.txt"
+printf '\303(' >"$work/invalid.txt"
+refuses invalid_text 'the context is not valid UTF-8' jit run "$work/valid.blood" --context "$work/invalid.txt"
+echo 'fn main(a: [u8], b: [u8]) -> bool { a == b }' >"$work/two_texts.blood"
+refuses two_texts 'an entry function takes at most one `[u8]` or `str`' jit run "$work/two_texts.blood"
+echo 'fn echo(text: [u8]) -> [u8] { text }' >"$work/echo.blood"
+echo 'fn main() -> [u8] { echo("") }' >"$work/empty_answer.blood"
+refuses empty_answer "$work/empty_answer.blood:1:19: \`main\` can only return an empty literal, whose parts Blood lets nobody return; use a \`[u8]\` constant" jit run "$work/empty_answer.blood" --host "$work/echo.blood"
+printf 'fn main(ctx: [u8]) -> u64 {\n    let n: u64 = 0\n    for b in echo(ctx) { n += b.to_u64() }\n    n\n}\n' >"$work/reads.blood"
+repeat body x 4096
+printf '%s' "$body" >"$work/reads.txt"
+returns most_reads 491520 jit run "$work/reads.blood" --host "$work/echo.blood" --context "$work/reads.txt"
+breaks_off too_many_reads 'a certificate records at most 4096 calls of host functions' jit certificate "$work/reads.blood" --host "$work/echo.blood" --context "$work/reads.txt" --observe
+printf '%s' "${body:0:300}" >"$work/reads.txt"
+certify reads 1 42 0 36000 602 accepted --host "$work/echo.blood" --context "$work/reads.txt"
+sed -nE 's/^ask [0-9]+ /ask /p; /^answer /p' "$work/reads.cert" >"$work/reads.calls"
+{
+  printf 'ask 0 300\nanswer %u\n' $(((2147483648 << 32) + 300))
+  for ((i = 2147483648; i < 2147483948; i++)); do printf 'ask 1 %d\nanswer 120\n' "$i"; done
+} | cmp - "$work/reads.calls"
+echo 'fn main(n: u64) -> u64 { std.bytes.find_byte("abc", n, 3, 99) }' >"$work/contract.blood"
+certify contract 3 108 7 0 1 accepted 4
+traps contract_run requires_violation jit run "$work/contract.blood" 4
 
 output_to() {
   local target=$1
@@ -209,6 +282,13 @@ undelivered() {
   cmp /dev/null "$work/$name.trap.out"
 }
 traps no_fuel fuel_exhausted jit run "$root/examples/fib.blood" 10 --fuel 0
+printf 'fn main() -> u64 { 1 }\nfn twice(n: u64) -> u64 { n + n }\n' >"$work/two_entries.blood"
+returns second_entry 14 jit run "$work/two_entries.blood" 7 --entry twice
+expect unobserved.certificate 0 jit certificate "$work/two_entries.blood" --entry twice
+cmp /dev/null "$work/unobserved.certificate.err"
+is_complete unobserved "$work/unobserved.certificate.out"
+awk '/^entry / { print } /^(run|ask|answer|end) / { print "a run" }' "$work/unobserved.certificate.out" | cmp - <(echo 'entry 1')
+returns unobserved "certified $work/unobserved.certificate.out: $(awk '/^code / { print length($2) / 2 }' "$work/unobserved.certificate.out") bytes, 0 runs" checker "$work/unobserved.certificate.out"
 exec {full}>/dev/full
 undelivered full "$full"
 exec {closed}> >(exec true)
@@ -228,16 +308,45 @@ repeat body 'b+=0;' 208000
 printf 'fn main() -> u8 {\n    let b: u8 = 0\n%s\n    b\n}\n' "$body" >"$work/large.blood"
 returns large_memory 0 in_megabytes 384 jit run "$work/large.blood" --depth 10
 
+repeat body '0123456789abcde ' 65000
+printf 'const TEXT: [u8] = "%s"\n\nfn main(ctx: [u8]) -> u64 { if ctx == TEXT { TEXT.find(0, TEXT.len(), "e 1") } else { 1 } }\n' "$body" >"$work/long_text.blood"
+printf '%s' "$body" >"$work/long_text.txt"
+returns long_text_memory 1040000 in_megabytes 384 jit run "$work/long_text.blood" --context "$work/long_text.txt"
+certify long_text 5 520371 0 1 1 accepted
+truncate -s 1G "$work/gigabyte.bin"
+echo 'fn main(ctx: [u8]) -> u64 { echo(ctx).len() + echo(ctx).len() }' >"$work/answers.blood"
+breaks_off answers 'the answers of the host exceed 2047 MiB' jit run "$work/answers.blood" --host "$work/echo.blood" --context "$work/gigabyte.bin"
+echo 'fn main(ctx: [u8], more: u64) -> u64 { echo(ctx).len() + echo(ctx[1048576..]).len() + echo(ctx[..more]).len() }' >"$work/most_answers.blood"
+returns most_answers 2146435072 jit run "$work/most_answers.blood" 0 --host "$work/echo.blood" --context "$work/gigabyte.bin"
+breaks_off one_answer_more 'the answers of the host exceed 2047 MiB' jit run "$work/most_answers.blood" 1 --host "$work/echo.blood" --context "$work/gigabyte.bin"
+rm "$work/gigabyte.bin"
+
 repeat sum +0 250
 repeat body "x=0$sum;" 2048
 echo "fn main() -> u8 { let x: u8 = 0;$body x }" >"$work/sums.blood"
+seeds=
+for i in $(seq 1000); do seeds+="let v$i = seed()"$'\n'; done
+for count in 600 700; do
+  repeat body $'while false { while false { } }\n' $count
+  printf 'fn seed() -> [u8] { "a" }\nfn main() -> [u8] {\n%s%sv1\n}\n' "$seeds" "$body" >"$work/changes_$count.blood"
+done
+returns most_changes a in_megabytes 384 jit run "$work/changes_600.blood"
+refuses changes_memory "$work/changes_700.blood:1702:29: the program is too large from here on" in_megabytes 384 jit run "$work/changes_700.blood"
+seeds=
+for i in $(seq 1000); do seeds+="let v$i: [u8] = \"\""$'\n'; done
+for count in 2097 2098; do
+  repeat body $'while false { }\n' $count
+  printf 'fn main() -> [u8] {\n%s%s"a"\n}\n' "$seeds" "$body" >"$work/places_$count.blood"
+done
+returns most_places a in_megabytes 384 jit run "$work/places_2097.blood"
+refuses places_memory "$work/places_2098.blood:3099:15: the program is too large from here on" in_megabytes 384 jit run "$work/places_2098.blood"
 refuses sums_memory "$work/sums.blood:1:703579: the program is too large from here on" in_megabytes 384 jit run "$work/sums.blood" --depth 10
 repeat body $'for i in 0..0 { }\n' 3200
 printf 'priv fn main() {\n    if false {\n%s    }\n    main()\n}\n' "$body" >"$work/frames.blood"
 refuses frames_refused 'the call depth needs more stack memory than allowed' in_megabytes 512 jit run "$work/frames.blood"
 traps frames_shallow call_depth_exceeded in_megabytes 512 jit run "$work/frames.blood" --depth 1000
 
-returns executable_reads 55 timeout 120 setarch x86_64 --read-implies-exec "$root/build/jit-blood" run "$root/examples/fib.blood" 10
+returns executable_reads 55 timeout -k 5 120 setarch x86_64 --read-implies-exec "$root/build/jit-blood" run "$root/examples/fib.blood" 10
 
 in_one_megabyte_stack() {
   (ulimit -s 1024 && "$@")

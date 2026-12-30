@@ -10,7 +10,7 @@ mutual
 
 /-- Variables are in range and calls match the arity of an existing function. -/
 def Tm.wf (find : Nat → Option Fn) (locals : Nat) : Tm → Bool
-  | .lit _ | .ctxLen | .brk | .cont => true
+  | .lit _ | .ctxLen | .brk | .cont | .stop _ => true
   | .var i => i < locals
   | .ctxAt e | .ret e => e.wf find locals
   | .bin _ x y | .seq x y => x.wf find locals && y.wf find locals
@@ -113,6 +113,7 @@ theorem ends_tm (hp : p.wf = true) {N : Nat} (H : ∀ M, M < N → Ends p ctx M)
   | .ctxLen, s, _, hl, _ => ⟨1, _, s, by simp only [eval] <;> rfl, Nat.le_refl _, hl⟩
   | .brk, s, _, hl, _ => ⟨1, .brk, s, by simp [eval], Nat.le_refl _, hl⟩
   | .cont, s, _, hl, _ => ⟨1, .cont, s, by simp [eval], Nat.le_refl _, hl⟩
+  | .stop t, s, _, hl, _ => ⟨1, .halt (.trap t), s, by simp [eval], Nat.le_refl _, hl⟩
   | .var i, s, hw, hl, _ => by
     simp only [Tm.wf, decide_eq_true_eq] at hw
     exact ⟨1, .val (s.locals[i]'(by omega)), s, by simp [eval, List.getElem?_eq_getElem (show i < s.locals.length by omega)],

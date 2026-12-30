@@ -21,9 +21,9 @@ def blockWords : Nat := 15
 def finishPos : Nat := 109
 def exitPos : Nat := 172
 def trapPos (t : Trap) : Nat := 173 + 15 * (t.code - 1)
-def suspendPos : Nat := 263
-def resumePos : Nat := 306
-def fnBase : Nat := 408
+def suspendPos : Nat := 278
+def resumePos : Nat := 321
+def fnBase : Nat := 423
 
 /-- Addresses that stay fixed while one function is compiled. -/
 structure Labels where
@@ -109,6 +109,7 @@ def len : Tm → Nat
   | .loop c b => 23 + (lenCnd c + (len b + 22))
   | .ret e => len e + 5
   | .brk | .cont => 15
+  | .stop _ => 5
   | .call _ args => lenArgs args + 51
   | .host _ args => lenArgs args + 38
 
@@ -160,6 +161,7 @@ def compile (F : Labels) : Tm → (t pos kb kc : Nat) → List Instr
     compile F e t pos kb kc ++ [.jmp (rel F.epilogue (pos + len e + 5))]
   | .brk, _, pos, kb, _ => [.movImm .rax 0#64, .jmp (rel kb (pos + 15))]
   | .cont, _, pos, _, kc => [.movImm .rax 0#64, .jmp (rel kc (pos + 15))]
+  | .stop tr, _, pos, _, _ => [.jmp (rel (F.trapAt tr) (pos + 5))]
   | .call f args, t, pos, kb, kc =>
     let start := pos + lenArgs args
     compileArgs F args t pos kb kc ++
@@ -260,7 +262,7 @@ instruction after the host call. -/
 def resumeCode : List Instr :=
   saveCode ++ [.load .rbp .rdi (words 14), .load .rsp .rdi (words 13), .load .rax .rdi (words 12), .ret]
 
-def allTraps : List Trap := [.overflow, .divZero, .shift, .bounds, .fuel, .depth]
+def allTraps : List Trap := [.overflow, .divZero, .shift, .bounds, .fuel, .depth, .contract]
 
 def fnsCode (fnAt : Nat → Nat) : Prog → Nat → List Instr
   | [], _ => []

@@ -10,12 +10,12 @@ const WORK_LIMIT: u64 = 100_000_000_000
 
 /// Requests that a certificate records. The checker replays the program for each of them.
 const RECORD_LIMIT: u64 = 4096
+const TOO_MANY_REQUESTS: str = "a certificate records at most 4096 calls of host functions"
 
-/// The outcome could not be delivered. The program may have run.
 /// The program was accepted, but its run or the output broke off.
 pub struct Unfinished { pub reason: str }
 
-priv fn print_out(text: str) needs { std.sys.Stdio } fails { Unfinished } {
+priv fn print_out(text: [u8]) needs { std.sys.Stdio } fails { Unfinished } {
     std.sys.Stdio.write_out(text) catch {
         std.sys.IoError { .. } => fail Unfinished { reason: "cannot write the output" }
     }
@@ -33,11 +33,15 @@ priv fn unload(move loaded: jit_blood.Loaded) needs { jit_blood.Memory } fails {
     }
 }
 
-priv fn show(ty: jit_blood.Type, value: u64) -> str {
+priv fn print_result(ty: jit_blood.Type, value: u64, text: [u8]) needs { std.sys.Stdio } fails { Unfinished } {
     match ty {
-        .Bool => if value == 0 { "false\n" } else { "true\n" }
-        .Unit => ""
-        _ => "$value\n"
+        .Bool => print_out(if value == 0 { "false\n" } else { "true\n" })?
+        .Unit => {}
+        .Bytes => {
+            print_out(text)?
+            print_out("\n")?
+        }
+        _ => print_out("$value\n")?
     }
 }
 
@@ -65,18 +69,29 @@ priv fn compile(path: str, hosts: Vec<jit_blood.HostFunction>) -> jit_blood.Modu
 @derive(Copy)
 priv struct HostTrapped { trap: jit_blood.Trap }
 
-/// Runs one function of the host file in fresh memory. All of them share `fuel`.
-priv fn answer(host: jit_blood.Module, name: str, request: jit_blood.Request, options: Options, mut fuel: u64) -> u64 needs { jit_blood.Memory, jit_blood.Code, std.Unsafe } fails { HostTrapped, Unfinished } {
+/// Runs one function of the host file in fresh memory. All of them share `fuel`, which the
+/// first call sets from the size of their code.
+priv fn answer(host: jit_blood.Module, name: str, request: jit_blood.Request, options: Options, mut fuel: Option<u64>) -> jit_blood.Answer needs { jit_blood.Memory, jit_blood.Code, std.Unsafe } fails { HostTrapped, Unfinished } {
     try {
-    let image = host.image(name)?
-    let loaded = jit_blood.load(image, options.depth, options.stack * 1_048_576)?
-    defer unload(move loaded)?
-    let report = loaded.run(request.arguments, [], fuel)?
-    fuel = report.fuel_left
-    match report.outcome {
-        .Returned(value) => value
-        .Trapped(trap) => fail HostTrapped { trap }
-    }
+        let image = host.image(name)?
+        let loaded = jit_blood.load(image, options.depth, options.stack * 1_048_576)?
+        defer unload(move loaded)?
+        let types = image.parameter_types()
+        let numbers: Vec<u64> = []
+        let text: [u8] = ""
+        for i in 0..types.len() {
+            if types[i].is_text() { text = request.text(i) } else { numbers.push(request.arguments[i]) }
+        }
+        let report = loaded.run(numbers, text, fuel ?? image.fuel_for(WORK_LIMIT) ?? 0)?
+        fuel = .Some(report.fuel_left)
+        match report.outcome {
+            .Returned(value) => match image.result_type() {
+                .Unit => .Done
+                .Bytes => .Text(jit_blood.Report.into_text(move report))
+                _ => .Number(value)
+            }
+            .Trapped(trap) => fail HostTrapped { trap }
+        }
     } catch {
         std.os.Errno { .. } => fail Unfinished { reason: "the system refused executable memory for `$name`" }
         jit_blood.UnknownEntry { .. } => fail Unfinished { reason: "the host has no function `$name`" }
@@ -86,7 +101,7 @@ priv fn answer(host: jit_blood.Module, name: str, request: jit_blood.Request, op
     }
 }
 
-priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_blood.Memory, jit_blood.Code, std.Unsafe } fails { Unfinished, std.sys.IoError, std.os.Errno, Refused, jit_blood.SourceError, jit_blood.UnknownEntry, jit_blood.Unsupported, jit_blood.BadArguments } {
+priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_blood.Memory, jit_blood.Code, std.Unsafe } fails { Unfinished, std.sys.IoError, std.os.Errno, Refused, jit_blood.SourceError, jit_blood.UnknownEntry, jit_blood.Unsupported, jit_blood.BadArguments, jit_blood.BadAnswer } {
     let started = std.perf.now_ns()
     let host = if options.host is .Some(path) { compile(path, [])? } else { jit_blood.lower("")? }
     let functions = host.host_functions()
@@ -105,8 +120,8 @@ priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_b
     let loaded = jit_blood.load(image, options.depth, options.stack * 1_048_576)?
     defer unload(move loaded)?
     let entered = std.perf.now_ns()
-    let host_fuel = if functions.is_empty() { 0 } else { host.image(functions[0].name)?.fuel_for(WORK_LIMIT) ?? 0 }
-    let exchanges: Vec<jit_blood.Exchange> = []
+    let host_fuel: Option<u64> = .None
+    if certifies { loaded.record(RECORD_LIMIT) }
     let requests: u64 = 0
     let left: u64 = fuel
     let report: Option<jit_blood.Report> = .None
@@ -114,17 +129,16 @@ priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_b
         let finished = loaded.run_with(options.arguments, context.view_of(), fuel) { request =>
             requests += 1
             left = request.fuel_left
-            if certifies && requests > RECORD_LIMIT { fail Unfinished { reason: "a certificate records at most $RECORD_LIMIT calls of host functions" } }
-            if certifies { exchanges.push(jit_blood.Exchange { request: request.clone(), answer: .None }) }
-            if options.trace { print_error(request.record())? }
+            if certifies && requests > RECORD_LIMIT { fail Unfinished { reason: TOO_MANY_REQUESTS } }
+            if options.trace { print_error(request.trace(functions[request.function].parameters))? }
             let value = answer(host, functions[request.function].name, request, options, mut host_fuel)?
-            if options.trace { print_error("answer $value\n")? }
-            if certifies { exchanges[requests - 1].answer = .Some(value) }
+            if options.trace { print_error(value.trace())? }
             value
         }?
-        report = .Some(finished)
         left = finished.fuel_left
-        finished.outcome
+        let ending = finished.outcome
+        report = .Some(finished)
+        ending
     } catch {
         HostTrapped { trap } => jit_blood.Outcome.Trapped(trap)
         _ => ?
@@ -134,13 +148,14 @@ priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_b
         print_error("compile ${compiled - started} ns, load ${entered - mapping} ns, run ${finished - entered} ns, code ${image.code_size()} bytes, fuel ${fuel - left}, host calls $requests\n")?
     }
     if certifies {
+        let .Some(exchanges) = loaded.exchanges() else { fail Unfinished { reason: TOO_MANY_REQUESTS } }
         let observed = jit_blood.observation(report, exchanges, options.arguments, context.view_of(), fuel, options.depth)
         print_out("$certificate$observed")?
         return 0
     }
     match outcome {
         .Returned(value) => {
-            print_out(show(image.result_type(), value))?
+            if report is .Some(end) { print_result(image.result_type(), value, end.text())? }
             0
         }
         .Trapped(trap) => {
@@ -158,25 +173,30 @@ priv fn explain(message: str, status: u8) -> u8 needs { std.sys.Stdio } {
 
 priv fn refuse(message: str) -> u8 needs { std.sys.Stdio } { explain(message, REFUSED) }
 
+/// Runs the command and turns every failure into a message with its exit code.
+priv fn respond(words: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_blood.Memory, jit_blood.Code, std.Unsafe } {
+    let options = parse_options(words) catch {
+        Usage { reason } => return refuse("$reason\n\n$USAGE")
+    }
+    execute(options) catch {
+        Refused { reason } => refuse(reason)
+        jit_blood.SourceError { message, .. } => refuse(message)
+        Unfinished { reason } => explain(reason, FAILED)
+        jit_blood.BadAnswer { reason } => explain(reason, FAILED)
+        jit_blood.UnknownEntry { name } => refuse("${options.file} has no function `$name`")
+        jit_blood.Unsupported { reason } => refuse(reason)
+        jit_blood.BadArguments { reason } => refuse(reason)
+        std.sys.IoError { .. } => refuse("cannot read ${options.file}, its context up to 1 GiB or its host file as regular files")
+        std.os.Errno { .. } => refuse("the system refused executable memory")
+    }
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         provide { std.Unsafe } {
             provide { jit_blood.Memory, jit_blood.Code } {
                 std.sys.Process.ignore_sigpipe()
-                let words = std.os.args()
-                let options = parse_options(words) catch {
-                    Usage { reason } => return refuse("$reason\n\n$USAGE")
-                }
-                execute(options) catch {
-                    Refused { reason } => refuse(reason)
-                    jit_blood.SourceError { message, .. } => refuse(message)
-                    Unfinished { reason } => explain(reason, FAILED)
-                    jit_blood.UnknownEntry { name } => refuse("${options.file} has no function `$name`")
-                    jit_blood.Unsupported { reason } => refuse(reason)
-                    jit_blood.BadArguments { reason } => refuse(reason)
-                    std.sys.IoError { .. } => refuse("cannot read ${options.file}, its context up to 1 GiB or its host file as regular files")
-                    std.os.Errno { .. } => refuse("the system refused executable memory")
-                }
+                respond(std.os.args())
             }
         }
     }

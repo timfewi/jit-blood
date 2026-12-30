@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs random programs and the fixed cases in tests/order through the JIT, the official
-# compiler and the Lean interpreter. The official compiler sees the functions of the host as
+# Runs random programs and the fixed cases in tests/order and tests/texts through the JIT, the
+# official compiler and the Lean interpreter. The official compiler sees the functions of the host as
 # part of the program and writes a trace of every call to them, which has to match the requests
 # and answers in the certificate. Every invocation gets its own directory below the work directory and
 # keeps it after a failure.
@@ -22,17 +22,21 @@ work=$(mktemp -d "$(cd "$work" && pwd)/run.XXXXXX")
 jit=$root/build/jit-blood
 fuzz=$root/build/fuzz
 certify=$root/proof/.lake/build/bin/certify
-traps_known='integer_overflow|division_by_zero|shift_out_of_bounds|bounds_check'
+traps_known='integer_overflow|division_by_zero|shift_out_of_bounds|bounds_check|requires_violation'
 export root jit fuzz certify work traps_known
 
 # Shortens the diagnostics of an official trap to its name. Leaves a file with any other line
-# as it is and returns 1, or 2 if it cannot be read.
+# as it is and returns 1, or 2 if it cannot be read. A broken contract also names its caller.
 name_trap() {
   local name
   # shellcheck disable=SC2016
   name=$(awk 'BEGIN {
     file = ARGV[1]
     while ((got = (getline line < file)) > 0) {
+      if (count == 0 && !blamed && line ~ /^blood blame: caller /) {
+        blamed = 1
+        continue
+      }
       if (++count == 1 && line ~ /^blood trap: [^ ]+ in [^ ]+ at [^ ]+(: .*)?$/) {
         split(line, words, " ")
         name = words[3]
@@ -41,17 +45,21 @@ name_trap() {
       }
     }
     if (got < 0) exit 2
-    if (count == 0 || unexpected) exit 1
+    if (count == 0 || unexpected || blamed != (name == "requires_violation")) exit 1
     print name
   }' "$1") || return $?
   echo "trap: $name" >"$1"
 }
 export -f name_trap
 
-# Status and value of an official run as a certificate records them.
-# A certificate ends with an open request instead if the host itself traps.
+# Status and value of an official run as a certificate records them, for a text its bytes as
+# hexadecimal digits instead of the value. A certificate ends with an open request if the host itself traps.
 outcome() {
   local text
+  if [ "$2" = text ] && [ ! -s "$1/official.err" ]; then
+    echo "0 x$(head -c -1 "$1/official.out" | od -An -v -tx1 | tr -d ' \n')"
+    return
+  fi
   text=$(cat "$1/official.out" "$1/official.err")
   case $text in
   true) echo 0 1 ;;
@@ -60,17 +68,28 @@ outcome() {
   'trap: division_by_zero') echo 2 0 ;;
   'trap: shift_out_of_bounds') echo 3 0 ;;
   'trap: bounds_check') echo 4 0 ;;
+  'trap: requires_violation') echo 7 0 ;;
   *) echo "0 $text" ;;
   esac
 }
 export -f outcome
 
 # Prints a version of the host file `$1` for the official compiler that traces each call from
-# the program with its arguments and its result, unless it ends with a trap. Calls inside the file stay untraced, like in the JIT.
+# the program with its arguments and its result, unless it ends with a trap. Calls inside the
+# file stay untraced, like in the JIT.
 trace_host() {
   local names
   names=$(sed -nE 's/^pub fn ([a-z0-9_]+)\(.*/\1/p' "$1" | paste -sd '|')
   sed -E "s/\b($names)\(/untraced_\1(/g" "$1"
+  cat <<'END'
+
+fn shown(text: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('x')
+    for b in text { out.push_hex(b.to_u64(), 2, .Lower) }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+END
   awk '/^pub fn / {
     head = $0
     sub(/ *\{.*/, "", head)
@@ -83,24 +102,114 @@ trace_host() {
     values = ""
     parts = split(list, parameters, ", *")
     for (i = 1; i <= parts; i++) {
+      is_text = parameters[i] ~ /: (str|\[u8\])$/
       sub(/:.*/, "", parameters[i])
-      trace = trace " $" parameters[i]
+      trace = trace (is_text ? " ${shown(" parameters[i] ")}" : " $" parameters[i])
       values = values (i > 1 ? ", " : "") parameters[i]
     }
     printf "%s {\n    let _ = dbg(\"%s\")\n    ", head, trace
-    if (head ~ / -> /) printf "let traced = untraced_%s(%s)\n    let _ = dbg(\"answer $traced\")\n    traced\n}\n", name, values
+    if (head ~ / -> /) printf "let traced = untraced_%s(%s)\n    let _ = dbg(\"answer %s\")\n    traced\n}\n", name, values, head ~ / -> \[u8\]$/ ? "${shown(traced)}" : "$traced"
     else printf "untraced_%s(%s)\n    let _ = dbg(\"answer 0\")\n}\n", name, values
   }' "$1"
 }
 export -f trace_host
 
+# Prints how many functions the file `$2` declares before the function `$1`. Certificates number
+# them in this order.
+position() {
+  awk -v name="$1" '/^(pub |priv )?fn / {
+    sub(/^(pub |priv )?fn /, "")
+    sub(/\(.*/, "")
+    if ($0 == name) print count + 0
+    count++
+  }' "$2"
+}
+export -f position
+
+# Prints the bytes of the strings in the certificate `$1` as hexadecimal digits. The function
+# that reads them holds eight in each number, the first one in the lowest byte. A comparison
+# follows the other numbers of that function.
+certified_strings() {
+  local group
+  awk 'previous == "lit 4293918720" && /^bin sub / { reads = 1 }
+    { previous = $0 }
+    reads == 1 && $1 == "set" { reads = 2; next }
+    reads != 2 { next }
+    $1 == "bin" { exit }
+    $1 == "cmp" { held = "" }
+    $1 == "lit" { if (held != "") print held; held = $2 }' "$1" |
+    while read -r group; do printf '%016x' "$group"; done |
+    sed -E 's/(..)(..)(..)(..)(..)(..)(..)(..)/\8\7\6\5\4\3\2\1/g'
+}
+export -f certified_strings
+
+# Prints `x` and the bytes of the text that the word `$1` describes as hexadecimal digits, or a
+# message if they do not exist. The context `$2`, the answers of the host `$3` and the strings
+# of the program `$4` have the same form without the `x`.
+certified_text() {
+  local address=$((($1 >> 32) & 4294967295)) length=$(($1 & 4294967295)) bytes
+  if ((address < 2147483648)); then
+    bytes=${2#-}
+  elif ((address < 4293918720)); then
+    address=$((address - 2147483648))
+    bytes=$3
+  else
+    address=$((address - 4293918720))
+    bytes=$4
+  fi
+  if ((2 * (address + length) > ${#bytes})); then
+    echo "text outside of its bytes"
+  else
+    echo "x${bytes:$((2 * address)):$((2 * length))}"
+  fi
+}
+export -f certified_text
+
+# Prints the calls of host functions in the certificate `$1`, whose host has `$2` functions,
+# in the form of the trace `$3`, which tells the texts from the numbers. The context `$4` and
+# the strings `$5` are those of `certified_text`. Behind the functions of the host follows one
+# that reads a byte of an answer. No trace shows its calls, so they are checked here. A call
+# can only name bytes of earlier answers, and a text that the host answers follows them.
+certified_calls() {
+  local words traced answers='' read_at='' i
+  if [ -n "$(tail -c 1 "$1")" ]; then echo "the last line of the certificate is incomplete"; fi
+  sed -n '/^ask /p; /^answer /p' "$1" >"$1.calls" || return 1
+  while read -r -a words; do
+    if [ "${words[0]}" = ask ] && [ -n "$read_at" ]; then echo "no answer for byte $read_at of the answers"; fi
+    if [ "${words[0]}" = ask ] && [ "${words[2]}" = "$2" ]; then
+      read_at=$((${words[3]} - 2147483648))
+      continue
+    fi
+    if [ "${words[0]}" = answer ] && [ -n "$read_at" ]; then
+      if ((read_at < 0 || read_at >= ${#answers} / 2)) || [ "${answers:$((2 * read_at)):2}" != "$(printf '%02x' "${words[1]}")" ]; then echo "wrong byte $read_at of the answers"; fi
+      read_at=
+      continue
+    fi
+    read_at=
+    read -r -a traced <&3 || traced=()
+    if [ "${words[0]}" = answer ] && [[ ${traced[1]:-} == x* ]]; then
+      if [ "${words[1]}" != "$(printf '%u' $(((2147483648 + ${#answers} / 2) << 32 | (${#traced[1]} - 1) / 2)))" ]; then echo "an answer does not follow the earlier ones"; fi
+      answers+=${traced[1]#x}
+    fi
+    for i in "${!words[@]}"; do
+      if [[ ${traced[i]:-} == x* ]]; then words[i]=$(certified_text "${words[i]}" "$4" "$answers" "$5"); fi
+    done
+    echo "${words[*]}"
+  done <"$1.calls" 3<"$3"
+  if [ -n "$read_at" ]; then echo "no answer for byte $read_at of the answers"; fi
+}
+export -f certified_calls
+
 check_group() {
   set +e -uo pipefail
-  local certified context wanted recorded ending argument expected=40 seed=$1 dir=$work/$1 run=0 requests=0 mismatches=0 traps=0 certificates=()
+  local certified context wanted recorded ending argument functions plain expected=40 seed=$1 dir=$work/$1 run=0 requests=0 mismatches=0 traps=0 certificates=()
   mkdir -p "$dir"
   if [ "$seed" = order ]; then
     cp "$root"/tests/order/* "$dir/" || return 1
     expected=219
+  elif [ "$seed" = texts ]; then
+    cp "$root"/tests/texts/* "$dir/" || return 1
+    expected=110
   elif ! "$fuzz" "$seed" "$dir" || [ ! -s "$dir/runs.txt" ]; then
     echo "seed $seed: the generator failed"
     return 1
@@ -117,10 +226,12 @@ check_group() {
   fi
   context=$(od -An -v -tx1 "$dir/context.bin" | tr -d ' \n')
   context=${context:--}
+  functions=$(grep -c '^pub fn ' "$dir/host.blood")
   while read -r entry arguments || [ -n "$entry" ]; do
-    local status observed certificate traced
+    local status observed certificate traced answers strings kind=number
+    if grep -q "^pub fn $entry(.*) -> \[u8\] {" "$dir/cases.blood"; then kind=text; fi
     rm -f "$dir"/{official,jit,traced}.{out,err} "$dir/$run.cert"
-    (cd "$dir" && timeout 120 ./cases "$run" context.bin >official.out 2>official.err)
+    (cd "$dir" && timeout -k 5 120 ./cases "$run" context.bin >official.out 2>official.err)
     status=$?
     if [ "$status" = 101 ]; then
       name_trap "$dir/official.err"
@@ -130,35 +241,51 @@ check_group() {
       fi
       traps=$((traps + 1))
     fi
-    if ! { [ "$status" = 0 ] && grep -Eqx '[0-9]+|true|false' "$dir/official.out" && [ ! -s "$dir/official.err" ]; } &&
+    if ! { [ "$status" = 0 ] && { [ "$kind" = text ] || grep -Eqx '[0-9]+|true|false' "$dir/official.out"; } && [ ! -s "$dir/official.err" ]; } &&
       ! { [ "$status" = 101 ] && grep -Eqx "trap: ($traps_known)" "$dir/official.err" && [ ! -s "$dir/official.out" ]; }; then
       echo "seed $seed run $run ($entry $arguments): the official program ended with $status and neither a result nor a known trap"
       mismatches=$((mismatches + 1))
     fi
     # shellcheck disable=SC2086
-    timeout 120 "$jit" run "$dir/cases.blood" --host "$dir/host.blood" $arguments --entry "$entry" --context "$dir/context.bin" --trace >"$dir/jit.out" 2>"$dir/jit.err"
+    timeout -k 5 120 "$jit" run "$dir/cases.blood" --host "$dir/host.blood" $arguments --entry "$entry" --context "$dir/context.bin" --trace >"$dir/jit.out" 2>"$dir/jit.err"
     observed=$?
     # shellcheck disable=SC2086
-    timeout 120 "$jit" certificate "$dir/cases.blood" --host "$dir/host.blood" $arguments --entry "$entry" --context "$dir/context.bin" --observe >"$dir/$run.cert" 2>"$dir/certificate.err"
+    timeout -k 5 120 "$jit" run "$dir/cases.blood" --host "$dir/host.blood" $arguments --entry "$entry" --context "$dir/context.bin" >"$dir/plain.out" 2>"$dir/plain.err"
+    plain=$?
+    if [ "$plain" != "$status" ] || ! cmp -s "$dir/official.out" "$dir/plain.out" || ! cmp -s "$dir/official.err" "$dir/plain.err"; then
+      echo "seed $seed run $run ($entry $arguments): without a trace the jit ends with '$(cat "$dir/plain.out" "$dir/plain.err")' ($plain)"
+      mismatches=$((mismatches + 1))
+    fi
+    # shellcheck disable=SC2086
+    timeout -k 5 120 "$jit" certificate "$dir/cases.blood" --host "$dir/host.blood" $arguments --entry "$entry" --context "$dir/context.bin" --observe >"$dir/$run.cert" 2>"$dir/certificate.err"
     certificate=$?
     certificates+=("$dir/$run.cert")
-    ending=$(outcome "$dir")
+    ending=$(outcome "$dir" "$kind")
+    answers=$(sed -n 's/^answer x//p' "$dir/jit.err" | tr -d '\n')
+    strings=$(certified_strings "$dir/$run.cert")
     if [ "$status" = 101 ] && [[ $(tail -n 1 "$dir/$run.cert") == 'ask '* ]]; then ending=; fi
     wanted="$ending $context"
     for argument in $arguments; do
       case $argument in true) wanted+=' 1' ;; false) wanted+=' 0' ;; *) wanted+=" $argument" ;; esac
     done
-    recorded="$(sed -n 's/^end \([0-9]* [0-9]*\) [0-9]*$/\1/p' "$dir/$run.cert") $(sed -n 's/^run [0-9]* [0-9]* //p' "$dir/$run.cert")"
+    recorded=$(sed -n 's/^end \([0-9]* [0-9]*\) [0-9]*$/\1/p' "$dir/$run.cert")
+    if [ "$kind" = text ] && [[ $recorded == '0 '* ]]; then recorded="0 $(certified_text "${recorded#* }" "$context" "$answers" "$strings")"; fi
+    if [ "$(sed -n '2s/^entry //p' "$dir/$run.cert")" != "$(position "$entry" "$dir/cases.blood")" ]; then
+      echo "seed $seed run $run ($entry $arguments): the certificate is for another function"
+      mismatches=$((mismatches + 1))
+    fi
+    recorded="$recorded $(sed -n 's/^run [0-9]* [0-9]* //p' "$dir/$run.cert")"
     if [ "$certificate" != 0 ] || [ -s "$dir/certificate.err" ] || [ "$recorded" != "$wanted" ]; then
       echo "seed $seed run $run ($entry $arguments): the certificate records '$recorded' instead of '$wanted' ($certificate) $(head -n 1 "$dir/certificate.err")"
       mismatches=$((mismatches + 1))
     fi
-    (cd "$dir/traced" && timeout 120 ./cases "$run" ../context.bin >../traced.out 2>../traced.err)
+    (cd "$dir/traced" && timeout -k 5 120 ./cases "$run" ../context.bin >../traced.out 2>../traced.err)
     traced=$?
-    if ! sed -E '/^host\.blood:[0-9]+: (ask|answer) /d' "$dir/traced.err" >"$dir/traced.trap" ||
+    if ! sed -E '/^blood (blame|trap)/,$!{/^host\.blood:[0-9]+: (ask|answer) /d}' "$dir/traced.err" >"$dir/traced.trap" ||
       ! sed -nE 's/^host\.blood:[0-9]+: ((ask|answer) .*)$/\1/p' "$dir/traced.err" | sed 's/ true\b/ 1/g; s/ false\b/ 0/g' >"$dir/$run.traced" ||
-      ! sed -nE '/^(ask|answer) /p' "$dir/$run.cert" >"$dir/certificate.calls" ||
-      ! sed -E 's/^ask [0-9]+ /ask /' "$dir/certificate.calls" >"$dir/$run.asked" ||
+      ! sed -nE '/^(ask|answer) /p' "$dir/jit.err" >"$dir/jit.calls" ||
+      ! sed -E 's/^ask [0-9]+ /ask /' "$dir/jit.calls" >"$dir/$run.asked" ||
+      ! certified_calls "$dir/$run.cert" "$functions" "$dir/jit.calls" "$context" "$strings" >"$dir/certificate.calls" ||
       ! cat "$dir/certificate.calls" "$dir/official.err" >"$dir/wanted.err"; then
       echo "seed $seed run $run ($entry $arguments): the host calls are unreadable"
       return 1
@@ -183,8 +310,16 @@ check_group() {
     echo "seed $seed: $run runs instead of $expected"
     return 1
   fi
-  if ! timeout 600 "$certify" "${certificates[@]}" >"$dir/certify.log" 2>&1; then
+  if ! timeout -k 5 600 "$certify" "${certificates[@]}" >"$dir/certify.log" 2>&1; then
     grep '^rejected' "$dir/certify.log" | head -n 3
+    mismatches=$((mismatches + 1))
+  fi
+  if [ -n "$(grep -Hc '^code ' "${certificates[@]}" | grep -v ':1$')" ]; then
+    echo "seed $seed: a certificate does not have exactly one line of code"
+    mismatches=$((mismatches + 1))
+  fi
+  if ! awk '/^code / { printf "certified %s: %d bytes, 1 runs\n", FILENAME, length($2) / 2 }' "${certificates[@]}" | cmp -s - "$dir/certify.log"; then
+    echo "seed $seed: the checker does not report each certificate once with its run, see $dir/certify.log"
     mismatches=$((mismatches + 1))
   fi
   certified=$(grep -c '^certified' "$dir/certify.log")
@@ -204,6 +339,10 @@ check_name_trap() {
   name_trap "$sample" && echo 'trap: bounds_check' | cmp - "$sample" || return 1
   printf 'blood trap: shift_out_of_bounds in cases:cases.f at cases.blood:9\nbacktrace:\n  #0 cases_cases.f (0x4f)\n  #1 0x7e\n' >"$sample"
   name_trap "$sample" && echo 'trap: shift_out_of_bounds' | cmp - "$sample" || return 1
+  printf 'blood blame: caller cases.f at cases.blood:9:2\nblood trap: requires_violation in std.bytes.find at bytes.blood:1:2\n' >"$sample"
+  name_trap "$sample" && echo 'trap: requires_violation' | cmp - "$sample" || return 1
+  printf 'blood blame: caller cases.f at cases.blood:9:2\n%s\n' "$trap" >"$sample"
+  if name_trap "$sample"; then return 1; fi
   { printf '%s\nunexpected\n' "$trap" && seq 100000; } >"$sample.long"
   cp "$sample.long" "$sample" || return 1
   name_trap "$sample" || status=$?
@@ -218,5 +357,5 @@ if ! check_name_trap; then
   exit 1
 fi
 
-{ echo order && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
+{ echo order && echo texts && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
 rm -r "$work"

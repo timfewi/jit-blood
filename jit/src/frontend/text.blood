@@ -1,0 +1,185 @@
+namespace jit_blood
+
+/// A `[u8]` or `str` is one word with the address of its first byte in the upper half and its
+/// length in the lower one. Addresses below `ANSWERS` are positions in the context. From
+/// `TEXTS` on lie the strings of the program and in between the texts that the host answered.
+/// The context itself is the word that holds only its length.
+pub const ANSWERS: u64 = 2_147_483_648
+pub const TEXTS: u64 = 4_293_918_720
+const LENGTH: u64 = 4_294_967_295
+
+pub fn packed(address: u64, length: u64) -> u64 { address << 32 | length }
+
+/// Address and length of a text.
+pub fn unpacked(word: u64) -> (u64, u64) { (word >> 32, word & LENGTH) }
+
+/// The functions of `std.bytes` that programs can call.
+const LIBRARY_NAMES: [str; 11] = ["eq", "starts_with", "ends_with", "find_byte", "find", "count_byte", "trim_ascii", "trim_ascii_start", "trim_ascii_end", "next_line", "is_space"]
+
+pub fn is_library_name(name: str) -> bool {
+    for known in LIBRARY_NAMES {
+        if name == known { return true }
+    }
+    false
+}
+
+/// Methods of a `str` besides `len` and `is_empty`. They compare it with another `str`.
+pub fn is_string_method(name: str) -> bool { name == "starts_with" || name == "ends_with" || name == "contains" || name == "eq" }
+
+/// Source of these functions in the supported language. Only the ones that a program uses are
+/// compiled with it. `require` ends the program with the trap of a broken contract. Unlike
+/// in `std`, `next_line` returns the end of the line and the next position in one word.
+pub const LIBRARY: str = """
+    fn eq(a: [u8], b: [u8]) -> bool {
+        if a.len() != b.len() { return false }
+        let i: u64 = 0
+        for x in a {
+            if x != b[i] { return false }
+            i += 1
+        }
+        true
+    }
+    fn starts_with(d: [u8], prefix: [u8]) -> bool {
+        prefix.len() <= d.len() && eq(d[..prefix.len()], prefix)
+    }
+    fn ends_with(d: [u8], suffix: [u8]) -> bool {
+        suffix.len() <= d.len() && eq(d[d.len() - suffix.len()..], suffix)
+    }
+    fn find_byte(d: [u8], from: u64, to: u64, c: u8) -> u64 {
+        require(from <= to && to <= d.len())
+        let at = from
+        for x in d[from..to] {
+            if x == c { return at }
+            at += 1
+        }
+        to
+    }
+    fn find(d: [u8], from: u64, to: u64, needle: [u8]) -> u64 {
+        require(from <= to && to <= d.len())
+        let n = needle.len()
+        if n == 0 { return from }
+        if n > to - from { return to }
+        let first = needle[0]
+        let at = from
+        for x in d[from..to - n + 1] {
+            if x == first && eq(d[at..at + n], needle) { return at }
+            at += 1
+        }
+        to
+    }
+    fn contains(d: [u8], needle: [u8]) -> bool {
+        needle.len() == 0 || find(d, 0, d.len(), needle) < d.len()
+    }
+    fn count_byte(d: [u8], c: u8) -> u64 {
+        let n: u64 = 0
+        for x in d {
+            if x == c { n += 1 }
+        }
+        n
+    }
+    fn is_space(c: u8) -> bool { c == 32 || c >= 9 && c <= 13 }
+    fn trim_ascii_start(d: [u8]) -> [u8] {
+        let from: u64 = 0
+        while from < d.len() && is_space(d[from]) { from += 1 }
+        d[from..]
+    }
+    fn trim_ascii_end(d: [u8]) -> [u8] {
+        let to = d.len()
+        while to > 0 && is_space(d[to - 1]) { to -= 1 }
+        d[..to]
+    }
+    fn trim_ascii(d: [u8]) -> [u8] { trim_ascii_end(trim_ascii_start(d)) }
+    fn next_line(d: [u8], at: u64) -> u64 {
+        require(at < d.len())
+        let end = find_byte(d, at, d.len(), 10)
+        let next = if end < d.len() { end + 1 } else { end }
+        if end > at && d[end - 1] == 13 { end -= 1 }
+        end << 32 | next
+    }
+
+    """
+
+pub fn Program.length(mut p: Program, text: u64) -> u64 {
+    match p.nodes[text] {
+        .CtxLen => text
+        .Lit(word) => p.add(.Lit(word & LENGTH))
+        _ => p.lower_half(text)
+    }
+}
+
+pub fn Program.lower_half(mut p: Program, word: u64) -> u64 {
+    let mask = p.add(.Lit(LENGTH))
+    p.add(.Bin(.And, word, mask))
+}
+
+pub fn Program.upper_half(mut p: Program, word: u64) -> u64 {
+    let half = p.add(.Lit(32))
+    p.add(.Bin(.Shr, word, half))
+}
+
+/// Address of the first byte of a text.
+pub fn Program.address(mut p: Program, text: u64) -> u64 {
+    match p.nodes[text] {
+        .CtxLen => p.add(.Lit(0))
+        .Lit(word) => p.add(.Lit(word >> 32))
+        _ => p.upper_half(text)
+    }
+}
+
+/// The part of `text` from `from` up to `to`, which the caller has checked.
+pub fn Program.part(mut p: Program, text: u64, from: u64, to: u64) -> u64 {
+    let length = p.add(.Bin(.Sub, to, from))
+    let start = p.address(text)
+    let address = if p.nodes[start] is .Lit(0) { from } else { p.add(.Bin(.Add, start, from)) }
+    let half = p.add(.Lit(32))
+    let high = p.add(.Bin(.Shl, address, half))
+    p.add(.Bin(.Or, high, length))
+}
+
+/// `value` if the condition holds and the trap otherwise.
+pub fn Program.guarded(mut p: Program, condition: u64, value: u64, trap: Trap) -> u64 {
+    let stop = p.add(.Stop(trap))
+    p.add(.Ite(condition, value, stop))
+}
+
+/// Number of nodes that `add_text_reader` adds for strings of this length.
+pub fn reader_nodes(bytes: u64) -> u64 { if bytes == 0 { 15 } else { 11 + 4 * ((bytes + 7) / 8) } }
+
+/// A function that returns the byte of a string at an address. The bytes are numbers in the
+/// code, eight in each, below a tree of comparisons. So the proof covers them like any other
+/// part of the program.
+pub fn Program.add_text_reader(mut p: Program, texts: [u8]) {
+    let address = p.add(.Var(0))
+    let number = p.add(.Var(1))
+    let base = p.add(.Lit(TEXTS))
+    let offset = p.add(.Bin(.Sub, address, base))
+    let three = p.add(.Lit(3))
+    let group = p.add(.Bin(.Shr, offset, three))
+    let search = p.add(.Set(1, group))
+    let bytes = p.add_groups(texts, number, 0, (texts.len() + 7) / 8)
+    let seven = p.add(.Lit(7))
+    let place = p.add(.Bin(.And, address, seven))
+    let bits = p.add(.Bin(.Shl, place, three))
+    let shifted = p.add(.Bin(.Shr, bytes, bits))
+    let mask = p.add(.Lit(255))
+    let byte = p.add(.Bin(.And, shifted, mask))
+    let body = p.add(.Seq(search, byte))
+    p.functions.push(Function { name: "texts", arity: 1, locals: 2, body })
+}
+
+priv fn Program.add_groups(mut p: Program, texts: [u8], number: u64, from: u64, to: u64) -> u64 {
+    if to - from <= 1 {
+        let value: u64 = 0
+        for i in 0..8 {
+            let at = 8 * from + i
+            if at < texts.len() { value |= texts[at].to_u64() << (8 * i) }
+        }
+        return p.add(.Lit(value))
+    }
+    let middle = from + (to - from) / 2
+    let lower = p.add_groups(texts, number, from, middle)
+    let upper = p.add_groups(texts, number, middle, to)
+    let bound = p.add(.Lit(middle))
+    let is_lower = p.add(.CndCompare(.Less, number, bound))
+    p.add(.Ite(is_lower, lower, upper))
+}

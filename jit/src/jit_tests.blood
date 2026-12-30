@@ -295,6 +295,26 @@ test "numbers in an if take their type from the outside or the left" {
     }
 }
 
+test "a number that is more than a literal takes no type from the other branch" {
+    let message = "a number in this `if` has no type; write for example 0u64"
+    for number in ["1 + 2", "let y = 1u8; 0", "if d.len() > 1 { 1 } else { 0 }", "if d.len() > 1 { return } else { 0 }"] {
+        let value = "(if d.len() > 3 { n } else { $number })"
+        for use in ["$value > 1", "1 < $value", "$value + n == n", "1 + $value == n", "~$value == n", "(if n > 1 { $value } else { 1 }) > 1", "d[$value] > 1", "d[1 + $value] > 1", "d[$value..].len() > 1", "d[n..$value].len() > 1", "d[..=$value].len() > 1"] {
+            assert refusal("fn main(d: [u8], n: u64) { if $use { } }").ends_with(message)
+        }
+        for statement in ["let _ = $value", "$value; n = 1", "for i in 0..$value { }", "for i in $value..n { }"] {
+            assert refusal("fn main(d: [u8], m: u64) { let n = m; $statement }").ends_with(message)
+        }
+        for statement in ["let x = $value", "let x = $value + n", "n = $value", "n += $value", "if n > $value { }", "if n == 1 + $value { }", "for i in n..$value { }", "let _ = d[n + $value]"] {
+            assert refusal("fn main(d: [u8], m: u64) { let n = m; $statement }") == "accepted"
+        }
+        assert refusal("fn main(d: [u8]) { let n = d[0]; let _ = $value.to_u64() }").ends_with(message)
+    }
+    for number in ["0", "(0)", "'a'", "n + 1", "let y = 1u8; n", "1u64"] {
+        assert refusal("fn main(d: [u8], n: u64) -> bool { (if d.len() > 3 { n } else { $number }) > 1 }") == "accepted"
+    }
+}
+
 test "every way into the mapped code starts with endbr64" {
     provide { std.Unsafe } {
         provide { Memory, Code } {
@@ -319,17 +339,17 @@ test "every way into the mapped code starts with endbr64" {
 /// Machine code for the test below.
 /// `mov rax, [rdi]; mov rsi, [rdi+16]; mov rdx, [rdi+24]; mov r10, [rdi+32]; mov rdi, [rdi+8];
 /// syscall; ret` makes the system call that the block describes.
-/// `mov rax, ADDRESS; inc qword [rax]; ret` handles a signal and counts it. The test fills in
-/// the address.
+/// `mov rax, ADDRESS; inc qword [rax]; mov [rax+8], rsp; ret` handles a signal, counts it and
+/// notes its stack. The test fills in the address.
 /// `mov eax, 15; syscall` returns from the handler.
-const SIGNAL_CODE: [u8; 44] = [
+const SIGNAL_CODE: [u8; 48] = [
     0x48, 0x8B, 0x07, 0x48, 0x8B, 0x77, 0x10, 0x48, 0x8B, 0x57, 0x18, 0x4C, 0x8B, 0x57, 0x20, 0x48, 0x8B, 0x7F, 0x08, 0x0F, 0x05, 0xC3,
-    0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0x48, 0xFF, 0x00, 0xC3,
+    0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0x48, 0xFF, 0x00, 0x48, 0x89, 0x60, 0x08, 0xC3,
     0xB8, 0x0F, 0x00, 0x00, 0x00, 0x0F, 0x05, 0x90
 ]
 const HANDLER: u64 = 22
 const COUNTER_ADDRESS: u64 = 24
-const RESTORER: u64 = 36
+const RESTORER: u64 = 40
 
 /// Makes a system call whose arguments go through the first words of `data`.
 priv fn system_call(code: u64, data: u64, number: u64, arguments: [u64]) -> u64 needs { Code, std.Unsafe } {
@@ -343,6 +363,10 @@ const SIGNAL: u64 = 40
 
 priv fn restore_action(code: u64, data: u64, action: u64) needs { Code, std.Unsafe } {
     let _ = system_call(code, data, 13, [SIGNAL, action, 0, 8])
+}
+
+priv fn restore_mask(code: u64, data: u64, mask: u64) needs { Code, std.Unsafe } {
+    let _ = system_call(code, data, 14, [2, mask, 0, 8])
 }
 
 priv fn delete_timer(code: u64, data: u64, timer: u64) needs { Code, std.Unsafe } {
@@ -378,14 +402,24 @@ test "signal handlers on the stack of the code do not disturb it" {
             words.write_at(26, system_call(code, data, 186, []))
             words.write_at(49, 50_000)
             words.write_at(51, 50_000)
+            words.write_at(60, 1 << (SIGNAL - 1))
             assert system_call(code, data, 13, [SIGNAL, action, old_action, 8]) == 0
             defer restore_action(code, data, old_action)
+            assert system_call(code, data, 14, [1, data + 8 * 60, data + 8 * 61, 8]) == 0
+            defer restore_mask(code, data, data + 8 * 61)
             assert system_call(code, data, 222, [1, event, timer]) == 0
             defer delete_timer(code, data, words.read_at(40))
             assert system_call(code, data, 223, [words.read_at(40), 0, period]) == 0
-            let disturbed = [loaded.run([28], [], 10_000_000)? for _ in 0..10]
-            assert words.read_at(56) > 20
-            for report in disturbed { assert report.outcome == calm.outcome && report.fuel_left == calm.fuel_left }
+            let interrupted: u64 = 0
+            for _ in 0..1_000 {
+                words.write_at(57, 0)
+                let report = loaded.run([28], [], 10_000_000)?
+                assert report.outcome == calm.outcome && report.fuel_left == calm.fuel_left
+                let place = words.read_at(57)
+                if place >= loaded.stack && place < loaded.stack + loaded.stack_bytes { interrupted += 1 }
+                if interrupted == 5 { break }
+            }
+            assert interrupted == 5 && words.read_at(56) >= 5
         }
     }
 }
@@ -425,6 +459,8 @@ test "a namespace starts the file" {
     assert refusal("fn f() { }\nnamespace demo\n$body") == "2:1 $message"
     assert refusal("const N: u64 = 1\nnamespace demo\n$body") == "2:1 $message"
     assert refusal("namespace demo\nnamespace demo\n$body") == "2:1 $message"
+    assert refusal("namespace demo\nfn main() -> bool { demo.std.bytes.is_space(32) }").ends_with("unknown function `std.bytes.is_space`")
+    assert refusal("namespace demo\nfn main() -> bool { std.bytes.is_space(32) }") == "accepted"
 }
 
 test "source bytes are refused with a position" {
@@ -439,10 +475,24 @@ test "source bytes are refused with a position" {
 }
 
 test "strings contain only escapes that official Blood accepts" {
-    assert tokenize("\"\\n\\r\\t\\0\\\\\\'\\\"\"")?.len() == 2
-    for escape in ["u{110000}", "u{}", "x41", "q", "$", "{"] {
-        assert refusal("fn main() {\n    f(\"a\\$escape\") }") == "2:9 unsupported escape in a string"
+    assert tokenize("\"\\n\\r\\t\\0\\\\\\'\\\"\"")?.texts.view_of() == b"\n\r\t\0\\\'\""
+    assert tokenize("\"\\x41\\u{e9}\\u{00001F600}$$$$x $$5 {y}\"")?.texts.to_str()? == "A\u{e9}\u{1F600}$$x $5 {y}"
+    assert tokenize("b\"\\x7f $$$$x $$y\"")?.texts.view_of() == b"\x7f $$x $y"
+    for escape in ["x4", "x80", "xzz", "q", "$", "{", "u41", "u{}", "u{110000}", "u{d800}", "u{41"] {
+        let refused = try tokenize("\n    \"a\\$escape\"")
+        assert refused is .Err(SourceError { line: 2, column: 7 | 9, .. })
     }
+    for text in ["\\u{41}", "\u{e9}", "\\x80"] {
+        let refused = try tokenize("b\"a$text\"")
+        assert refused is .Err(SourceError { line: 1, column: 4, .. })
+    }
+}
+
+test "strings keep within their range of addresses" {
+    let long = "a".repeat(SOURCE_LIMIT - 4)
+    assert tokenize("\"$long\"\"\"")?.texts.len() == SOURCE_LIMIT - 4
+    let refused = try tokenize("\"$long\" \"\"")
+    assert refused is .Err(SourceError { line: 1, column: 1, .. })
 }
 
 test "late refusals point at the expression" {
@@ -480,7 +530,6 @@ test "unsupported and unsafe input is refused" {
         "fn main(x: u64) -> bool { x < 1 < 2 }"
         "fn main(x: u64) { break }"
         "fn main(x: u64) -> u64 { if x > 1 { 2 } }"
-        "fn main(ctx: [u8]) -> u64 { ctx[0..1].len() }"
         "fn main(ctx: [u8]) {\n    ctx[0] = 1\n}"
         "fn main() -> str { \"\" }"
         "fn main() { main("
@@ -488,6 +537,26 @@ test "unsupported and unsafe input is refused" {
         "fn f() { }\nfn f() { }"
         "fn main(a: u64, a: u64) { }"
         "fn main() { \u{0} }"
+        "fn main(a: str) -> u8 { a[0] }"
+        "fn main(a: str) -> u64 { a[1..].len() }"
+        "fn main(a: [u8]) { a += b\"b\" }"
+        "fn main(a: [u8], b: str) -> bool { a == b }"
+        "fn main(a: str, b: [u8]) -> bool { a.starts_with(b) }"
+        "fn main() -> bool { b\"a\" == b\"a\" }"
+        "fn main(a: [u8]) -> bool { a < b\"b\" }"
+        "fn main(a: [u8]) -> bool { a.is_space() }"
+        "fn main(a: [u8]) -> bool { a.contains(b\"b\") }"
+        "fn main(a: [u8]) -> bool { std.bytes.contains(a, \"b\") }"
+        "fn main(a: [u8]) -> u64 { a.next_line(1) }"
+        "fn main(a: [u8], at: u64) -> u64 { a.next_line(mut at) }"
+        "fn main(a: [u8]) -> u64 {\n    let at: u8 = 0\n    a.next_line(mut at)\n}"
+        "fn main(a: [u8]) -> u64 { a[1..=].len() }"
+        "fn main(a: str) { for _ in a { } }"
+        "fn main() { for _ in b\"\" { } }"
+        "fn main() { let _ = b\"\" }"
+        "fn main() { require(true) }"
+        "fn main() { std.bytes.require(true) }"
+        "fn main() -> u64 { b\"abc\".len() }"
     ]
     for source in sources {
         assert refusal(source) != "accepted"
@@ -517,8 +586,15 @@ test "mutated sources are compiled or refused but never trap" (seed: u64) {
             loop { return total }
         }
         priv fn helper(b: u8, flag: bool) -> u64 { if flag { b.to_u64() } else { ~b.to_u64() >> 60 } }
+        const NAME: str = "a\\n\\u{e9}"
+        fn words(d: [u8], s: str) -> [u8] {
+            let at: u64 = 0
+            let t: [u8] = if s == NAME { "x" } else { d[1..] }
+            for b in d[at..=2] { if t.starts_with(b"ab") && b == t[0] { at += 1 } }
+            t[..d.next_line(mut at)].trim_ascii()
+        }
         """
-    let parts = "(){}[]=.,:;!&|<>+-*/%    01234567890u8'\"\nifletforfnloopwhile"
+    let parts = "(){}[]=.,:;!&|<>+-*/%    01234567890u8'\"\nifletforfnloopwhile\\bstd"
     let state = seed * 7919 + 88172645463325252
     let accepted: u64 = 0
     for round in 0..2000 {
@@ -602,17 +678,17 @@ priv fn host_functions() -> Vec<HostFunction> {
 }
 
 /// Runs `main` and writes every request as text. The host answers `ask` with the difference
-/// of its arguments, `byte` with its first argument, `ready` with true and `emit` with 9.
-priv fn conversation(source: str, arguments: [u64], fuel: u64, depth: u64, mut log: Vec<str>) -> Report needs { Memory, Code, std.Unsafe } fails { SourceError, std.os.Errno, UnknownEntry, Unsupported, BadArguments } {
+/// of its arguments, `byte` with its first argument, `ready` with true and `emit` with nothing.
+priv fn conversation(source: str, arguments: [u64], fuel: u64, depth: u64, mut log: Vec<str>) -> Report needs { Memory, Code, std.Unsafe } fails { SourceError, std.os.Errno, UnknownEntry, Unsupported, BadArguments, BadAnswer } {
     let loaded = load(lower_with(source, host_functions())?.image("main")?, depth, STACK_LIMIT)?
     defer release(move loaded)?
     loaded.run_with(arguments, [7, 8], fuel) { request =>
         log.push("${request.function} ${request.arguments} ${request.fuel_left}")
         match request.function {
-            0 => request.arguments[0] - request.arguments[1]
-            1 => request.arguments[0]
-            2 => 1
-            _ => 9
+            0 => .Number(request.arguments[0] - request.arguments[1])
+            1 => .Number(request.arguments[0])
+            2 => .Number(1)
+            _ => .Done
         }
     }?
 }
@@ -670,27 +746,51 @@ test "a host call costs one unit of fuel and no depth" {
 @derive(Copy)
 struct Stopped { at: u64 }
 
+/// Answers `byte` with `value`, `emit` with nothing and `ready` with true.
+priv fn numbered(request: Request, value: u64) -> Answer {
+    match request.function {
+        1 => .Number(value)
+        3 => .Done
+        _ => .Number(1)
+    }
+}
+
+/// Why a run ends if the host answers `byte` and `ready` with these numbers.
+priv fn rejection(mut loaded: Loaded, byte: u64, ready: u64) -> str needs { Code, std.Unsafe } {
+    try {
+        let _ = loaded.run_with([1], [], FUEL) { request =>
+            match request.function {
+                1 => .Number(byte)
+                3 => .Done
+                _ => .Number(ready)
+            }
+        }?
+        "none"
+    } catch {
+        BadAnswer { reason } => reason
+        BadArguments { .. } | Unsupported { .. } => "another error"
+    }
+}
+
 test "answers are checked and the host can stop a run" {
     provide { std.Unsafe } {
         provide { Memory, Code } {
             let source = "fn main(x: u8) -> u8 {\n    emit(x)\n    byte(x, ready())\n}"
             let loaded = load(lower_with(source, host_functions())?.image("main")?, 5, STACK_LIMIT)?
             defer release(move loaded)?
-            let wide: Option<Report> = try loaded.run_with([1], [], FUEL) { request => if request.function == 1 { 256 } else { 1 } }
-            assert wide is .None
-            let vague: Option<Report> = try loaded.run_with([1], [], FUEL) { _ => 2 }
-            assert vague is .None
+            assert rejection(mut loaded, 256, 1) == "the answer of `byte` is not a u8"
+            assert rejection(mut loaded, 255, 2) == "the answer of `ready` is not a bool"
             let stopped = try {
                 let _ = loaded.run_with([1], [], FUEL) { request => fail Stopped { at: request.function } }?
                 9u64
             } catch {
                 Stopped { at } => at
-                BadArguments { .. } | Unsupported { .. } => 8
+                BadArguments { .. } | BadAnswer { .. } | Unsupported { .. } => 8
             }
             assert stopped == 3
             let plain: Option<Report> = try loaded.run([1], [], FUEL)
             assert plain is .None
-            assert loaded.run_with([1], [], FUEL) { request => if request.function == 1 { 255 } else { 1 } }?.outcome == .Returned(255)
+            assert loaded.run_with([1], [], FUEL) { request => numbered(request, 255) }?.outcome == .Returned(255)
         }
     }
 }
@@ -709,7 +809,7 @@ test "programs that misuse host functions are refused" {
     for source in ["fn main() -> u64 { ask(1) }", "fn main() -> u64 { ask(1, true) }", "fn main() -> bool { ask(1, 2) }", "fn main() { asks() }", "fn main() { ask }"] {
         assert host_refusal(source, host_functions()) != "accepted"
     }
-    let odd: Vec<HostFunction> = [HostFunction { name: "odd", parameters: [.Context], result: .U64 }, HostFunction { name: "none", parameters: [], result: .Never }]
+    let odd: Vec<HostFunction> = [HostFunction { name: "odd", parameters: [.Never], result: .U64 }, HostFunction { name: "none", parameters: [], result: .Never }]
     assert host_refusal("fn main() { }", odd) == "accepted"
     assert host_refusal("fn main(c: [u8]) -> u64 { odd(c) }", odd) == "1:27 the host function `odd` needs unsupported types"
     assert host_refusal("fn main() { none() }", odd) == "1:13 the host function `none` needs unsupported types"
@@ -731,6 +831,13 @@ test "fuel pays for the way to the host" {
     let plain = lower("fn main() {\n    while true { }\n}")?.image("main")?
     assert image.unit > SWITCH_BYTES && image.unit < SWITCH_BYTES + 200
     assert (image.fuel_for(1_000_000) ?? 0) < (plain.fuel_for(1_000_000) ?? 0)
+}
+
+test "a long string does not reduce the fuel" {
+    let source = "fn main(d: [u8]) -> bool { d.starts_with(\"${"x".repeat(100_000)}\") }"
+    let long = lower(source)?.image("main")?
+    let short = lower("fn main(d: [u8]) -> bool { d.starts_with(\"x\") }")?.image("main")?
+    assert long.code_size() > 400_000 && long.unit < 2 * short.unit
 }
 
 test "fuel follows the size of the code" {
@@ -851,12 +958,12 @@ test "tests and strings are refused" {
     let message = "unsupported declaration; use fn or const"
     assert refusal("fn main() { }\ntest \"a\" { assert f(\"b\") }") == "2:1 $message"
     assert refusal("fn main() { }\ntest \"a\" { let = }") == "2:1 $message"
-    assert refusal("fn main() { \"a\" }") == "1:13 expected an expression"
+    assert refusal("fn main() { \"a\" }") == "1:13 expected (), found str"
     assert refusal("fn main() { let _ = \"$${1u64}\" }").ends_with("string interpolation is not supported")
     assert refusal("fn main() { let x = 1u64; let s = \"$$x\" }").ends_with("string interpolation is not supported")
-    assert refusal("fn main() { let s = \"b\\\nc\" }").ends_with("unterminated string")
+    assert refusal("fn main() { let s = \"b\\\nc\" }").ends_with("unsupported escape in a string")
     assert refusal("fn main() { let s = \"\\\0\" }").ends_with("a source file cannot contain zero bytes")
-    assert tokenize("\"$$$$x costs 5$$ or 5 $$\"")?.len() == 2
+    assert tokenize("\"$$$$x costs 5$$ or 5 $$\"")?.list.len() == 2
 }
 
 test "programs with too many nodes are refused" {
@@ -870,6 +977,33 @@ test "programs with too many nodes are refused" {
         if module is .Some(m) { largest = larger(largest, m.program.nodes.len()) }
     }
     assert largest > NODE_LIMIT - 2_000 && largest <= NODE_LIMIT
+}
+
+test "the reader of strings counts towards the limit on nodes" {
+    for length in [0u64, 1, 7, 8, 9, 16, 17, 1_000] {
+        let p = Program.new([])
+        p.add_text_reader([65 for _ in 0..length])
+        assert p.nodes.len() == reader_nodes(length)
+    }
+    let largest: u64 = 0
+    for count in 87_379..87_382 {
+        let reads = repeated("", "s[0];", "", "", "", count)
+        let module: Option<Module> = try lower("fn main() -> u64 { let s: [u8] = \"x\";$reads 0 }")
+        if module is .Some(m) { largest = larger(largest, m.program.nodes.len()) }
+    }
+    assert largest > NODE_LIMIT - 50 && largest <= NODE_LIMIT
+}
+
+test "later arguments cannot change texts" {
+    let program = "fn f(a: [u8], b: u64) -> u64 { a.len() + b }\nfn g(b: u64, a: [u8]) -> u64 { a.len() + b }\n"
+    let start = "fn main(d: [u8]) -> u64 {\n    let s = d\n    let t = d\n"
+    let change = "if true { t = d[1..]; 1 } else { 2 }"
+    for call in ["f(s, $change)", "f(t, $change)", "s[$change].to_u64()"] {
+        assert refusal("$program$start    $call + t.len()\n}").contains("changes a `[u8]` variable")
+    }
+    for call in ["g($change, s)", "g($change, t)", "f(d[1..], $change)"] {
+        let _ = lower("$program$start    $call + t.len()\n}")?
+    }
 }
 
 test "long operator chains stop early" {
@@ -890,8 +1024,12 @@ test "functions without a result return zero" {
     }
 }
 
-test "a second context is refused" {
-    assert refusal("fn main(a: [u8], b: [u8]) -> bool { a[0] == b[0] }") == "1:18 a function takes at most one `[u8]` parameter"
+test "only one text can come from the host" {
+    let module = lower("fn main(a: [u8], b: [u8]) -> bool { a[0] == b[0] }\nfn whole(a: [u8]) -> bool { main(a, a) }")?
+    let two: Option<Image> = try module.image("main")
+    assert two is .None
+    let one: Option<Image> = try module.image("whole")
+    assert one is .Some(_)
     assert refusal("fn main(n: u64, a: [u8], m: u64) -> u8 { f(a) }\nfn f(b: [u8]) -> u8 { b[0] }") == "accepted"
 }
 
@@ -901,6 +1039,9 @@ test "a trailing comma needs an argument" {
     assert refusal("${f}fn main() -> u64 { f(,) }") == "3:22 expected `)`"
     assert refusal("${f}fn main() -> u64 { g(,) }") != "accepted"
     assert refusal("fn main(,) { }") != "accepted"
+    assert refusal("fn main(d: [u8]) -> [u8] { std.bytes.trim_ascii(d,) }") == "accepted"
+    assert refusal("fn main(d: [u8]) -> [u8] { d.trim_ascii(,) }") == "1:41 expected `)`"
+    assert refusal("fn main(d: [u8]) -> bool { d.eq(d,) }") == "accepted"
 }
 
 test "long shared prefixes and many names stay cheap" {
@@ -1025,5 +1166,259 @@ test "constants, casts, shadowing and calls" {
             assert outcome(source, [97])? == .Returned(227)
             assert outcome(source, [98])? == .Returned(116)
         }
+    }
+}
+
+priv fn text_outcome(source: str, context: [u8]) -> str needs { Memory, Code, std.Unsafe } fails { SourceError, std.os.Errno, UnknownEntry, Unsupported, BadArguments } {
+    std.bytes.Bytes.into_str_lossy(move std.bytes.Bytes.from_vec(move Report.into_text(move report(source, [], context, FUEL, 100)?)))
+}
+
+test "texts are slices of the context or strings of the program" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            assert text_outcome("fn main(d: [u8]) -> [u8] { d[2..].trim_ascii() }", "ab cd \n")? == "cd"
+            assert text_outcome("fn main(d: [u8]) -> [u8] { d }", "\0\u{ff}")? == "\0\u{ff}"
+            let long = "0123456789".repeat(30)
+            assert text_outcome("fn main(d: [u8]) -> [u8] { if d == b\"0\" { d } else { \"$long\" } }", "")? == long
+            let copied = "fn main(d: [u8]) -> u64 {\n    let s: [u8] = \"$long\"\n    let n: u64 = 0\n    for i in 0..d.len() {\n        if s[i] != d[i] { return i }\n        n += 1\n    }\n    n\n}"
+            assert report(copied, [], long, FUEL, 9)?.outcome == .Returned(300)
+            assert report("fn main(d: str) -> u64 { d.len() }", [], "\u{e9}", FUEL, 9)?.outcome == .Returned(2)
+        }
+    }
+}
+
+test "library functions check their contracts" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for (call, expected) in [("d.find_byte(2, 1, 'a')", Outcome.Trapped(.Contract)), ("d.find(0, 4, \"\")", Outcome.Trapped(.Contract)), ("d.find(1, 3, \"c\")", Outcome.Returned(2)), ("d[0..4].len()", Outcome.Trapped(.Bounds))] {
+                assert report("fn main(d: [u8]) -> u64 { $call }", [], "abc", FUEL, 9)?.outcome == expected
+            }
+        }
+    }
+}
+
+test "a function has a variant for the context and one for other texts" {
+    let source = "fn main(d: [u8]) -> u64 { size(d) + size(d[1..]) + size(\"a\") + size(d) }\nfn size(d: [u8]) -> u64 { d.len() }"
+    assert lower(source)?.program.functions.len() == 3
+    let both = "fn main(d: [u8]) -> bool { same(d, d) && same(d[1..], d) && same(d, \"a\") }\nfn same(a: [u8], b: [u8]) -> bool { a.len() == b.len() }"
+    assert lower(both)?.program.functions.len() == 3
+}
+
+priv fn text_hosts() -> Vec<HostFunction> {
+    [
+        HostFunction { name: "ask", parameters: [.U64, .Bytes, .Text], result: .Bytes }
+        HostFunction { name: "tell", parameters: [.Bytes], result: .Unit }
+    ]
+}
+
+test "the host reads texts and answers with texts" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(d: [u8]) -> [u8] {\n    let first = ask(1, d[1..3], \"name\")\n    let second = ask(2, first, \"\")\n    tell(second[1..])\n    if first == b\"answer 1\" && first != second { second[2..] } else { d }\n}"
+            let loaded = load(lower_with(source, text_hosts())?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let log: Vec<str> = []
+            for _ in 0..2 {
+                let end = loaded.run_with([], "abcd", FUEL) { request =>
+                    log.push(request.trace(text_hosts()[request.function].parameters))
+                    if request.function == 1 { return .Done }
+                    .Text(std.bytes.of_str("answer ${request.arguments[0]}"))
+                }?
+                assert end.text() == b"swer 2"
+            }
+            assert log.len() == 6 && log[0].ends_with(" 0 1 x6263 x6e616d65\n") && log[1].ends_with(" 0 2 x616e737765722031 x\n") && log[2].ends_with(" 1 x6e737765722032\n")
+            log.clear()
+            let reason = try {
+                let _ = loaded.run_with([], "abcd", FUEL) { request =>
+                    log.push(request.trace(text_hosts()[request.function].parameters))
+                    .Number(1)
+                }?
+                "none"
+            } catch {
+                BadAnswer { reason } => reason
+                BadArguments { .. } | Unsupported { .. } => "another error"
+            }
+            assert log.len() == 1 && reason == "the answer of `ask` is not a [u8]"
+        }
+    }
+}
+
+test "a text for a `str` is valid UTF-8" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let context = std.bytes.Bytes.new()
+            context.push_byte(0xc3)
+            let refused: Option<Report> = try report("fn main(d: str) -> u64 { d.len() }", [], context.view_of(), FUEL, 9)
+            assert refused is .None
+            assert report("fn main(d: [u8]) -> u64 { d.len() }", [], context.view_of(), FUEL, 9)?.outcome == .Returned(1)
+        }
+    }
+}
+
+test "texts do not outlive their variables" {
+    assert refusal("const NAME: str = \"a\"\nfn main() -> [u8] { NAME }").ends_with("a function cannot return the text of its `str` variables or constants; declare them as `[u8]`")
+    assert refusal("fn main() -> [u8] {\n    let name = \"a\"\n    std.bytes.trim_ascii(name)\n}").starts_with("3:5 this text ends with the block")
+    assert refusal("fn main(d: [u8]) -> u64 {\n    let s = d\n    if d.len() > 1 {\n        let name = \"a\"\n        s = std.bytes.trim_ascii(name)\n    }\n    s.len()\n}").starts_with("5:13 this text comes from")
+    assert refusal("fn main() -> u64 {\n    let a = \"a\"\n    let b = a\n    b.len()\n}").starts_with("3:13 a `str` variable cannot come from another one")
+    assert refusal("fn main(d: [u8]) -> u64 {\n    let s = d\n    two(s, if d.len() > 1 {\n        s = d[1..]\n        1\n    } else { 2 })\n}\nfn two(d: [u8], n: u64) -> u64 { n }").ends_with("do that in a statement of its own")
+    assert refusal("fn main(d: [u8]) {\n    let s = d\n    for _ in s { s = d }\n}") == "3:18 `s` cannot be assigned"
+}
+
+test "a reader without strings returns zero" {
+    let p = Program.new([])
+    p.add_text_reader("")
+    let module = Module { program: move p, texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64]], results: [.U64] }
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(build_image(module, 0)?, 1, STACK_LIMIT)?
+            defer release(move loaded)?
+            for address in [TEXTS, TEXTS + 7, TEXTS + 4096] { assert loaded.run([address], [], FUEL)?.outcome == .Returned(0) }
+        }
+    }
+}
+
+test "a recording is complete or missing" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let hosts: Vec<HostFunction> = [HostFunction { name: "text", parameters: [], result: .Bytes }]
+            let loaded = load(lower_with("fn main(reads: bool) -> u64 { let t = text(); if reads { t[1].to_u64() } else { t.len() } }", hosts)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            loaded.record(1)
+            assert loaded.run_with([0], [], FUEL) { _ => .Text([5, 6]) }?.outcome == .Returned(2)
+            assert (loaded.exchanges() ?? []).len() == 1
+            let calls: Vec<u64> = []
+            let reason = try {
+                let _ = loaded.run_with([2], [], FUEL) { request =>
+                    calls.push(request.function)
+                    .Done
+                }?
+                "none"
+            } catch {
+                BadArguments { reason } => reason
+                BadAnswer { .. } | Unsupported { .. } => "another error"
+            }
+            assert calls.is_empty() && reason == "argument 1 is not a bool"
+            let kept = loaded.exchanges() ?? []
+            assert kept.len() == 1 && kept[0].answer == .Some(packed(ANSWERS, 2))
+            assert loaded.run_with([1], [], FUEL) { _ => .Text([5, 6]) }?.outcome == .Returned(6)
+            assert loaded.exchanges() is .None
+            loaded.record(2)
+            assert loaded.run_with([1], [], FUEL) { _ => .Text([5, 6]) }?.outcome == .Returned(6)
+            let both = loaded.exchanges() ?? []
+            assert both.len() == 2 && both[0].answer == .Some(packed(ANSWERS, 2))
+            assert both[1].arguments == [ANSWERS + 1] && both[1].answer == .Some(6)
+        }
+    }
+}
+
+test "certificates stay within the limits of the checker" {
+    let deep = with_body(.Lit(5))
+    let last: u64 = 0
+    for _ in 1..DEPTH_LIMIT { last = deep.add(.CtxAt(last)) }
+    assert deep.depths[last] == DEPTH_LIMIT && deep.is_certifiable()
+    let _ = deep.add(.CtxAt(last))
+    assert assembles(deep) && !deep.is_certifiable()
+    let wide = Program.new([])
+    let body = wide.add(.CtxLen)
+    for _ in 0..23 { body = wide.add(.Seq(body, body)) }
+    wide.functions.push(Function { name: "main", arity: 0, locals: 0, body })
+    assert wide.is_certifiable()
+    wide.functions[0].body = wide.add(.Ret(body))
+    assert assembles(wide) && !wide.is_certifiable()
+}
+
+test "a carriage return only ends a line together with a line feed" {
+    for source in ["fn main() -> u64 { // c\r 1 }\n 2 }", "fn\rmain() { }", "/// c\r\r\nfn main() { }", "fn main() { }\r", "fn main() -> [u8] { \"\r\" }"] {
+        assert refusal(source).ends_with("a carriage return needs a line feed behind it")
+    }
+    let _ = lower("/// c\r\nfn main() -> u64 { // c\r\n    1\r\n}\r\n")?
+}
+
+/// The bytes that a program returns which ends with this word. Its argument has no meaning.
+priv fn text_of_word(word: u64) -> str needs { Memory, Code, std.Unsafe } fails { Unsupported, std.os.Errno, BadArguments, std.Malformed } {
+    let texts = std.bytes.Bytes.new()
+    texts.push_bytes("text")
+    let module = Module { program: with_body(.Lit(word)), texts: move texts, hosts: [], parameters: [[.U64]], results: [.Bytes] }
+    let loaded = load(build_image(module, 0)?, 1, STACK_LIMIT)?
+    defer release(move loaded)?
+    let report = loaded.run([0], "context", FUEL)?
+    assert report.outcome == .Returned(word)
+    std.bytes.to_str(report.text())?
+}
+
+test "empty texts at the end of a region belong to no other one" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for address in [ANSWERS, TEXTS, TEXTS + 4] { assert text_of_word(packed(address, 0))? == "" }
+            assert text_of_word(packed(TEXTS, 4))? == "text"
+            assert text_of_word(packed(0, 7))? == "context"
+        }
+    }
+}
+
+test "answers of the host can only be empty as well" {
+    let host = "fn echo(a: u64, x: [u8], y: str) -> [u8] { if a > 1 { echo(1, x, \"\") } else { x } }\nfn either(x: [u8], y: str) -> [u8] { if x.is_empty() { y } else { x[1..] } }\nfn own(x: [u8]) -> [u8] { if x.is_empty() { \"own\" } else { x } }"
+    let hosts = lower(host)?.host_functions()
+    assert hosts[0].lends == [1] && hosts[1].lends == [0, 1] && hosts[2].lends.is_empty()
+    for body in ["echo(5, \"\", \"a\")", "let s = echo(5, \"\", \"a\"); s[0..]", "either(echo(5, \"\", \"a\"), \"\")"] {
+        assert host_refusal("fn main() -> [u8] { $body }", hosts).starts_with("1:19 `main` can only return an empty literal")
+    }
+    for body in ["echo(5, \"a\", \"\")", "either(\"\", \"a\")", "own(\"\")", "own(echo(5, \"\", \"a\"))"] {
+        assert host_refusal("fn main() -> [u8] { $body }", hosts) == "accepted"
+    }
+}
+
+test "functions that only return empty literals are refused" {
+    let empty = [
+        "\"\""
+        "z"
+        "z[0..]"
+        "z.trim_ascii()"
+        "if a > 1 { \"\" } else { z }"
+        "if a > 1 { return z }; \"\""
+        "let s = d; s = z; s"
+        "let s = z; if a > 1 { s = d; return z }; s"
+        "let s = z; let r = s; s = d; r"
+        "let s = d; loop { s = z; if a > 1 { break } }; s"
+        "let s = z; for i in 0..a { if i > 3 { s = d }; s = z }; s"
+        "let s = d; while (if a > 1 { s = z; false } else { s = z; false }) { }; s"
+        "f(a, d)"
+        "g(a, d)"
+        "if a > 1 { g(a, d)[1..] } else { z }"
+        "let b = false; b = f(a, d) == d; while b { b = OFF }; f(a, d)[0..0]"
+        "let n = f(a, d).find_byte(0, a, 1); while n > 9 { n = MANY }; f(a, d)"
+        "let n = f(a, d).len(); for i in 0..a { n = i }; g(a, d)"
+        "let s = d; let _ = (if a > 2 { s = z; true } else { s = z; false }) && a > 1; s"
+        "first(z, d)"
+        "first(first(\"\", d), d)[0..]"
+        "let s = first(z, d); if a > 1 { return s }; first(s, s)"
+    ]
+    for body in empty {
+        let source = "fn f(a: u64, d: [u8]) -> [u8] { let z: [u8] = \"\"; $body }\nfn g(a: u64, d: [u8]) -> [u8] { f(a, d) }\nfn first(x: [u8], y: [u8]) -> [u8] { if y.len() > 2 { first(x, \"\") } else { x[0..] } }\nconst OFF: bool = false\nconst MANY: u64 = 9"
+        assert refusal(source) == "1:31 `f` can only return an empty literal, whose parts Blood lets nobody return; use a `[u8]` constant"
+    }
+    let other = [
+        "\"a\""
+        "EMPTY"
+        "d[1..1]"
+        "if a > 1 { \"\" } else { d }"
+        "if a > 1 { return d }; \"\""
+        "let s = z; if a > 1 { s = d }; s"
+        "let s = z; for i in 0..a { if i > 3 { s = d; break } }; s"
+        "let s = z; for i in 0..a { if i > 3 { s = d; continue }; s = z }; s"
+        "let s = z; for b in d { if b > 3 { s = d } }; s"
+        "let s = z; let n = a; loop { if n == 0 { break }; n -= 1; s = d }; s"
+        "let s = z; let r = z; let n = a; while n > 0 { n -= 1; r = s; s = d }; r"
+        "let s = d; let _ = a > 1 && (if a > 2 { s = z; true } else { s = z; false }); s"
+        "let s = d; let _ = a > 1 || (if a > 2 { s = z; true } else { s = z; false }); s"
+        "first(d, z)"
+        "first(first(d, z), \"\")[a..]"
+        "if a > 1 { g(a, d) } else { d }"
+        "h(a, d)"
+        "ask()"
+    ]
+    for body in other {
+        let source = "const EMPTY: [u8] = \"\"\nfn f(a: u64, d: [u8]) -> [u8] { let z: [u8] = \"\"; $body }\nfn g(a: u64, d: [u8]) -> [u8] { f(a, d) }\nfn h(a: u64, d: [u8]) -> [u8] { if a > 1 { f(a, d) } else { d } }\nfn first(x: [u8], y: [u8]) -> [u8] { if y.len() > 2 { first(x, \"\") } else { x[0..] } }"
+        let _ = lower_with(source, [HostFunction { name: "ask", parameters: [], result: .Bytes }])?
     }
 }

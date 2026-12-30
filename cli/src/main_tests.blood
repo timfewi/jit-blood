@@ -26,6 +26,21 @@ test "an option without a value is refused" {
     }
 }
 
+test "only certificates observe a run" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        provide { std.Unsafe } {
+            provide { jit_blood.Memory, jit_blood.Code } {
+                std.sys.Fs.write("five.blood", std.bytes.of_str("fn main() -> u64 { 5 }"))?
+                assert respond(["certificate", "five.blood", "--observe"]) == 0
+                let certificate = std.sys.Stdio.Capture.stdout_text()?
+                assert respond(["run", "five.blood", "--observe"]) == REFUSED
+                assert std.sys.Stdio.Capture.stdout_text()? == certificate
+                assert std.sys.Stdio.Capture.stderr_text()?.contains("`--observe` belongs to the command `certificate`")
+            }
+        }
+    }
+}
+
 test "certificates list the program and its code" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         provide { std.Unsafe } {
@@ -33,7 +48,9 @@ test "certificates list the program and its code" {
                 std.sys.Fs.write("five.blood", std.bytes.of_str("fn main() -> u64 { 5 }"))?
                 assert execute(parse_options(["certificate", "five.blood", "--observe", "--fuel", "9"])?)? == 0
                 let text = std.sys.Stdio.Capture.stdout_text()?
-                assert text.starts_with("jit-blood 2\nentry 0\n")
+                let code = jit_blood.lower("fn main() -> u64 { 5 }")?.image("main")?.code_size()
+                assert text.starts_with("jit-blood 3\nentry 0\nlit 5\nfn 0 0 0\ncode ")
+                assert text.len() == "jit-blood 3\nentry 0\nlit 5\nfn 0 0 0\ncode ".len() + 2 * code + "\nrun 9 10000 -\nend 0 5 9\n".len()
                 assert text.ends_with("\nrun 9 10000 -\nend 0 5 9\n")
                 std.sys.Fs.write("same.blood", std.bytes.of_str("fn main(x: u64) -> u64 { x }"))?
                 let status: Option<u8> = try execute(parse_options(["certificate", "same.blood", "--observe"])?)
@@ -65,6 +82,64 @@ test "the functions of a host file answer the program" {
                 assert std.sys.Stdio.Capture.stdout_text()?.ends_with("\nrun 5 10000 - 9\nask 4 0 9\nanswer 4\nask 3 1 9\nanswer 8\nend 0 48 3\n")
                 assert execute(parse_options(["certificate", "main.blood", "0", "--host", "host.blood", "--observe", "--fuel", "5"])?)? == 0
                 assert std.sys.Stdio.Capture.stdout_text()?.ends_with("\nrun 5 10000 - 0\nask 4 0 0\n")
+            }
+        }
+    }
+}
+
+test "texts reach the output and the host file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        provide { std.Unsafe } {
+            provide { jit_blood.Memory, jit_blood.Code } {
+                std.sys.Fs.write("host.blood", std.bytes.of_str("fn answer(question: str, n: u64) -> [u8] { if n > 1 { \"many\" } else { question } }"))?
+                std.sys.Fs.write("main.blood", std.bytes.of_str("fn main(d: [u8]) -> [u8] {\n    let first = answer(\"one\", d.len())\n    answer(\"two\", first.count_byte('m'))\n}"))?
+                std.sys.Fs.write("context.txt", std.bytes.of_str("ab"))?
+                assert execute(parse_options(["run", "main.blood", "--host", "host.blood", "--context", "context.txt", "--fuel", "100", "--trace"])?)? == 0
+                assert std.sys.Stdio.Capture.stdout_text()? == "two\n"
+                let trace = std.sys.Stdio.Capture.stderr_text()?
+                assert trace.starts_with("ask 99 0 x6f6e65 2\nanswer x6d616e79\nask ") && trace.ends_with(" 0 x74776f 1\nanswer x74776f\n")
+            }
+        }
+    }
+}
+
+test "exit codes tell results, traps, refusals and broken runs apart" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        provide { std.Unsafe } {
+            provide { jit_blood.Memory, jit_blood.Code } {
+                std.sys.Fs.write("main.blood", std.bytes.of_str("fn main(x: u64) -> u64 { 6 / half(x) }"))?
+                std.sys.Fs.write("host.blood", std.bytes.of_str("fn half(x: u64) -> u64 { x / 2 }"))?
+                std.sys.Fs.write("wide.blood", std.bytes.of_str("fn half(x: u64) -> u64 { let a = x; let b = a; let c = b; let d = c; let e = d; let f = e; let g = f; let h = g; let i = h; let j = i; let k = j; let l = k; l }"))?
+                assert respond(["run", "main.blood", "4", "--host", "host.blood"]) == 0
+                assert respond(["run", "main.blood", "1", "--host", "host.blood"]) == TRAPPED
+                assert std.sys.Stdio.Capture.stderr_text()? == "trap: division_by_zero\n"
+                assert respond(["run", "main.blood", "4", "--host", "wide.blood", "--stack", "1"]) == FAILED
+                assert std.sys.Stdio.Capture.stderr_text()?.ends_with("jit-blood: cannot run `half`: the call depth needs more stack memory than allowed\n")
+                for line in ["run", "run main.blood 4", "run none.blood", "run main.blood --host host.blood", "run main.blood 4 --host host.blood --entry other"] {
+                    let words = [word.clone() for word in line.split(" ")]
+                    assert respond(words) == REFUSED
+                }
+                assert std.sys.Stdio.Capture.stdout_text()? == "3\n"
+            }
+        }
+    }
+}
+
+test "a host file can have functions that the program cannot call" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        provide { std.Unsafe } {
+            provide { jit_blood.Memory, jit_blood.Code } {
+                std.sys.Fs.write("main.blood", std.bytes.of_str("fn main(d: [u8]) -> u64 { same(d) }"))?
+                std.sys.Fs.write("pair.blood", std.bytes.of_str("fn main(d: [u8]) -> bool { equal(d, d) }"))?
+                let first = "fn equal(a: [u8], b: [u8]) -> bool { a == b }\n"
+                let second = "fn same(a: [u8]) -> u64 { if equal(a, a) { 7 } else { 8 } }\n"
+                for source in ["$first$second", "$second$first"] {
+                    std.sys.Fs.write("host.blood", std.bytes.of_str(source))?
+                    assert respond(["run", "main.blood", "--host", "host.blood"]) == 0
+                    assert std.sys.Stdio.Capture.stdout_text()?.ends_with("7\n")
+                    assert respond(["run", "pair.blood", "--host", "host.blood"]) == FAILED
+                    assert std.sys.Stdio.Capture.stderr_text()?.ends_with("jit-blood: cannot run `equal`: an entry function takes at most one `[u8]` or `str`\n")
+                }
             }
         }
     }

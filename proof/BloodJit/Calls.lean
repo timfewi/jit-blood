@@ -426,18 +426,18 @@ theorem sim_host {n : Nat} {f : Word} {args : List Tm} {s s' : St} {r : Res} {t 
             Option.bind_some, branch_rel (show suspendPos < 2 ^ 31 by decide) (show P + 31 < 2 ^ 31 by omega),
             Option.map_some]
           rfl)
-        have b₀ : At E 263 (_ :: _) := G.suspendAt
-        have b₁ : At E 270 _ := b₀.tail
-        have b₂ : At E 277 _ := b₁.tail
-        have b₃ : At E 284 _ := b₂.tail
-        have b₄ : At E 291 _ := b₃.tail
-        have b₅ : At E 301 _ := b₄.tail
+        have b₀ : At E 278 (_ :: _) := G.suspendAt
+        have b₁ : At E 285 _ := b₀.tail
+        have b₂ : At E 292 _ := b₁.tail
+        have b₃ : At E 299 _ := b₂.tail
+        have b₄ : At E 306 _ := b₃.tail
+        have b₅ : At E 316 _ := b₄.tail
         have r15₆ : m₆.regs .r15 = E.addr K := h₃.rel.r15
-        let u₁ := (m₆.write (K + 12) f).goto 270
-        let u₂ := (u₁.write (K + 13) (E.addr k)).goto 277
-        let u₃ := (u₂.write (K + 14) (m₆.regs .rbp)).goto 284
-        let u₄ := (u₃.write (K + 10) (m₆.regs .r14)).goto 291
-        let u₅ := (u₄.set .rax (BitVec.ofNat 64 askCode)).goto 301
+        let u₁ := (m₆.write (K + 12) f).goto 285
+        let u₂ := (u₁.write (K + 13) (E.addr k)).goto 292
+        let u₃ := (u₂.write (K + 14) (m₆.regs .rbp)).goto 299
+        let u₄ := (u₃.write (K + 10) (m₆.regs .r14)).goto 306
+        let u₅ := (u₄.set .rax (BitVec.ofNat 64 askCode)).goto 316
         have t₁ : Reach E m₆ u₁ := run_store G (b := .r15) (i := 12) (by decide) rfl r15₆ b₀
         have t₂ : Reach E u₁ u₂ := run_store G (q := u₁) (b := .r15) (i := 13) (by decide) rfl r15₆ b₁
         have t₃ : Reach E u₂ u₃ := run_store G (q := u₂) (b := .r15) (i := 14) (by decide) rfl r15₆ b₂
@@ -713,6 +713,10 @@ theorem sim_tm {n : Nat} (G : Global E p K) (IH : SimTm E p K n) (IHc : SimCnd E
       (fun r h1 _ _ => set_other h1)
     have r₂ := jmp_to (m := (m.set .rax 0#64).goto (pos + 10)) (at_.tail : At E (pos + 10) _) G.small rfl rfl hkc
     exact ⟨_, r₁.trans r₂, .of_mem rfl, rfl, rfl, (h₁.goto (pos' := kc)).rel⟩
+  | stop tr =>
+    simp only [eval, Option.some.injEq, Prod.mk.injEq] at he
+    obtain ⟨rfl, rfl⟩ := he
+    exact ⟨_, jmp_to at_ G.small rfl h.pc (trapPos_lt tr), .of_mem rfl, h.trapped tr⟩
   | ctxAt e =>
     simp only [need] at hn
     simp only [compile] at at_

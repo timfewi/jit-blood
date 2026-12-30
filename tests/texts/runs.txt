@@ -1,0 +1,110 @@
+slices
+nested_slices
+reversed
+beyond
+far_beyond
+empty_end
+start_beyond
+end_beyond
+closed_end
+closed_beyond
+closed_largest
+closed_empty
+closed_reversed
+slice_order 0
+slice_order 1
+slice_order_reversed 0
+slice_order_reversed 1
+index_before_operand 200
+index_before_operand 3
+operand_before_index 200
+operand_before_index 3
+returns_before_index
+slice_before_return
+base_before_index 0
+base_before_index 1
+slice_before_argument 0
+slice_before_argument 1
+argument_before_slice 0
+argument_before_slice 1
+both_sides 0
+both_sides 1
+position_first
+sum_of_lines
+position_as_argument
+lines_in_one_expression
+length_before_change
+byte_before_change
+index_before_change
+compared_before_change
+bounds_before_change
+slice_as_argument_before_change
+shrinking_source
+first_of_each
+loops
+no_bytes
+strings
+string_bytes
+string_beyond 0
+string_beyond 1
+escapes
+byte_escapes
+mixed_choice
+equal_bytes
+equal_to_strings
+equal_names
+whole_text_twice
+divided
+alternates
+returned
+returned_context
+returned_string
+returned_nothing
+returned_name
+returned_constant
+trimmed
+trimmed_string
+trimmed_to_nothing
+trimmed_twice
+spaces
+prefixes
+counted
+found
+found_nothing
+found_empty
+found_in_string
+found_byte
+search_reversed
+search_beyond
+byte_search_reversed
+byte_search_beyond
+lines
+lines_of_strings
+line_beyond
+line_of_nothing
+fields
+echoes
+answers_as_arguments
+answer_kept
+answer_searched
+answer_beyond
+answer_equal
+host_stops
+host_stops_later
+counts_with_host
+matching_names
+local_names
+without_prefix
+small_index 200
+small_index 3
+small_index_beyond 200
+small_index_beyond 3
+numbers_from_let 200
+numbers_from_let 3
+earlier_change
+change_beside_slice
+part_of_found 200
+part_of_found 3
+part_of_longest
+part_of_passed 200
+part_of_passed 3

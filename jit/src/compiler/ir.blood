@@ -22,6 +22,8 @@ pub enum Node {
     Ret(u64)
     Brk
     Cont
+    /// Ends the program with a trap.
+    Stop(Trap)
     Call(u64, u64)
     /// A request to the host: the number of the host function and the argument list.
     Host(u64, u64)
@@ -103,6 +105,7 @@ priv fn node_size(p: Program, node: Node) -> u64 {
         .Loop(c, b) => total([45, p.sizes[c], p.sizes[b]])
         .Ret(e) => total([p.sizes[e], 5])
         .Brk | .Cont => 15
+        .Stop(_) => 5
         .Call(_, args) => total([p.sizes[args], 51])
         .Host(_, args) => total([p.sizes[args], 38])
         .ArgNil => 0
@@ -117,7 +120,7 @@ priv fn larger(a: u64, b: u64) -> u64 { if a < b { b } else { a } }
 
 priv fn node_need(p: Program, node: Node) -> u64 {
     match node {
-        .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .ArgNil => 0
+        .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .Stop(_) | .ArgNil => 0
         .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .CndTerm(e) => p.needs[e]
         .Host(_, arguments) => 1 + p.needs[arguments]
         .Bin(_, x, y) | .CndCompare(_, x, y) => larger(p.needs[x], 1 + p.needs[y])
@@ -129,7 +132,7 @@ priv fn node_need(p: Program, node: Node) -> u64 {
 
 priv fn node_depth(p: Program, node: Node) -> u64 {
     match node {
-        .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .ArgNil => 1
+        .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .Stop(_) | .ArgNil => 1
         .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .Host(_, e) | .CndTerm(e) => 1 + p.depths[e]
         .Bin(_, x, y) | .CndCompare(_, x, y) | .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) | .ArgCons(x, y) => 1 + larger(p.depths[x], p.depths[y])
         .Ite(c, x, y) => 1 + larger(p.depths[c], larger(p.depths[x], p.depths[y]))
@@ -209,6 +212,16 @@ pub fn Program.function_size(p: Program, index: u64) -> u64 {
     }
 }
 
+/// The nodes below a node.
+pub fn children(node: Node) -> [Option<u64>; 3] {
+    match node {
+        .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .Stop(_) | .ArgNil => [.None, .None, .None]
+        .CtxAt(e) | .Set(_, e) | .Ret(e) | .CndTerm(e) | .Call(_, e) | .Host(_, e) => [.Some(e), .None, .None]
+        .Bin(_, x, y) | .CndCompare(_, x, y) | .Seq(x, y) | .Loop(x, y) | .ArgCons(x, y) | .CndAnd(x, y) => [.Some(x), .Some(y), .None]
+        .Ite(c, x, y) => [.Some(c), .Some(x), .Some(y)]
+    }
+}
+
 @derive(Copy, Eq)
 priv enum Shape { Term, Arguments, Condition }
 
@@ -223,25 +236,22 @@ priv fn summarize(known: Vec<Summary>, node: Node) -> Option<Summary> {
         .CndTerm(_) | .CndCompare(_, _, _) | .CndAnd(_, _) => .Condition
         _ => .Term
     }
-    let none: Option<(Shape, u64)> = .None
-    let children: [Option<(Shape, u64)>; 3] = match node {
-        .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .ArgNil => [none, none, none]
-        .CtxAt(e) | .Set(_, e) | .Ret(e) | .CndTerm(e) => [.Some((.Term, e)), none, none]
-        .Bin(_, x, y) | .CndCompare(_, x, y) | .Seq(x, y) => [.Some((.Term, x)), .Some((.Term, y)), none]
-        .Ite(c, x, y) => [.Some((.Condition, c)), .Some((.Term, x)), .Some((.Term, y))]
-        .Loop(c, body) => [.Some((.Condition, c)), .Some((.Term, body)), none]
-        .Call(_, arguments) | .Host(_, arguments) => [.Some((.Arguments, arguments)), none, none]
-        .ArgCons(e, rest) => [.Some((.Term, e)), .Some((.Arguments, rest)), none]
-        .CndAnd(a, b) => [.Some((.Condition, a)), .Some((.Condition, b)), none]
+    let shapes: [Shape; 3] = match node {
+        .Ite(_, _, _) | .Loop(_, _) => [.Condition, .Term, .Term]
+        .Call(_, _) | .Host(_, _) => [.Arguments, .Term, .Term]
+        .ArgCons(_, _) => [.Term, .Arguments, .Term]
+        .CndAnd(_, _) => [.Condition, .Condition, .Term]
+        _ => [.Term, .Term, .Term]
     }
+    let below = children(node)
     let slots: u64 = match node {
         .Var(slot) | .Set(slot, _) => if slot == std.u64.MAX { return .None } else { slot + 1 }
         _ => 0
     }
     let arguments: u64 = 0
-    for i in 0..children.len() {
-        if children[i] is .Some(child) {
-            let (expected, index) = child
+    for i in 0..below.len() {
+        if below[i] is .Some(index) {
+            let expected = shapes[i]
             if index >= known.len() || known[index].shape != expected { return .None }
             slots = larger(slots, known[index].slots)
             if expected == .Arguments { arguments = known[index].arguments }

@@ -1,0 +1,474 @@
+namespace cases
+
+const GREETING: str = "hello \u{e9}\n"
+const COMMA: [u8] = b","
+const FAREWELL: [u8] = "good \u{1F44B} bye"
+const LONG: [u8] = "The quick brown fox jumps over the lazy dog, twice \u{1F600}."
+
+fn two(d: [u8], n: u64) -> u64 { d.len() * 10 + n }
+
+fn pair(a: [u8], b: [u8]) -> u64 { a.len() * 100 + b.len() * 10 + if a == b { 1 } else { 0 } }
+
+fn mix(d: [u8]) -> u64 {
+    let n: u64 = 7
+    for b in d { n = (n * 31 + b.to_u64()) % 1_000_003 }
+    n
+}
+
+fn part(d: [u8], a: u64, b: u64) -> u64 { d[a..b].len() }
+
+fn closed(d: [u8], a: u64, b: u64) -> u64 { d[a..=b].len() }
+
+fn line_ends(d: [u8]) -> u64 {
+    let at: u64 = 0
+    let n: u64 = 0
+    while at < d.len() { n = (n * 7 + d.next_line(mut at) * 3 + at) % 1_000_003 }
+    n
+}
+
+fn searched(d: [u8], from: u64, to: u64, needle: [u8]) -> u64 { d.find(from, to, needle) }
+
+fn byte_searched(d: [u8], from: u64, to: u64, c: u8) -> u64 { std.bytes.find_byte(d, from, to, c) }
+
+pub fn slices(d: [u8]) -> u64 { mix(d[1..3]) + mix(d[..4]) * 3 + mix(d[5..]) * 5 + mix(d[..]) * 7 + mix(d[2..=4]) * 11 }
+
+pub fn nested_slices(d: [u8]) -> u64 { mix(d[1..9][2..][..=3]) + d[5..][0].to_u64() + d[2..][1..][3].to_u64() }
+
+pub fn reversed(d: [u8]) -> u64 { part(d, 3, 1) }
+
+pub fn beyond(d: [u8]) -> u64 { part(d, 0, d.len() + 1) }
+
+pub fn far_beyond(d: [u8]) -> u64 { part(d, std.u64.MAX, 3) }
+
+pub fn empty_end(d: [u8]) -> u64 { part(d, d.len(), d.len()) + 1 }
+
+pub fn start_beyond(d: [u8]) -> u64 { d[d.len() + 1..].len() }
+
+pub fn end_beyond(d: [u8]) -> u64 { d[..d.len() + 1].len() }
+
+pub fn closed_end(d: [u8]) -> u64 { closed(d, 0, d.len() - 1) }
+
+pub fn closed_beyond(d: [u8]) -> u64 { closed(d, 0, d.len()) }
+
+pub fn closed_largest(d: [u8]) -> u64 { closed(d, 0, std.u64.MAX) }
+
+pub fn closed_empty(d: [u8]) -> u64 { closed(d, 3, 2) + 1 }
+
+pub fn closed_reversed(d: [u8]) -> u64 { closed(d, 3, 1) }
+
+pub fn slice_order(d: [u8], z: u64) -> u64 { d[99..1 / z].len() }
+
+pub fn slice_order_reversed(d: [u8], z: u64) -> u64 { d[1 / z..3 * std.u64.MAX].len() }
+
+pub fn index_before_operand(d: [u8], c: u8) -> bool { d[99..][0] < c * c }
+
+pub fn operand_before_index(d: [u8], c: u8) -> bool { d[7..][99] < c * c }
+
+pub fn returns_before_index(d: [u8]) -> bool { d[1..][99] == if d.len() > 1 { return false } else { 0u8 } }
+
+pub fn slice_before_return(d: [u8]) -> bool { d[99..][0] == if d.len() > 1 { return false } else { 0u8 } }
+
+pub fn base_before_index(d: [u8], z: u64) -> u8 { d[99..][1 / z] }
+
+pub fn slice_before_argument(d: [u8], z: u64) -> u64 { two(d[99..], 1 / z) }
+
+pub fn argument_before_slice(d: [u8], z: u64) -> u64 { pair(d[..2 / z], d[99..]) }
+
+pub fn both_sides(d: [u8], z: u64) -> bool { d[99..] == d[..1 / z] }
+
+pub fn position_first(d: [u8]) -> u64 {
+    let at: u64 = 1
+    let line = d[at..d.next_line(mut at)]
+    line.len() * 100 + at
+}
+
+pub fn sum_of_lines(d: [u8]) -> u64 {
+    let at: u64 = 1
+    at * 10000 + d.next_line(mut at) * 100 + at
+}
+
+pub fn position_as_argument(d: [u8]) -> u64 {
+    let at: u64 = 1
+    let found = d.find_byte(at, d.next_line(mut at), 'b')
+    found * 100 + at
+}
+
+pub fn lines_in_one_expression(d: [u8]) -> u64 {
+    let at: u64 = 0
+    d.next_line(mut at) + d.next_line(mut at) * 100
+}
+
+pub fn length_before_change(d: [u8]) -> u64 {
+    let s = d[..]
+    s.len() * 100 + if d.len() > 1 {
+        s = d[2..]
+        s.len()
+    } else { 0u64 }
+}
+
+pub fn byte_before_change(d: [u8]) -> u8 {
+    let s = d[2..]
+    s[0] + if d.len() > 1 {
+        s = d[3..]
+        1u8
+    } else { 0u8 }
+}
+
+pub fn index_before_change(d: [u8]) -> u8 {
+    let i: u64 = 0
+    let s = d[2..]
+    s[i] + if d.len() > 1 {
+        i = 2
+        1u8
+    } else { 0u8 }
+}
+
+pub fn compared_before_change(d: [u8]) -> bool {
+    let s = d[..]
+    s == if d.len() > 1 {
+        s = d[1..]
+        s
+    } else { d }
+}
+
+pub fn bounds_before_change(d: [u8]) -> u64 {
+    let i: u64 = 1
+    d[i..if d.len() > 1 {
+        i = 3
+        i
+    } else { 0u64 }].len()
+}
+
+pub fn slice_as_argument_before_change(d: [u8]) -> u64 {
+    let s = d[..]
+    two(s[1..], if d.len() > 1 {
+        s = d[4..]
+        s.len()
+    } else { 0u64 })
+}
+
+pub fn shrinking_source(d: [u8]) -> u64 {
+    let s = d[..]
+    let n: u64 = 0
+    for b in s[1..] {
+        s = s[1..]
+        n = (n * 3 + b.to_u64()) % 1_000_003
+    }
+    n * 10 + s.len()
+}
+
+pub fn first_of_each(d: [u8]) -> u64 {
+    let rest = d
+    let n: u64 = 0
+    while !rest.is_empty() {
+        n = (n * 7 + rest[0].to_u64()) % 1_000_003
+        rest = rest[1..]
+    }
+    n
+}
+
+pub fn loops(d: [u8]) -> u64 {
+    let n: u64 = 0
+    for a in d {
+        if a == ' ' { continue }
+        if a == '\r' { break }
+        for b in d[..3] {
+            if b > a { return n }
+            n += b.to_u64()
+        }
+        n *= 3
+    }
+    n
+}
+
+pub fn no_bytes(d: [u8]) -> u64 {
+    for b in d[4..4] { return b.to_u64() }
+    let nothing: [u8] = b""
+    for b in nothing { return b.to_u64() }
+    for _ in b"abc" { return 3 }
+    4
+}
+
+pub fn strings() -> u64 { mix(LONG) + mix(GREETING) * 3 + mix("") * 5 + mix("a") * 7 + mix("12345678") * 11 + mix("123456789") * 13 }
+
+pub fn string_bytes() -> u64 {
+    let s: [u8] = "0123456789abcdefghijklmnopqrstuvwxyz"
+    s[0].to_u64() + s[7].to_u64() * 3 + s[8].to_u64() * 5 + s[23].to_u64() * 7 + s[24].to_u64() * 11 + s[35].to_u64() * 13
+}
+
+pub fn string_beyond(z: u64) -> u8 {
+    let s: [u8] = b"xyz"
+    s[z + 3]
+}
+
+pub fn escapes() -> u64 { mix("\n\t\r\\\"\'\0\x7f\x01\u{0}\u{7f}\u{80}\u{7ff}\u{800}\u{ffff}\u{10000}\u{10ffff}\u{00000041}$$ $5 {x}") }
+
+pub fn byte_escapes() -> u64 { mix(b"\n\t\r\\\"\'\0\x7f\x01 $$ $5 ${x} $x") }
+
+pub fn mixed_choice(d: [u8]) -> u64 {
+    let s: [u8] = if d.len() > 3 { "text" } else { d }
+    let t: [u8] = if d.len() > 3 { d[1..] } else { b"bytes" }
+    pair(s, t) * 1000 + mix(s) + mix(t)
+}
+
+pub fn equal_bytes(d: [u8]) -> u64 { pair(d[5..7], d[18..20]) }
+
+pub fn equal_to_strings(d: [u8]) -> bool { d[2..4] == b"ab" && b"ab" == d[2..4] && d[5..7] != b"ab" && d[7..8] == COMMA && COMMA != d }
+
+pub fn equal_names() -> bool { "one" == "one" && "one" != "two" && GREETING != "hello" }
+
+pub fn whole_text_twice(d: [u8]) -> u64 { pair(d, d) + pair(d, d[1..]) * 3 + pair(d[1..], d) * 5 + pair("x", d) * 7 }
+
+fn halves(d: [u8]) -> u64 {
+    if d.len() < 2 { return if d.is_empty() { 0 } else { d[0].to_u64() } }
+    let middle = d.len() / 2
+    (halves(d[..middle]) * 3 + halves(d[middle..])) % 1_000_003
+}
+
+pub fn divided(d: [u8]) -> u64 { halves(d) }
+
+fn alternate(d: [u8], e: [u8], n: u64) -> u64 {
+    if n == 0 { return d.len() * 100 + e.len() }
+    alternate(e, d, n - 1) + 1
+}
+
+pub fn alternates(d: [u8]) -> u64 { alternate(d, "abc", 3) + alternate("abc", d, 4) + alternate(d, d, 1) }
+
+pub fn returned(d: [u8]) -> [u8] { d[2..5] }
+
+pub fn returned_context(d: [u8]) -> [u8] { d }
+
+pub fn returned_string(d: [u8]) -> [u8] { if d.len() > 100 { d } else { "a string\n" } }
+
+pub fn returned_nothing(d: [u8]) -> [u8] { d[3..3] }
+
+fn chosen(d: [u8], name: str) -> [u8] {
+    if d.len() > 100 { return d[1..] }
+    let result: [u8] = if d.len() > 3 { return name } else { d }
+    result
+}
+
+pub fn returned_name(d: [u8]) -> [u8] { if d.starts_with(GREETING) { d } else { chosen(d, "a name") } }
+
+pub fn returned_constant(d: [u8]) -> [u8] { if d.is_empty() { d } else { FAREWELL[GREETING.len() - 5..] } }
+
+pub fn trimmed(d: [u8]) -> u64 { pair(d.trim_ascii(), d.trim_ascii_start()) * 1000 + d.trim_ascii_end().len() }
+
+pub fn trimmed_string() -> [u8] { std.bytes.trim_ascii(" \t\x0b\x0c\r\n x y \n") }
+
+pub fn trimmed_to_nothing() -> u64 { std.bytes.trim_ascii(" \t ").len() + std.bytes.trim_ascii("").len() + 5 }
+
+pub fn trimmed_twice(d: [u8]) -> [u8] {
+    let s = d.trim_ascii()
+    s = s[..s.find_byte(0, s.len(), ',')].trim_ascii_end()
+    s
+}
+
+pub fn spaces() -> u64 {
+    let n: u64 = 0
+    for i in 0..256 {
+        if std.bytes.is_space(i.to_u8()) { n = n * 3 + i }
+    }
+    n
+}
+
+pub fn prefixes(d: [u8]) -> u64 {
+    let n: u64 = 0
+    if d.starts_with("  ab") { n += 1 }
+    if d.starts_with("") { n += 2 }
+    if d.starts_with(d) { n += 4 }
+    if d[2..].starts_with("abc") { n += 8 }
+    if d.ends_with("cd\r") { n += 16 }
+    if d.ends_with("") { n += 32 }
+    if d[..2].ends_with("   ") { n += 64 }
+    if std.bytes.ends_with("abc", "bc") { n += 128 }
+    if std.bytes.eq("abc", d) { n += 256 }
+    n
+}
+
+pub fn counted(d: [u8]) -> u64 { d.count_byte('c') * 100 + d[3..].count_byte(10) * 10 + d.count_byte(0xc3) }
+
+pub fn found(d: [u8]) -> u64 { searched(d, 0, d.len(), "cd") * 1000 + searched(d, 6, d.len(), "cd") * 100 + searched(d, 7, d.len(), "cd") }
+
+pub fn found_nothing(d: [u8]) -> u64 { searched(d, 0, d.len(), "cde") * 1000 + searched(d, 3, 7, "cd") }
+
+pub fn found_empty(d: [u8]) -> u64 { searched(d, 4, 9, "") * 10 + searched(d, 4, 4, "") }
+
+pub fn found_in_string() -> u64 { searched(LONG, 5, LONG.len(), "the") * 1000 + searched("aaab", 0, 4, "aab") }
+
+pub fn found_byte(d: [u8]) -> u64 { byte_searched(d, 0, d.len(), ',') * 1000 + byte_searched(d, 9, 12, ',') }
+
+pub fn search_reversed(d: [u8]) -> u64 { searched(d, 3, 2, "") }
+
+pub fn search_beyond(d: [u8]) -> u64 { searched(d, 0, 99, "zz") }
+
+pub fn byte_search_reversed(d: [u8]) -> u64 { byte_searched(d, 3, 2, 'c') }
+
+pub fn byte_search_beyond(d: [u8]) -> u64 { byte_searched(d, 0, 99, ' ') }
+
+pub fn lines(d: [u8]) -> u64 { line_ends(d) }
+
+pub fn lines_of_strings() -> u64 {
+    line_ends("a\r\nb\n") + line_ends("a\r\r\nb") * 3 + line_ends("a\rb\r") * 5 + line_ends("\n") * 7 + line_ends("\r\n") * 11 + line_ends("abc\r") * 13
+}
+
+pub fn line_beyond(d: [u8]) -> u64 {
+    let at = d.len()
+    d.next_line(mut at)
+}
+
+pub fn line_of_nothing() -> u64 {
+    let at: u64 = 0
+    std.bytes.next_line("", mut at)
+}
+
+pub fn fields(d: [u8]) -> u64 {
+    let at: u64 = 0
+    let n: u64 = 0
+    while at < d.len() {
+        let line = d[at..d.next_line(mut at)]
+        let from: u64 = 0
+        while from <= line.len() {
+            let to = line.find_byte(from, line.len(), ',')
+            n = (n * 31 + mix(line[from..to].trim_ascii())) % 1_000_003
+            from = to + 1
+        }
+    }
+    n
+}
+
+pub fn echoes(d: [u8]) -> u64 { mix(echoed(d[1..6])) + mix(echoed(d)) * 3 + mix(echoed("a string")) * 5 + echoed("").len() }
+
+pub fn answers_as_arguments(d: [u8]) -> [u8] { shorter(shorter(echoed(d[2..9]))) }
+
+pub fn answer_kept(d: [u8]) -> u64 {
+    let first = named("first")
+    let second = named("")
+    seen(first, d.len() > 3)
+    seen(d, true)
+    pair(first, second) * 1000 + mix(first) + mix(second) * 3 + measured(first, 4) + measured(d, 4) * 10
+}
+
+pub fn answer_searched() -> u64 {
+    let answer = named("first")
+    answer.find(0, answer.len(), "answer") * 100 + answer[4..9].len() + answer[4].to_u64()
+}
+
+pub fn answer_beyond() -> u8 { named("other")[0] }
+
+pub fn answer_equal() -> bool { named("") == b"nothing" && named("first") != named("") }
+
+pub fn host_stops(d: [u8]) -> u64 { measured(d, 99) }
+
+pub fn host_stops_later(d: [u8]) -> [u8] { shorter(shorter(shorter(named("other")))) }
+
+pub fn counts_with_host(d: [u8]) -> u64 {
+    let n: u64 = 0
+    for i in 0..d.len() { n = n * 3 % 1_000_003 + measured(d[i..], 0) + shorter(d[i..]).len() }
+    n
+}
+
+fn matches(s: str, t: str) -> u64 {
+    let n: u64 = 0
+    if s.starts_with(t) { n += 1 }
+    if s.ends_with(t) { n += 2 }
+    if s.contains(t) { n += 4 }
+    if s.eq(t) { n += 8 }
+    if s.is_empty() { n += 16 }
+    n
+}
+
+pub fn matching_names() -> u64 {
+    let name = "one two"
+    let other = if name.len() > 3 { "two" } else { "three" }
+    let n = matches(name, "one") * 64 + matches(name, other)
+    n = n * 64 + matches(name, "e t")
+    n = n * 64 + matches(name, name)
+    n = n * 64 + matches("", name)
+    n = n * 64 + matches(name, "")
+    n = n * 64 + matches("", "")
+    n * 64 + matches(GREETING, "\n")
+}
+
+pub fn local_names(d: [u8]) -> u64 {
+    let n: u64 = 0
+    for i in 0..4 {
+        let name = if i % 2 == 0 { "ab" } else { "cd" }
+        let shown: [u8] = name
+        if d.find(0, d.len(), shown) < d.len() && name != "ab" { n = n * 100 + d.find(0, d.len(), name) }
+    }
+    n
+}
+
+pub fn without_prefix(d: [u8]) -> [u8] {
+    let prefix = "  ab"
+    if !d.starts_with(prefix) { return d }
+    d[prefix.len()..].trim_ascii_start()
+}
+
+pub fn small_index(d: [u8], c: u8) -> u64 { d[d[4] & 7].to_u64() + d[d[4] & 1..d[4]].len() * 1000 + d[c % 5..].len() }
+
+pub fn small_index_beyond(d: [u8], c: u8) -> u8 { d[c + 40] }
+
+pub fn numbers_from_let(d: [u8], c: u8) -> u64 {
+    let x = if c > 9 { 1 + 2 } else { 3u64 }
+    let y = if c > 9 { d[1] } else {
+        let _ = d[2]
+        200
+    }
+    let z: u64 = if c > 9 { x } else if d.is_empty() { 1 } else { 2 }
+    n_of(x == if c > 9 { x } else { 1 + 3 }) + x * 10 + z * 100 + y.to_u64() * 1000
+}
+
+fn n_of(b: bool) -> u64 { if b { 1 } else { 0 } }
+
+pub fn earlier_change(d: [u8]) -> u64 {
+    let s = d
+    number_first(if d.len() > 2 { s = d[1..]; 1 } else { 2 }, s)
+}
+
+pub fn change_beside_slice(d: [u8]) -> u64 {
+    let s = d
+    text_first(s[1..], if d.len() > 2 { s = d[2..]; 1 } else { 2 }) + 1000 * s.len()
+}
+
+fn number_first(n: u64, text: [u8]) -> u64 { 10 * text.len() + n }
+
+fn text_first(text: [u8], n: u64) -> u64 { 10 * text.len() + n }
+
+pub fn part_of_found(d: [u8], c: u64) -> [u8] { found_line(d, c)[1..] }
+
+pub fn part_of_longest(d: [u8]) -> [u8] { longest_line(d)[..2] }
+
+fn found_line(d: [u8], c: u64) -> [u8] {
+    let found: [u8] = ""
+    let at: u64 = 0
+    while at < d.len() {
+        let line = d[at..d.next_line(mut at)]
+        if line.len() > c % 7 {
+            found = line
+            break
+        }
+    }
+    found
+}
+
+fn first_of(x: [u8], y: [u8]) -> [u8] { if y.len() > 2 { first_of(x, "") } else { x } }
+
+pub fn part_of_passed(d: [u8], c: u64) -> [u8] {
+    let s = d
+    let none: [u8] = ""
+    let _ = c > 9 && (if c > 99 { s = none; true } else { s = none; false })
+    first_of(first_of(s, d), "")[1..]
+}
+
+fn longest_line(d: [u8]) -> [u8] {
+    let longest: [u8] = ""
+    let at: u64 = 0
+    loop {
+        if at == d.len() { break }
+        let line = d[at..d.next_line(mut at)]
+        if line.len() > longest.len() { longest = line }
+    }
+    longest
+}

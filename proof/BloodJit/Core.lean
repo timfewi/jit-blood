@@ -13,11 +13,11 @@ first request beyond them, so a statement about all lists of answers covers ever
 namespace BloodJit
 
 inductive Trap
-  | overflow | divZero | shift | bounds | fuel | depth
+  | overflow | divZero | shift | bounds | fuel | depth | contract
   deriving DecidableEq, Repr
 
 def Trap.code : Trap → Nat
-  | overflow => 1 | divZero => 2 | shift => 3 | bounds => 4 | fuel => 5 | depth => 6
+  | overflow => 1 | divZero => 2 | shift => 3 | bounds => 4 | fuel => 5 | depth => 6 | contract => 7
 
 inductive Cmp
   | eq | ne | lt | le | gt | ge
@@ -43,6 +43,7 @@ inductive Tm
   | ret (e : Tm)
   | brk
   | cont
+  | stop (t : Trap)
   | call (f : Nat) (args : List Tm)
   | host (f : Word) (args : List Tm)
 
@@ -75,7 +76,7 @@ inductive Halt
   deriving DecidableEq, Repr
 
 /-- The status word for a host call that waits for its answer. -/
-def askCode : Nat := 7
+def askCode : Nat := 8
 
 def Halt.code : Halt → Nat
   | trap t => t.code
@@ -194,6 +195,7 @@ def eval (p : Prog) (ctx : List Byte) : Nat → Word → Tm → St → Option (R
       | r => r
     | .brk => some (.brk, s)
     | .cont => some (.cont, s)
+    | .stop t => some (.halt (.trap t), s)
     | .call f args =>
       match p[f]? with
       | none => none
@@ -290,7 +292,7 @@ mutual
 
 /-- Words a term pushes below the current stack pointer, excluding callee frames. -/
 def need : Tm → Nat
-  | .lit _ | .var _ | .ctxLen | .brk | .cont => 0
+  | .lit _ | .var _ | .ctxLen | .brk | .cont | .stop _ => 0
   | .ctxAt e | .set _ e | .ret e => need e
   | .bin _ x y => max (need x) (1 + need y)
   | .seq x y => max (need x) (need y)

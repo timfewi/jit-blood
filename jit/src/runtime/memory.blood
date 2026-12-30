@@ -57,6 +57,18 @@ priv fn write_entry(code: u64, at: u64, target: u64) needs { std.Unsafe } {
     for i in 0..4 { bytes.write_at(5 + i, ((distance >> (8 * i)) & 255).to_u8()) }
 }
 
+/// Bytes that a relative jump can cross backwards.
+const JUMP_RANGE: u64 = 2_147_483_648
+
+/// Whether the jumps of both entries reach the image if the small functions start `offset`
+/// bytes behind its first one. The first entry jumps farther.
+priv fn entries_reach(offset: u64) -> bool { offset + RESUME_ENTRY <= JUMP_RANGE }
+
+test "entries behind the largest images are refused" {
+    assert entries_reach(0) && entries_reach(2_147_483_600)
+    assert !entries_reach(2_147_483_616) && !entries_reach(2_147_483_648)
+}
+
 /// Addresses below this bound are canonical, as the contract `HostCall` of the proof demands.
 const ADDRESS_LIMIT: u64 = 140_737_488_355_328
 
@@ -73,6 +85,14 @@ priv fn whole_pages(bytes: u64) -> u64 { (bytes + PAGE - 1) / PAGE * PAGE }
 
 /// Loaded code with its stack. Release it with `Loaded.release`.
 pub linear struct Loaded {
+    priv texts: std.bytes.Bytes
+    /// Texts that the host answered during the current run.
+    priv answers: std.bytes.Bytes
+    priv exchanges: Vec<Exchange>
+    /// Number of exchanges to keep.
+    priv exchange_limit: u64
+    /// Whether the last run had more of them.
+    priv is_truncated: bool
     priv parameters: Vec<Type>
     priv result: Type
     priv hosts: Vec<HostFunction>
@@ -90,13 +110,32 @@ pub linear struct Loaded {
 @derive(Copy, Eq)
 pub enum Outcome { Returned(u64), Trapped(Trap) }
 
-@derive(Copy)
-pub struct Report { pub outcome: Outcome, pub fuel_left: u64 }
+pub struct Report { pub outcome: Outcome, pub fuel_left: u64, priv text: std.bytes.Bytes }
 
+/// The result of an entry function that returns a `[u8]`. It is empty in every other case.
+pub fn Report.text(report: Report) -> [u8] { report.text.view_of() }
+
+/// The same text as a value of its own.
+pub fn Report.into_text(move report: Report) -> Vec<u8> {
+    let Report { text, .. } = move report
+    std.bytes.Bytes.into_vec(move text)
+}
+
+/// Refused before the program starts.
 pub struct BadArguments { pub reason: str }
 
-/// A call that the host has to answer. `function` is the position in the list of host functions.
-pub struct Request { pub function: u64, pub arguments: Vec<u64>, pub fuel_left: u64 }
+/// The host gave an answer that the program cannot take, which ends the run.
+pub struct BadAnswer { pub reason: str }
+
+/// A call that the host has to answer. `function` is the position in the list of host
+/// functions. A text in `arguments` is only a number of the machine, `text` has its bytes.
+pub struct Request { pub function: u64, pub arguments: Vec<u64>, pub fuel_left: u64, priv texts: Vec<[u8]> }
+
+/// The bytes of argument `i`, or none if it is not a text.
+pub fn Request.text(request: Request, i: u64) -> [u8] { request.texts[i] }
+
+/// What a host function returns: nothing, a number (0 or 1 for a `bool`) or a `[u8]`.
+pub enum Answer { Done, Number(u64), Text(Vec<u8>) }
 
 priv fn map_pages(bytes: u64, protection: i32) -> u64 needs { Memory } fails { std.os.Errno } {
     Memory.map(0, bytes, protection, PRIVATE_ANONYMOUS, -1, 0)?.to_u64()
@@ -120,6 +159,7 @@ pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory
     let used = whole_pages(SIGNAL_SLACK + 8 * (slots + BLOCK_WORDS))
     let stack_bytes = PAGE + used
     let stub_offset = (image.bytes.len() + 15) / 16 * 16
+    if !entries_reach(stub_offset) { fail Unsupported { reason: "the code exceeds the 32-bit branch limit" } }
     let code_bytes = whole_pages(stub_offset + STUB_BYTES)
     let code = map_pages(code_bytes, PROTECT_WRITE)?
     errdefer discard_pages(code, code_bytes)
@@ -140,6 +180,11 @@ pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory
         fail Unsupported { reason: "the system mapped memory outside the 47-bit address range" }
     }
     Loaded {
+        texts: image.texts.clone()
+        answers: std.bytes.Bytes.new()
+        exchanges: []
+        exchange_limit: 0
+        is_truncated: false
         parameters: image.parameters.clone()
         result: image.result
         hosts: image.hosts.clone()
@@ -170,14 +215,25 @@ priv fn Type.holds(ty: Type, value: u64) -> bool {
     }
 }
 
-/// Runs the entry function once. `arguments` leaves out `[u8]` parameters, which all see `context`.
+/// Keeps the exchanges of every run for `Loaded.exchanges`, unless there are more than `limit`.
+pub fn Loaded.record(mut loaded: Loaded, limit: u64) { loaded.exchange_limit = limit }
+
+/// The recorded exchanges of the last run for a certificate, or none if the run had more than
+/// the limit. A run that is refused before it starts leaves them as they are.
+pub fn Loaded.exchanges(loaded: Loaded) -> Option<[Exchange]> { if loaded.is_truncated { .None } else { .Some(loaded.exchanges) } }
+
+/// Runs the entry function once. `arguments` leaves out the `[u8]` or `str` parameter, which
+/// receives `context`, at most 2 GiB.
 ///
 /// The proof assumes that nothing else writes to the stack during the run. A signal handler
 /// without a stack of its own does so, but only below the stack pointer, where the code reads
 /// nothing that it has not written after the handler. A host that wants the exact assumption
 /// blocks signals or gives its handlers their own stack.
 pub fn Loaded.run(mut loaded: Loaded, arguments: [u64], context: [u8], fuel: u64) -> Report needs { Code, std.Unsafe } fails { BadArguments, Unsupported } {
-    loaded.run_with(arguments, context, fuel) { _ => fail Unsupported { reason: "the program calls a function of the host" } }?
+    loaded.run_with(arguments, context, fuel) { _ => fail Unsupported { reason: "the program calls a function of the host" } } catch {
+        BadAnswer { reason } => fail Unsupported { reason }
+        _ => ?
+    }
 }
 
 /// Runs the entry function once and calls `answer` for each call of a host function. Between
@@ -188,7 +244,7 @@ pub fn Loaded.run(mut loaded: Loaded, arguments: [u64], context: [u8], fuel: u64
 /// The bytes of `context` have to stay the same until the run has ended. Blood refuses an
 /// `answer` that changes them through their owner, but it cannot see other ways to the same
 /// memory, such as a second mapping or a write to a mapped file. Copy such bytes first.
-pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel: u64, answer: Request -> u64 fails E) -> Report needs { Code, std.Unsafe } fails { BadArguments, Unsupported, E } {
+pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel: u64, answer: Request -> Answer fails E) -> Report needs { Code, std.Unsafe } fails { BadArguments, BadAnswer, Unsupported, E } {
     if Code.shadow_stack(loaded.stubs + SHADOW_STACK_STUB) != 0 { fail Unsupported { reason: "this thread uses a shadow stack" } }
     if !is_user_range(Code.stack_pointer(loaded.stubs + STACK_POINTER_STUB), PAGE) {
         fail Unsupported { reason: "this thread's stack lies outside the 47-bit address range" }
@@ -196,10 +252,12 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
     if arguments.len() != loaded.arity {
         fail BadArguments { reason: "expected ${loaded.arity} arguments, got ${arguments.len()}" }
     }
+    if context.len() > ANSWERS { fail BadArguments { reason: "the context exceeds 2 GiB" } }
+    if loaded.parameters.contains(.Text) && !std.bytes.is_valid_utf8(context) { fail BadArguments { reason: "the context is not valid UTF-8" } }
     let block = std.ffi.MutPtr.from_raw<u64>(loaded.block)
     let next: u64 = 0
     for ty in loaded.parameters {
-        if ty == .Context { continue }
+        if ty.is_text() { continue }
         let value = arguments[next]
         if !ty.holds(value) { fail BadArguments { reason: "argument ${next + 1} is not a ${ty.name()}" } }
         next += 1
@@ -210,18 +268,32 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
     if !are_apart(address, context.len(), loaded.code, loaded.code_bytes) || !are_apart(address, context.len(), loaded.stack, loaded.stack_bytes) {
         fail BadArguments { reason: "the context overlaps the memory of the program" }
     }
+    loaded.answers.clear()
+    loaded.exchanges.clear()
+    loaded.is_truncated = false
     block.write_at(7, address)
     block.write_at(8, context.len())
     block.write_at(9, fuel)
     block.write_at(10, loaded.depth)
     let _ = Code.enter(loaded.stubs + START_ENTRY, loaded.block, context)
     while block.read_at(11) == ASKS {
-        let request = loaded.request()
-        let function = request.function
-        let value = answer(request)?
-        let result = loaded.hosts[function].result
-        if !result.holds(value) { fail BadArguments { reason: "the answer of `${loaded.hosts[function].name}` is not a ${result.name()}" } }
-        block.write_at(12, if result == .Unit { 0 } else { value })
+        let function = block.read_at(12)
+        let words = loaded.asked(function)
+        let records = loaded.exchanges.len() < loaded.exchange_limit
+        if !records { loaded.is_truncated = true }
+        if records { loaded.exchanges.push(Exchange { function, arguments: words.clone(), fuel_left: block.read_at(9), answer: .None }) }
+        let word = if function == loaded.hosts.len() {
+            loaded.answers.byte(words[0] - ANSWERS).to_u64()
+        } else {
+            let texts: Vec<[u8]> = []
+            for i in 0..words.len() {
+                texts.push(if loaded.hosts[function].parameters[i].is_text() { loaded.text_at(words[i], context) } else { "" })
+            }
+            let value = answer(Request { function, arguments: move words, fuel_left: block.read_at(9), texts: move texts })?
+            loaded.accept(function, value)?
+        }
+        if records { loaded.exchanges[loaded.exchanges.len() - 1].answer = .Some(word) }
+        block.write_at(12, word)
         let _ = Code.enter(loaded.stubs + RESUME_ENTRY, loaded.block, context)
     }
     let status = block.read_at(11)
@@ -231,14 +303,42 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
         assert status == 0
         Outcome.Returned(block.read_at(12))
     }
-    Report { outcome, fuel_left: block.read_at(9) }
+    let text = std.bytes.Bytes.new()
+    if status == 0 && loaded.result == .Bytes { text.push_bytes(loaded.text_at(block.read_at(12), context)) }
+    Report { outcome, fuel_left: block.read_at(9), text: move text }
 }
 
-/// The request of a waiting program. The last argument lies right above the return address.
-priv fn Loaded.request(loaded: Loaded) -> Request needs { std.Unsafe } {
+/// The arguments of a waiting program for a host function. Behind the functions of the host
+/// follows one that returns a byte of its answers. The last argument lies right above the
+/// return address.
+priv fn Loaded.asked(loaded: Loaded, function: u64) -> Vec<u64> needs { std.Unsafe } {
     let block = std.ffi.MutPtr.from_raw<u64>(loaded.block)
-    let function = block.read_at(12)
     let top = std.ffi.MutPtr.from_raw<u64>(block.read_at(13))
-    let count = loaded.hosts[function].parameters.len()
-    Request { function, arguments: [top.read_at(count - i) for i in 0..count], fuel_left: block.read_at(9) }
+    let count = if function == loaded.hosts.len() { 1 } else { loaded.hosts[function].parameters.len() }
+    [top.read_at(count - i) for i in 0..count]
+}
+
+/// The text that a packed word describes.
+priv fn Loaded.text_at(loaded: Loaded, word: u64, context: [u8]) -> [u8] {
+    let (address, length) = unpacked(word)
+    if length == 0 { return "" }
+    if address >= TEXTS { return loaded.texts.view_range(address - TEXTS, address - TEXTS + length) }
+    if address >= ANSWERS { return loaded.answers.view_range(address - ANSWERS, address - ANSWERS + length) }
+    context[address..address + length]
+}
+
+/// The word for an answer of the host. A text is kept until the end of the run.
+priv fn Loaded.accept(mut loaded: Loaded, function: u64, answer: Answer) -> u64 fails { BadAnswer } {
+    let result = loaded.hosts[function].result
+    match answer {
+        .Done => if result == .Unit { return 0 }
+        .Number(value) => if result != .Unit && result != .Bytes && result.holds(value) { return value }
+        .Text(text) => if result == .Bytes {
+            let start = loaded.answers.len()
+            if text.len() > TEXTS - ANSWERS - start { fail BadAnswer { reason: "the answers of the host exceed 2047 MiB" } }
+            loaded.answers.push_bytes(text)
+            return packed(ANSWERS + start, text.len())
+        }
+    }
+    fail BadAnswer { reason: "the answer of `${loaded.hosts[function].name}` is not a ${result.name()}" }
 }

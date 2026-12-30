@@ -1,20 +1,31 @@
 namespace jit_blood
 
 /// Types of the supported subset. `Literal` is a number whose type is still open and
-/// `Choice` one that depends on an `if`. `Never` marks code that does not continue.
+/// `Choice` one that depends on an `if`. `Array` is a byte string. `Mixed` is an empty one, an
+/// `if` between different kinds of text or one that moves a `str` variable. Only a declared
+/// type makes it a `[u8]`.
+/// `Never` marks code that does not continue.
 @derive(Copy, Eq)
-pub enum Type { U64, U8, Bool, Context, Unit, Literal, Choice, Never }
+pub enum Type { U64, U8, Bool, Bytes, Text, Unit, Literal, Choice, Array, Mixed, Never }
 
 priv fn Type.is_open(t: Type) -> bool { t == .Literal || t == .Choice }
+
+/// Whether the values are texts, which take the form of packed words.
+pub fn Type.is_text(t: Type) -> bool { t == .Bytes || t == .Text }
+
+priv fn Type.holds_text(t: Type) -> bool { t.is_text() || t == .Array || t == .Mixed }
 
 pub fn Type.name(t: Type) -> str {
     match t {
         .U64 => "u64"
         .U8 => "u8"
         .Bool => "bool"
-        .Context => "[u8]"
+        .Bytes => "[u8]"
+        .Text => "str"
         .Unit => "()"
         .Literal | .Choice => "an untyped number"
+        .Array => "an array of bytes"
+        .Mixed => "a text without a declared type"
         .Never => "no value"
     }
 }
@@ -23,9 +34,20 @@ pub fn Type.name(t: Type) -> str {
 priv struct Value {
     node: u64
     ty: Type
+    /// A branch of an `if` ends with an untyped number that is more than a literal. Blood types
+    /// it only from the place where the value goes, not from the other branch.
+    loose: bool = false
+    /// Where a text comes from, see `Parser.links`. Other values come from `NOWHERE`.
+    origin: u32 = NOWHERE
     /// Where the expression starts in the source.
     from: u64
+    late: Option<Late> = .None
 }
+
+/// A byte of a text whose bounds check can wait: what to compute first, then the text and
+/// the index as operands without effects.
+@derive(Copy)
+priv struct Late { setup: Option<u64>, text: u64, index: u64 }
 
 /// Where an untyped number or operator starts, whose type is settled later.
 @derive(Copy)
@@ -40,42 +62,101 @@ priv struct Signature {
     param_names: Vec<str>
     /// Blood may start a program here, so no function may call it.
     is_root: bool
+    variants: Vec<Variant>
 }
+
+/// The number of a compiled function whose text parameter `whole` is always the context. This
+/// parameter needs no argument, and its bytes need a single bounds check.
+@derive(Copy)
+priv struct Variant { whole: Option<u64>, function: u64 }
+
+/// A function that follows those of the source.
+@derive(Copy)
+priv enum Extra { Variant { signature: u64, whole: Option<u64> }, TextReader }
 
 priv fn HostFunction.is_supported(host: HostFunction) -> bool {
     for ty in host.parameters {
-        if ty != .U64 && ty != .U8 && ty != .Bool { return false }
+        if ty != .U64 && ty != .U8 && ty != .Bool && !ty.is_text() { return false }
     }
-    host.parameters.len() <= PARAMETER_LIMIT && (host.result == .U64 || host.result == .U8 || host.result == .Bool || host.result == .Unit)
+    host.parameters.len() <= PARAMETER_LIMIT && (host.result == .U64 || host.result == .U8 || host.result == .Bool || host.result == .Bytes || host.result == .Unit)
 }
 
 /// The functions of a module as functions that another program can call.
 pub fn Module.host_functions(m: Module) -> Vec<HostFunction> {
-    [HostFunction { name: m.program.functions[i].name.clone(), parameters: m.parameters[i].clone(), result: m.results[i] } for i in 0..m.results.len()]
+    [HostFunction { name: m.program.functions[i].name.clone(), parameters: m.parameters[i].clone(), result: m.results[i], lends: m.lends[i].clone() } for i in 0..m.results.len()]
 }
 
-priv struct Binding { name: str, slot: u64, ty: Type, mutable: bool }
+/// `slot` is empty for the context itself. `lender` tells which text a `[u8]` variable shows,
+/// see `Parser`, and `origin` where its text at the current place comes from.
+priv struct Binding { name: str, slot: Option<u64>, ty: Type, mutable: bool, lender: u64, origin: u32 }
+
+/// A loop around the current place: whether a `break` targets it, and the origins of all
+/// variables outside of it where a pass starts and where a `break` leaves.
+priv struct LoopState { breaks: bool, heads: Vec<u32>, leaves: Vec<u32> }
+
+/// The texts of origin `to` include those of `from`. A link from an argument to the result of
+/// a call only holds if the text of the parameter `through` reaches the results of its function.
+@derive(Copy)
+priv struct Link { from: u32, to: u32, through: u32 = NOWHERE }
+
+/// The positions of all links, grouped by one of their origins.
+priv struct Groups { starts: Vec<u32>, links: Vec<u32> }
+
+priv fn grouped(origins: [u32], count: u32) -> Groups {
+    let starts: Vec<u32> = [0 for _ in 0..count + 1]
+    for origin in origins { starts[origin.to_u64() + 1] += 1 }
+    for i in 1..starts.len() { starts[i] += starts[i - 1] }
+    let next = starts.clone()
+    let links: Vec<u32> = [0 for _ in origins]
+    for i in 0..origins.len() {
+        let group = origins[i].to_u64()
+        links[next[group].to_u64()] = i.to_u32()
+        next[group] += 1
+    }
+    Groups { starts: move starts, links: move links }
+}
+
+priv fn Groups.of(g: Groups, origin: u32) -> [u32] {
+    let group = origin.to_u64()
+    g.links[g.starts[group].to_u64()..g.starts[group + 1].to_u64()]
+}
+
+/// The origin of an empty literal.
+const NOWHERE: u32 = 0
+/// The origin of a constant, any other literal and a text of the host.
+const SOMEWHERE: u32 = 1
+/// The origin of all results of the first function. Those of the other functions follow, and
+/// behind them those of the parameters of functions that return texts.
+const RESULTS: u32 = 2
 
 @derive(Copy)
 priv struct Constant { ty: Type, value: u64 }
 
-/// A function that a program can call and its host answers. It takes and returns `u64`, `u8`
-/// and `bool` values, or it returns nothing. It belongs to the namespace of the program, so its
-/// name is a plain identifier. Blood starts programs at a `main` without parameters, so the
-/// program cannot call one.
-pub struct HostFunction { pub name: str, pub parameters: Vec<Type>, pub result: Type }
+/// A function that a program can call and its host answers. It takes and returns `u64`, `u8`,
+/// `bool` and `[u8]` values, takes `str` as well or returns nothing. It belongs to the
+/// namespace of the program, so its name is a plain identifier. Blood starts programs at a
+/// `main` without parameters, so the program cannot call one. If all texts that it returns are
+/// parts of its arguments, `lends` has their positions. If it is empty, the function also has
+/// texts of its own. Blood does not let a program return a part of an answer that can only be
+/// an empty literal.
+pub struct HostFunction { pub name: str, pub parameters: Vec<Type>, pub result: Type, pub lends: Vec<u64> = [] }
 
 /// A lowered source file. Parameter and result types are kept for the host.
 pub struct Module {
     priv program: Program
+    /// Bytes of all strings in the program.
+    priv texts: std.bytes.Bytes
     priv hosts: Vec<HostFunction>
     priv parameters: Vec<Vec<Type>>
     priv results: Vec<Type>
+    /// See `HostFunction.lends`.
+    priv lends: Vec<Vec<u64>> = []
 }
 
 priv struct Parser {
     source: str
     tokens: Vec<Token>
+    texts: std.bytes.Bytes
     at: u64
     /// Name of the file's namespace with a trailing dot, or empty.
     prefix: str
@@ -86,11 +167,35 @@ priv struct Parser {
     host_names: NameTable
     constant_names: NameTable
     program: Program
+    /// Number of functions in the source. The extra ones follow them.
+    own: u64
+    extras: Vec<Extra>
+    text_reader: Option<u64>
+    /// Position of the first library function among the signatures once they are loaded.
+    library: Option<u64>
+    library_names: NameTable
+    /// Whether the current function belongs to the library.
+    in_library: bool
+    /// Number of assignments to `[u8]` variables read so far.
+    text_writes: u64
+    /// Where the text of the current expression may come from: zero for parameters, literals
+    /// and `[u8]` constants, `CONSTANT` for a `str` constant or an `if` that is a `str` argument
+    /// and above it the position of the `str` variable declared last. Blood does not let a
+    /// function return the last two kinds and drops a variable with its block.
+    lender: u64
+    /// Blood does not let a function return a part of a result that can only be an empty
+    /// literal, so such functions are refused. The links tell where the results come from.
+    links: Vec<Link>
+    /// Number of origins. Those of calls and of places where two ways join come last.
+    origins: u32
+    /// The origin of the first parameter of each function.
+    entries: Vec<u32>
+    /// The origin for the results of the current function if they are texts.
+    traced: Option<u32>
     bindings: Vec<Binding>
     slots: u64
     result: Type
-    /// One entry per enclosing loop, true once a `break` targets it.
-    loops: Vec<bool>
+    loops: Vec<LoopState>
     /// Number of `return` statements read so far.
     returns: u64
     angles: Angles
@@ -105,6 +210,8 @@ const PARAMETER_LIMIT: u64 = 64
 const NAME_PARTS_LIMIT: u64 = 16
 const NESTING_LIMIT: u64 = 128
 const SCOPE_LIMIT: u64 = 1024
+/// See `Parser.lender`.
+const CONSTANT: u64 = 1
 /// Nodes in the arena, which bounds the memory for lowering and code generation.
 const NODE_LIMIT: u64 = 2_097_152
 
@@ -164,12 +271,13 @@ priv fn Parser.type_name(mut p: Parser) -> Type fails { SourceError } {
     if p.take("[") {
         if !p.take("u8") { fail p.error("the only supported slice type is `[u8]`") }
         p.expect("]")?
-        return .Context
+        return .Bytes
     }
+    if p.take("str") { return .Text }
     if p.take("u64") { return .U64 }
     if p.take("u8") { return .U8 }
     if p.take("bool") { return .Bool }
-    fail p.error("unsupported type; use u64, u8, bool or [u8]")
+    fail p.error("unsupported type; use u64, u8, bool, [u8] or str")
 }
 
 /// Skips a `{ ... }` group. Its content is checked when the body is compiled.
@@ -199,7 +307,7 @@ priv fn Parser.qualified_name(mut p: Parser) -> str fails { SourceError } {
 priv fn Parser.declare(mut p: Parser, is_private: bool) fails { SourceError } {
     let start = p.token()
     let name = p.name()?
-    if p.host_names.find(name) is .Some(_) { fail error_at(p.source, start.from, "`$name` is also a function of the host") }
+    if !p.in_library && p.host_names.find(name) is .Some(_) { fail error_at(p.source, start.from, "`$name` is also a function of the host") }
     p.expect("(")?
     let params: Vec<Type> = []
     let names: Vec<str> = []
@@ -212,20 +320,28 @@ priv fn Parser.declare(mut p: Parser, is_private: bool) fails { SourceError } {
         if params.len() == PARAMETER_LIMIT { fail error_at(p.source, at.from, "a function takes at most $PARAMETER_LIMIT parameters") }
         p.expect(":")?
         let ty = p.type_name()?
-        if ty == .Context && params.contains(ty) { fail error_at(p.source, at.from, "a function takes at most one `[u8]` parameter") }
         params.push(ty)
         names.push(param)
         if !p.take(",") { break }
     }
     p.expect(")")?
     let result = if p.take("->") { p.type_name()? } else { Type.Unit }
-    if result == .Context { fail p.error("functions cannot return the context") }
+    if result == .Text { fail p.value_error("functions cannot return a `str`; return a `[u8]`") }
     if !p.sees("{") { fail p.error("expected `{`; needs, fails and contracts are not supported") }
     let body = p.at
     p.skip_block()?
-    p.function_names.add(name, start.from)
+    if p.in_library { p.library_names.add(name, start.from) } else { p.function_names.add(name, start.from) }
     let is_root = name == "main" && params.is_empty() && !is_private
-    p.signatures.push(Signature { name, params, result, body, param_names: names, is_root })
+    let variants: Vec<Variant> = if p.in_library { [] } else { [Variant { whole: first_text(params), function: p.signatures.len() }] }
+    p.signatures.push(Signature { name, params, result, body, param_names: names, is_root, variants })
+}
+
+/// The parameter that receives the context if the host starts the function.
+priv fn first_text(params: [Type]) -> Option<u64> {
+    for i in 0..params.len() {
+        if params[i].is_text() { return .Some(i) }
+    }
+    .None
 }
 
 priv fn Parser.declare_constant(mut p: Parser) fails { SourceError } {
@@ -244,6 +360,9 @@ priv fn Parser.declare_constant(mut p: Parser) fails { SourceError } {
         let literal = p.literal()?
         let _ = p.unify(literal, ty)?
         value = t.value
+    } else if t.kind == .Text && ty.is_text() || t.kind == .Bytes && ty == .Bytes {
+        value = t.value
+        p.at += 1
     } else {
         fail p.error("a constant needs a literal value")
     }
@@ -303,12 +422,25 @@ priv fn Parser.unit(mut p: Parser) -> Value { p.add(.Lit(0), .Unit) }
 
 /// Gives `v` the type `expected` or refuses.
 priv fn Parser.unify(mut p: Parser, v: Value, expected: Type) -> Value fails { SourceError } {
-    if v.ty == expected || v.ty == .Never { return Value { node: v.node, ty: expected, from: v.from } }
+    if v.ty == expected || v.ty == .Never || v.ty == .Array && expected == .Bytes { return Value { node: v.node, ty: expected, from: v.from, origin: v.origin } }
     if v.ty.is_open() && (expected == .U64 || expected == .U8) {
         if p.program.depths[v.node] > DEPTH_LIMIT { fail p.error_in(v, "this expression has too many operators") }
         return Value { node: p.settle(v.node, expected, v.from)?, ty: expected, from: v.from }
     }
     fail p.error_in(v, "expected ${expected.name()}, found ${v.ty.name()}")
+}
+
+/// Like `unify` for an argument, a result or a declared variable. There Blood also takes a
+/// `str` for a `[u8]`.
+priv fn Parser.convert(mut p: Parser, v: Value, expected: Type) -> Value fails { SourceError } {
+    if v.ty == .Text && expected == .Bytes { return Value { node: v.node, ty: expected, from: v.from, origin: v.origin } }
+    p.unify(v, expected)?
+}
+
+/// Like `convert` for a declared variable or a result.
+priv fn Parser.kept(mut p: Parser, v: Value, expected: Type) -> Value fails { SourceError } {
+    if v.ty == .Mixed && expected == .Bytes { return Value { node: v.node, ty: expected, from: v.from, origin: v.origin } }
+    p.convert(v, expected)?
 }
 
 /// Rebuilds an expression of untyped numbers with the operators of `ty`. Branches that
@@ -344,6 +476,11 @@ priv fn Parser.settle(mut p: Parser, node: u64, ty: Type, from: u64) -> u64 fail
 /// numbers, but no named constants and no conversions. Operands need their final type.
 priv fn Parser.check_divisor(p: Parser, op: BinOp, divisor: u64, from: u64) fails { SourceError } {
     if (op == .Div || op == .Rem) && p.program.constants[divisor] is .Some(0) { fail error_at(p.source, from, "this divisor is always zero") }
+}
+
+/// Refuses such a number where Blood expects no type, like in an index or left of a comparison.
+priv fn Parser.check_typed(p: Parser, v: Value) fails { SourceError } {
+    if v.loose { fail p.error_in(v, "a number in this `if` has no type; write for example 0u64") }
 }
 
 /// Settles both operands on one type. Blood types numbers in an `if` from the outside or from
@@ -416,51 +553,209 @@ priv fn Parser.find_binding(p: Parser, name: str) -> Option<u64> {
     .None
 }
 
-priv fn Parser.call(mut p: Parser, name: str, at: Token) -> Value fails { SourceError } {
-    let own = p.function_names.find(name)
-    let host = p.host_names.find(name)
-    let (params, result) = if own is .Some(function) {
-        if p.signatures[function].is_root { fail error_at(p.source, at.from, "a `main` without parameters starts the program and cannot be called unless it is `priv`") }
-        (p.signatures[function].params.clone(), p.signatures[function].result)
-    } else if host is .Some(function) {
-        if name == "main" && p.hosts[function].parameters.is_empty() { fail error_at(p.source, at.from, "a `main` without parameters starts a program and cannot be called") }
-        if !p.hosts[function].is_supported() { fail error_at(p.source, at.from, "the host function `$name` needs unsupported types") }
-        (p.hosts[function].parameters.clone(), p.hosts[function].result)
-    } else {
-        fail error_at(p.source, at.from, "unknown function `$name`")
+priv fn Parser.call(mut p: Parser, written: str, at: Token) -> Value fails { SourceError } {
+    if p.in_library {
+        if written == "require" {
+            let demand = p.arguments([.Bool], .None, .None)?
+            let c = p.condition(demand[0])
+            let nothing = p.program.add(.Lit(0))
+            return Value { node: p.program.guarded(c, nothing, .Contract), ty: .Unit, from: at.from }
+        }
+        return p.library_call(written, .None)?
     }
+    if written.starts_with("std.bytes.") {
+        let function = written["std.bytes.".len()..written.len()].clone()
+        if !is_library_name(function) { fail error_at(p.source, at.from, "unknown or unsupported function `$written`") }
+        return p.library_call(function, .None)?
+    }
+    let name = p.local_name(written)
+    if p.function_names.find(name) is .Some(signature) {
+        if p.signatures[signature].is_root { fail error_at(p.source, at.from, "a `main` without parameters starts the program and cannot be called unless it is `priv`") }
+        let params = p.signatures[signature].params.clone()
+        let values = p.arguments(params, .None, .None)?
+        return p.invoke(signature, values)
+    }
+    let .Some(host) = p.host_names.find(name) else { fail error_at(p.source, at.from, "unknown function `$name`") }
+    if name == "main" && p.hosts[host].parameters.is_empty() { fail error_at(p.source, at.from, "a `main` without parameters starts a program and cannot be called") }
+    if !p.hosts[host].is_supported() { fail error_at(p.source, at.from, "the host function `$name` needs unsupported types") }
+    let params = p.hosts[host].parameters.clone()
+    let values = p.arguments(params, .None, .None)?
+    let list = p.argument_list([v.node for v in values])
+    let v = p.add(.Host(host, list), p.hosts[host].result)
+    if v.ty.is_text() { v.origin = p.answered(host, values) }
+    v
+}
+
+/// The origin of an answer of the host.
+priv fn Parser.answered(mut p: Parser, host: u64, arguments: [Value]) -> u32 {
+    let lends = p.hosts[host].lends.clone()
+    if lends.is_empty() { return SOMEWHERE }
+    let origin = NOWHERE
+    for i in lends {
+        if i < arguments.len() { origin = p.either(origin, arguments[i].origin) }
+    }
+    origin
+}
+
+/// Reads the arguments in parentheses. `receiver` is the first argument of a call like
+/// `text.find(...)`. Blood passes a variable `mut` at the position `changed`.
+priv fn Parser.arguments(mut p: Parser, params: [Type], receiver: Option<Value>, changed: Option<u64>) -> Vec<Value> fails { SourceError } {
     p.expect("(")?
     let count = params.len()
-    let values: Vec<u64> = []
+    let values: Vec<Value> = []
+    if receiver is .Some(first) { values.push(p.unify(first, params[0])?) }
+    let writes = p.text_writes
+    let reads_variable = receiver is .Some(first) && p.is_text_variable(first)
+    let written = count - values.len()
     let outer = p.angles
     p.angles = .Absent
-    for i in 0..count {
-        let expected = params[i]
-        if expected == .Context {
-            let argument = p.name()?
-            let found = p.find_binding(argument)
-            let is_context = if found is .Some(b) { p.bindings[b].ty == .Context } else { false }
-            if !is_context { fail p.error("pass the `[u8]` parameter itself as the argument") }
+    for i in values.len()..count {
+        if changed == .Some(i) {
+            values.push(p.changed_variable(params[i])?)
         } else {
             let argument = p.expression(0)?
             if argument.ty == .Never { fail p.error_in(argument, "an argument must have a value") }
-            let v = p.unify(argument, expected)?
-            values.push(v.node)
+            let v = p.convert(argument, params[i])?
+            if params[i] == .Text && p.program.nodes[v.node] is .Ite(_, _, _) { p.lender = larger(p.lender, CONSTANT) }
+            if reads_variable { p.check_text_writes(writes)? }
+            if !reads_variable && p.is_text_variable(v) {
+                reads_variable = true
+                writes = p.text_writes
+            }
+            values.push(v)
+            p.check_size()?
         }
         if i + 1 < count { p.expect(",")? }
         if p.angles == .InThisArgument { p.angles = .InAnEarlierArgument }
     }
     p.angles = outer
-    if count > 0 { let _ = p.take(",") }
+    if written > 0 { let _ = p.take(",") }
     p.expect(")")?
+    values
+}
+
+priv fn Parser.is_text_variable(p: Parser, v: Value) -> bool { v.ty.is_text() && p.program.nodes[v.node] is .Var(_) }
+
+/// Blood reads a `[u8]` variable only after the arguments or the index that follow it.
+priv fn Parser.check_text_writes(p: Parser, writes: u64) fails { SourceError } {
+    if p.text_writes != writes { fail p.value_error("this expression changes a `[u8]` variable that it also reads; do that in a statement of its own") }
+}
+
+/// `mut name` as an argument.
+priv fn Parser.changed_variable(mut p: Parser, ty: Type) -> Value fails { SourceError } {
+    if !p.take("mut") { fail p.error("write `mut` and the name of a variable") }
+    let name = p.name()?
+    let .Some(b) = p.find_binding(name) else { fail p.value_error("unknown name `$name`") }
+    let .Some(slot) = p.bindings[b].slot else { fail p.value_error("`$name` cannot be changed") }
+    if !p.bindings[b].mutable { fail p.value_error("`$name` cannot be changed") }
+    if p.bindings[b].ty != ty { fail p.value_error("expected ${ty.name()}, found ${p.bindings[b].ty.name()}") }
+    p.add(.Var(slot), ty)
+}
+
+priv fn Parser.argument_list(mut p: Parser, values: [u64]) -> u64 {
     let list = p.program.add(.ArgNil)
     let i = values.len()
     while i > 0 {
         i -= 1
         list = p.program.add(.ArgCons(values[i], list))
     }
-    let node: Node = if own is .Some(function) { .Call(function, list) } else { .Host(host ?? 0, list) }
-    p.add(node, result)
+    list
+}
+
+/// Calls a function of the source or the library. The first argument that is the context
+/// itself selects a variant and is left out. A text that the library returns is a part of its
+/// first argument.
+priv fn Parser.invoke(mut p: Parser, signature: u64, arguments: [Value]) -> Value {
+    let whole: Option<u64> = .None
+    let values: Vec<u64> = []
+    for i in 0..arguments.len() {
+        let node = arguments[i].node
+        if whole is .None && p.signatures[signature].params[i].is_text() && p.program.nodes[node] is .CtxLen {
+            whole = .Some(i)
+        } else {
+            values.push(node)
+        }
+    }
+    let list = p.argument_list(values)
+    let function = p.variant(signature, whole)
+    let v = p.add(.Call(function, list), p.signatures[signature].result)
+    if v.ty.is_text() { v.origin = if signature < p.own { p.passed(signature, arguments) } else { arguments[0].origin } }
+    v
+}
+
+/// The origin of the result of a call.
+priv fn Parser.passed(mut p: Parser, signature: u64, arguments: [Value]) -> u32 {
+    let results = RESULTS + signature.to_u32()
+    if p.traced is .None { return results }
+    let origin = results
+    for i in 0..arguments.len() {
+        if arguments[i].origin != NOWHERE {
+            if origin == results { origin = p.joined(results) }
+            p.links.push(Link { from: arguments[i].origin, to: origin, through: p.entries[signature] + i.to_u32() })
+        }
+    }
+    origin
+}
+
+priv fn Parser.variant(mut p: Parser, signature: u64, whole: Option<u64>) -> u64 {
+    for known in p.signatures[signature].variants {
+        if known.whole == whole { return known.function }
+    }
+    let function = p.own + p.extras.len()
+    p.signatures[signature].variants.push(Variant { whole, function })
+    p.extras.push(.Variant { signature, whole })
+    function
+}
+
+/// Reads the signatures of the library behind the source at its first use.
+priv fn Parser.load_library(mut p: Parser) -> u64 fails { SourceError } {
+    if p.library is .Some(first) { return first }
+    let first = p.signatures.len()
+    let offset = p.source.len()
+    let at = p.at
+    let tokens = tokenize(LIBRARY)?
+    p.source.push(LIBRARY)
+    p.at = p.tokens.len()
+    for t in tokens.list {
+        p.tokens.push(Token { kind: t.kind, from: t.from + offset, to: t.to + offset, value: t.value, suffix: t.suffix, first_on_line: t.first_on_line })
+    }
+    let in_library = p.in_library
+    p.in_library = true
+    while p.token().kind != .End {
+        p.expect("fn")?
+        p.declare(true)?
+    }
+    let _ = p.library_names.seal()
+    p.in_library = in_library
+    p.at = at
+    p.library = .Some(first)
+    first
+}
+
+priv fn Parser.library_signature(mut p: Parser, name: str) -> u64 fails { SourceError } {
+    let first = p.load_library()?
+    let .Some(i) = p.library_names.find(name) else { fail p.value_error("unknown function `$name`") }
+    first + i
+}
+
+/// Calls a function of `std.bytes`. The one for lines also moves a position.
+priv fn Parser.library_call(mut p: Parser, name: str, receiver: Option<Value>) -> Value fails { SourceError } {
+    let signature = p.library_signature(name)?
+    let params = p.signatures[signature].params.clone()
+    if receiver is .Some(Value { ty: .Text, .. }) { params = [.Text for _ in params] }
+    let changed: Option<u64> = if name == "next_line" { .Some(1) } else { .None }
+    let values = p.arguments(params, receiver, changed)?
+    let v = p.invoke(signature, values)
+    if changed is .None { return v }
+    let .Var(position) = p.program.nodes[values[1].node] else { return v }
+    let both = p.hidden_slot()
+    let keep = p.program.add(.Set(both, v.node))
+    let found = p.program.add(.Var(both))
+    let next = p.program.lower_half(found)
+    let move_on = p.program.add(.Set(position, next))
+    let setup = p.program.add(.Seq(keep, move_on))
+    let end = p.program.upper_half(found)
+    p.add(.Seq(setup, end), .U64)
 }
 
 /// A declared constant or a limit from `std`, with or without the file's namespace.
@@ -485,16 +780,19 @@ priv fn Parser.named(mut p: Parser) -> Value fails { SourceError } {
     let start = p.token()
     let name = p.name()?
     if p.find_binding(name) is .Some(b) {
-        let ty = p.bindings[b].ty
-        let slot = p.bindings[b].slot
-        if ty == .Context { return p.context_use()? }
-        return p.add(.Var(slot), ty)
+        let node: Node = if p.bindings[b].slot is .Some(slot) { .Var(slot) } else { .CtxLen }
+        p.lender = larger(p.lender, p.bindings[b].lender)
+        let v = p.add(node, p.bindings[b].ty)
+        v.origin = p.bindings[b].origin
+        return v
     }
+    if p.in_library { return p.call(name, start)? }
     let parts: u64 = 1
     loop {
         if p.constant(name) is .Some(c) {
+            if c.ty == .Text { p.lender = larger(p.lender, CONSTANT) }
             let written = p.program.add(.Lit(c.value))
-            return Value { node: p.program.unfolded(written), ty: c.ty, from: start.from }
+            return Value { node: p.program.unfolded(written), ty: c.ty, from: start.from, origin: if c.ty.is_text() { SOMEWHERE } else { NOWHERE } }
         }
         if !p.sees(".") || p.token().first_on_line { break }
         p.at += 1
@@ -503,34 +801,150 @@ priv fn Parser.named(mut p: Parser) -> Value fails { SourceError } {
         parts += 1
         if parts > NAME_PARTS_LIMIT { fail p.value_error("this name has too many parts") }
     }
-    if p.sees("(") && !p.token().first_on_line { return p.call(p.local_name(name), start)? }
+    if p.sees("(") && !p.token().first_on_line { return p.call(name, start)? }
     fail error_at(p.source, start.from, "unknown name `$name`")
 }
 
-/// The context supports exactly `ctx.len()` and `ctx[i]`.
-priv fn Parser.context_use(mut p: Parser) -> Value fails { SourceError } {
-    if p.token().first_on_line { fail p.error("use the context as `ctx.len()` or `ctx[i]`") }
-    if p.take(".") {
-        if !p.take("len") { fail p.error("the context only supports `len()` and indexing") }
-        if p.token().first_on_line { fail p.error("this belongs on the line above") }
-        p.expect("(")?
-        p.expect(")")?
-        return p.add(.CtxLen, .U64)
+/// A position in a text.
+priv fn Parser.position(mut p: Parser) -> u64 fails { SourceError } {
+    let v = p.expression(0)?
+    if v.ty == .Never { fail p.error_in(v, "an index must have a value") }
+    p.check_typed(v)?
+    if v.ty == .U8 { v.node } else { p.unify(v, .U64)?.node }
+}
+
+priv fn Parser.is_atom(p: Parser, node: u64) -> bool { atom_size(p.program.nodes[node]) is .Some(_) }
+
+/// An operand for a value that is needed more than once. Unless it is one already, the value
+/// goes to a variable, which `setup` fills.
+priv fn Parser.hold(mut p: Parser, node: u64, mut setup: Vec<u64>) -> u64 {
+    if p.is_atom(node) { return node }
+    let slot = p.hidden_slot()
+    setup.push(p.program.add(.Set(slot, node)))
+    p.program.add(.Var(slot))
+}
+
+priv fn Parser.after_setup(mut p: Parser, setup: [u64], node: u64) -> u64 {
+    let last = node
+    let i = setup.len()
+    while i > 0 {
+        i -= 1
+        last = p.program.add(.Seq(setup[i], last))
     }
-    if p.take("[") {
-        let index = p.expression(0)?
-        if index.ty == .Never { fail p.error_in(index, "an index must have a value") }
-        let i = p.unify(index, .U64)?
-        if !p.sees("]") { fail p.error("expected `]`; ranges of the context are not supported") }
-        p.at += 1
-        return p.add(.CtxAt(i.node), .U8)
+    last
+}
+
+/// The byte at an address.
+priv fn Parser.load(mut p: Parser, address: u64) -> u64 {
+    let has_answers = p.program.hosts.len() > p.hosts.len()
+    if p.texts.is_empty() && !has_answers { return p.program.add(.CtxAt(address)) }
+    let setup: Vec<u64> = []
+    let at = p.hold(address, mut setup)
+    let read = p.program.add(.CtxAt(at))
+    let list = p.argument_list([at])
+    let other = if has_answers { p.program.add(.Host(p.hosts.len(), list)) } else { read }
+    if !p.texts.is_empty() {
+        let reader = p.text_reader ?? p.own + p.extras.len()
+        if p.text_reader is .None {
+            p.text_reader = .Some(reader)
+            p.extras.push(.TextReader)
+        }
+        let string = p.program.add(.Call(reader, list))
+        let first = p.program.add(.Lit(TEXTS))
+        let is_answer = p.program.add(.CndCompare(.Less, at, first))
+        other = if has_answers { p.program.add(.Ite(is_answer, other, string)) } else { string }
     }
-    fail p.error("use the context as `ctx.len()` or `ctx[i]`")
+    let end = p.program.add(.Lit(ANSWERS))
+    let in_context = p.program.add(.CndCompare(.Less, at, end))
+    let byte = p.program.add(.Ite(in_context, read, other))
+    p.after_setup(setup, byte)
+}
+
+/// The byte of a text at an index, both of them operands without effects.
+priv fn Parser.checked_byte(mut p: Parser, text: u64, index: u64) -> u64 {
+    if p.program.nodes[text] is .CtxLen { return p.program.add(.CtxAt(index)) }
+    let length = p.program.length(text)
+    let inside = p.program.add(.CndCompare(.Less, index, length))
+    let start = p.program.address(text)
+    let address = p.program.add(.Bin(.Add, start, index))
+    let byte = p.load(address)
+    p.program.guarded(inside, byte, .Bounds)
+}
+
+/// `text[i]` or `text[a..b]`, starting behind the opening bracket.
+priv fn Parser.element(mut p: Parser, text: Value) -> Value fails { SourceError } {
+    let writes = p.text_writes
+    let from: Option<u64> = if p.sees("..") || p.sees("..=") { .None } else { .Some(p.position()?) }
+    if from is .Some(index) && p.take("]") {
+        if p.is_text_variable(text) { p.check_text_writes(writes)? }
+        if p.program.nodes[text.node] is .CtxLen { return p.add(.CtxAt(index), .U8) }
+        let steps: Vec<u64> = []
+        let base = p.hold(text.node, mut steps)
+        let place = p.hold(index, mut steps)
+        let setup: Option<u64> = if steps.is_empty() { .None } else { .Some(p.join(steps, 0, steps.len())) }
+        let byte = p.checked_byte(base, place)
+        let v = p.add(if setup is .Some(first) { .Seq(first, byte) } else { p.program.nodes[byte] }, .U8)
+        v.late = .Some(Late { setup, text: base, index: place })
+        return v
+    }
+    let inclusive = p.sees("..=")
+    if !p.take("..=") && !p.take("..") { fail p.error("expected `]` or a range") }
+    if inclusive && p.sees("]") { fail p.error("expected a number after `..=`") }
+    let to: Option<u64> = if p.sees("]") { .None } else { .Some(p.position()?) }
+    p.expect("]")?
+    if p.is_text_variable(text) { p.check_text_writes(writes)? }
+    Value { node: p.range(text.node, from, to, inclusive), ty: .Bytes, from: text.from, origin: text.origin }
+}
+
+/// The bytes of a text between two positions. Blood computes the text and both positions
+/// before it checks them.
+priv fn Parser.range(mut p: Parser, text: u64, from: Option<u64>, to: Option<u64>, inclusive: bool) -> u64 {
+    if from is .None && to is .None { return text }
+    let setup: Vec<u64> = []
+    let base = p.hold(text, mut setup)
+    let is_simple = if to is .Some(node) { p.is_atom(node) } else { true }
+    let first: Option<u64> = .None
+    if from is .Some(node) {
+        if p.program.nodes[node] is .Var(_) && !is_simple {
+            let slot = p.hidden_slot()
+            setup.push(p.program.add(.Set(slot, node)))
+            first = .Some(p.program.add(.Var(slot)))
+        } else {
+            first = .Some(p.hold(node, mut setup))
+        }
+    }
+    let length = p.program.length(base)
+    let end = length
+    let fits: Option<u64> = .None
+    if to is .Some(node) {
+        let last = p.hold(node, mut setup)
+        fits = .Some(p.program.add(.CndCompare(if inclusive { .Less } else { .LessEqual }, last, length)))
+        end = last
+        if inclusive {
+            let one = p.program.add(.Lit(1))
+            end = p.program.add(.Bin(.Add, last, one))
+        }
+    }
+    let start = first ?? p.program.add(.Lit(0))
+    if first is .Some(_) {
+        let ordered = p.program.add(.CndCompare(.LessEqual, start, end))
+        fits = .Some(if fits is .Some(c) { p.program.add(.CndAnd(c, ordered)) } else { ordered })
+    }
+    let part = p.program.part(base, start, end)
+    let node = if fits is .Some(c) { p.program.guarded(c, part, .Bounds) } else { part }
+    p.after_setup(setup, node)
 }
 
 priv fn Parser.primary(mut p: Parser) -> Value fails { SourceError } {
     let t = p.token()
     if t.kind == .Number || t.kind == .Char { return p.literal()? }
+    if t.kind == .Text || t.kind == .Bytes {
+        p.at += 1
+        let (_, length) = unpacked(t.value)
+        let v = p.add(.Lit(t.value), if t.kind == .Text { .Text } else if length == 0 { .Mixed } else { .Array })
+        if length > 0 { v.origin = SOMEWHERE }
+        return v
+    }
     if p.take("true") { return p.add(.Lit(1), .Bool) }
     if p.take("false") { return p.add(.Lit(0), .Bool) }
     if p.take("(") {
@@ -547,29 +961,55 @@ priv fn Parser.primary(mut p: Parser) -> Value fails { SourceError } {
 }
 
 priv fn Parser.postfix(mut p: Parser) -> Value fails { SourceError } {
+    let lender = p.lender
     let v = p.primary()?
-    while p.sees(".") && !p.token().first_on_line {
-        p.at += 1
-        let method = p.name()?
-        if method != "to_u64" && method != "to_u8" { fail p.value_error("unsupported method `.$method()`") }
-        let source: Type = if method == "to_u64" { .U8 } else { .U64 }
-        if v.ty != source { fail p.error_in(v, "`.$method()` needs a ${source.name()} value") }
-        if p.token().first_on_line { fail p.error("this belongs on the line above") }
-        p.expect("(")?
-        p.expect(")")?
-        if method == "to_u64" {
-            v = Value { node: p.program.unfolded(v.node), ty: .U64, from: v.from }
+    while !p.token().first_on_line && (p.sees(".") || p.sees("[") && v.ty == .Bytes) {
+        v = if p.take("[") {
+            p.element(v)?
         } else {
-            let mask = p.program.add(.Lit(255))
-            let narrow = p.program.add(.Bin(.And, v.node, mask))
-            v = Value { node: p.program.unfolded(narrow), ty: .U8, from: v.from }
+            p.at += 1
+            if v.ty.is_text() { p.text_method(v)? } else { p.number_method(v)? }
         }
         p.check_depth(v)?
+        if !v.ty.holds_text() { p.lender = lender }
     }
     if !p.token().first_on_line && (p.sees("[") || p.sees("(") || p.sees("?") || p.sees("{") && v.ty == .Never) {
-        fail p.error("unsupported expression")
+        fail p.error(if v.ty == .Text { "a `str` has no index; pass it on as a `[u8]`" } else { "unsupported expression" })
     }
     v
+}
+
+priv fn Parser.text_method(mut p: Parser, text: Value) -> Value fails { SourceError } {
+    let method = p.name()?
+    if method != "len" && method != "is_empty" {
+        let known = if text.ty == .Text { is_string_method(method) } else { is_library_name(method) && method != "is_space" }
+        if !known { fail p.value_error("unsupported method `.$method()` of ${text.ty.name()}") }
+    }
+    if p.token().first_on_line { fail p.error("this belongs on the line above") }
+    if method != "len" && method != "is_empty" { return p.library_call(method, .Some(text))? }
+    p.expect("(")?
+    p.expect(")")?
+    let length = Value { node: p.program.length(text.node), ty: .U64, from: text.from }
+    if method == "len" { return length }
+    let zero = p.program.add(.Lit(0))
+    p.add(.Bin(.Compare(.Equal), length.node, zero), .Bool)
+}
+
+priv fn Parser.number_method(mut p: Parser, number: Value) -> Value fails { SourceError } {
+    let v = number
+    let method = p.name()?
+    if v.ty == .Array || v.ty == .Mixed { fail p.error_in(v, "give the bytes a type, for example `let text: [u8] = b\"...\"`") }
+    if method != "to_u64" && method != "to_u8" { fail p.value_error("unsupported method `.$method()`") }
+    let source: Type = if method == "to_u64" { .U8 } else { .U64 }
+    if v.ty != source { fail p.error_in(v, "`.$method()` needs a ${source.name()} value") }
+    p.check_typed(v)?
+    if p.token().first_on_line { fail p.error("this belongs on the line above") }
+    p.expect("(")?
+    p.expect(")")?
+    if method == "to_u64" { return Value { node: p.program.unfolded(v.node), ty: .U64, from: v.from } }
+    let mask = p.program.add(.Lit(255))
+    let narrow = p.program.add(.Bin(.And, v.node, mask))
+    Value { node: p.program.unfolded(narrow), ty: .U8, from: v.from }
 }
 
 priv fn Parser.unary(mut p: Parser) -> Value fails { SourceError } {
@@ -587,7 +1027,9 @@ priv fn Parser.unary(mut p: Parser) -> Value fails { SourceError } {
         let v = p.unary()?
         if v.ty != .U64 && v.ty != .U8 { fail p.error_in(v, "`~` needs a u64 or u8") }
         let ones = p.program.add(.Lit(if v.ty == .U8 { 255 } else { std.u64.MAX }))
-        p.add(.Bin(.Xor, v.node, ones), v.ty)
+        let inverted = p.add(.Bin(.Xor, v.node, ones), v.ty)
+        inverted.loose = v.loose
+        inverted
     } else {
         p.postfix()?
     }
@@ -653,15 +1095,11 @@ priv fn Parser.apply_byte(mut p: Parser, op: BinOp, x: u64, y: u64) -> Value {
     }
 }
 
-/// Blood reads a left operand `ctx[i]` last: first `i`, then the right operand, then the
-/// bounds check. The order shows when both sides can trap or the right side returns.
+/// Blood reads a left operand `text[i]` last: first the text and `i`, then the right operand,
+/// then the bounds check. The order shows when both sides can trap or the right side returns.
 priv fn Parser.delays_left(p: Parser, x: Value, y: Value) -> bool {
-    if x.ty != .U8 || !(p.program.nodes[x.node] is .CtxAt(_)) { return false }
-    if p.program.constants[y.node] is .Some(_) { return false }
-    match p.program.nodes[y.node] {
-        .Lit(_) | .Var(_) | .CtxLen => false
-        _ => true
-    }
+    if x.ty != .U8 || !(p.program.nodes[x.node] is .CtxAt(_)) && x.late is .None { return false }
+    p.program.constants[y.node] is .None && !p.is_atom(y.node)
 }
 
 priv fn Parser.hidden_slot(mut p: Parser) -> u64 {
@@ -672,26 +1110,55 @@ priv fn Parser.hidden_slot(mut p: Parser) -> u64 {
 /// Applies an operator after checking operand types.
 priv fn Parser.apply(mut p: Parser, op: BinOp, left: Value, right: Value) -> Value fails { SourceError } {
     if left.ty == .Never || right.ty == .Never { fail p.error_in(if left.ty == .Never { left } else { right }, "an operand must have a value") }
-    let (x, y) = p.same_type(left, right)?
+    let (x, y) = if left.ty == .Array && right.ty == .Bytes {
+        (p.unify(left, .Bytes)?, right)
+    } else if left.ty == .Bytes && (right.ty == .Array || right.ty == .Mixed) {
+        (left, Value { node: right.node, ty: .Bytes, from: right.from })
+    } else {
+        p.same_type(left, right)?
+    }
     if !x.ty.is_open() { p.check_divisor(op, y.node, right.from)? }
-    if p.delays_left(x, y) && p.program.nodes[x.node] is .CtxAt(index) {
+    let loose = left.loose || left.ty.is_open() && right.loose
+    if op is .Compare(_) { p.check_typed(if left.loose { left } else { Value { node: right.node, ty: right.ty, from: right.from, loose } })? }
+    if p.delays_left(x, y) {
         let place = p.hidden_slot()
         let operand = p.hidden_slot()
-        let first = p.program.add(.Set(place, index))
+        let context = p.program.add(.CtxLen)
+        let late = x.late ?? Late { setup: .None, text: context, index: if p.program.nodes[x.node] is .CtxAt(index) { index } else { x.node } }
+        let first = p.program.add(.Set(place, late.index))
         let second = p.program.add(.Set(operand, y.node))
         let setup = p.program.add(.Seq(first, second))
+        let text = late.text
+        if p.program.nodes[text] is .Var(_) {
+            let copy = p.hidden_slot()
+            let keep = p.program.add(.Set(copy, text))
+            setup = p.program.add(.Seq(keep, setup))
+            text = p.program.add(.Var(copy))
+        }
+        if late.setup is .Some(before) { setup = p.program.add(.Seq(before, setup)) }
         let at = p.program.add(.Var(place))
-        let read = p.program.add(.CtxAt(at))
+        let read = p.checked_byte(text, at)
         let settled = p.program.add(.Var(operand))
         let v = p.combine(op, Value { node: read, ty: x.ty, from: x.from }, Value { node: settled, ty: y.ty, from: y.from })?
-        return p.add(.Seq(setup, v.node), v.ty)
+        let delayed = p.add(.Seq(setup, v.node), v.ty)
+        delayed.loose = loose
+        return delayed
     }
-    p.combine(op, x, y)?
+    let v = p.combine(op, x, y)?
+    v.loose = loose
+    v
 }
 
 /// Builds the operator for operands of one type that are evaluated from left to right.
 priv fn Parser.combine(mut p: Parser, op: BinOp, x: Value, y: Value) -> Value fails { SourceError } {
     if op is .Compare(c) {
+        if x.ty.is_text() && (c == .Equal || c == .NotEqual) {
+            let same = p.invoke(p.library_signature("eq")?, [x, y])
+            if c == .Equal { return same }
+            let no = p.program.add(.Lit(0))
+            return p.add(.Bin(.Compare(.Equal), same.node, no), .Bool)
+        }
+        if x.ty == .Array || x.ty == .Mixed { fail p.error_in(x, "give one of the two byte strings a type") }
         if x.ty.is_open() { fail p.error_in(x, "give one side of the comparison a type, for example 5u64") }
         let ordered = x.ty == .U64 || x.ty == .U8
         let equality = c == .Equal || c == .NotEqual
@@ -706,8 +1173,13 @@ priv fn Parser.combine(mut p: Parser, op: BinOp, x: Value, y: Value) -> Value fa
 }
 
 /// Stops before nodes fill the memory. Every operator and every statement passes this check.
-priv fn Parser.check_size(p: Parser) fails { SourceError } {
-    if p.program.nodes.len() > NODE_LIMIT { fail p.value_error("the program is too large from here on") }
+priv fn Parser.check_size(p: Parser) fails { SourceError } { p.check_room(0)? }
+
+/// The same check before `count` more nodes.
+priv fn Parser.check_room(p: Parser, count: u64) fails { SourceError } {
+    if p.program.nodes.len() + count <= NODE_LIMIT && larger(p.links.len(), p.origins.to_u64()) <= NODE_LIMIT { return }
+    if p.in_library { fail SourceError { line: 1, column: 1, message: "the program is too large with the functions of `std.bytes` that it uses" } }
+    fail p.value_error("the program is too large from here on")
 }
 
 priv fn Parser.check_depth(p: Parser, v: Value) fails { SourceError } {
@@ -741,6 +1213,7 @@ priv fn Parser.has_space_at(p: Parser, at: u64) -> bool {
 priv fn Parser.expression(mut p: Parser, minimum: u64) -> Value fails { SourceError } {
     p.enter()?
     let start = p.token().from
+    let lender = p.lender
     let left = p.unary()?
     let compared = false
     while p.operator() is .Some(o) {
@@ -751,6 +1224,8 @@ priv fn Parser.expression(mut p: Parser, minimum: u64) -> Value fails { SourceEr
             compared = true
         }
         p.at += 1
+        let before = if o.op is .None { p.trace() } else { [] }
+        let writes = p.text_writes
         let right = p.expression(o.level + 1)?
         match o.op {
             .Some(op) => { left = p.apply(op, left, right)? }
@@ -759,6 +1234,7 @@ priv fn Parser.expression(mut p: Parser, minimum: u64) -> Value fails { SourceEr
                 let c = p.condition(left)
                 let fixed = p.program.add(.Lit(if o.is_and { 0 } else { 1 }))
                 left = if o.is_and { p.add(.Ite(c, right.node, fixed), .Bool) } else { p.add(.Ite(c, fixed, right.node), .Bool) }
+                if p.text_writes != writes { p.merge(before) }
             }
         }
         left.from = start
@@ -766,7 +1242,92 @@ priv fn Parser.expression(mut p: Parser, minimum: u64) -> Value fails { SourceEr
     }
     p.nesting -= 1
     left.from = start
+    if !left.ty.holds_text() { p.lender = lender }
     left
+}
+
+/// The origin of a text that comes from `x` or from `y`.
+priv fn Parser.either(mut p: Parser, x: u32, y: u32) -> u32 {
+    if p.traced is .None || x == y || x == SOMEWHERE || y == NOWHERE { return x }
+    if x == NOWHERE || y == SOMEWHERE { return y }
+    let both = p.joined(x)
+    p.link(y, both)
+    both
+}
+
+/// A new origin that includes `from` and later links.
+priv fn Parser.joined(mut p: Parser, from: u32) -> u32 {
+    p.origins += 1
+    p.link(from, p.origins - 1)
+    p.origins - 1
+}
+
+priv fn Parser.link(mut p: Parser, from: u32, to: u32) {
+    if from != NOWHERE && from != to { p.links.push(Link { from, to }) }
+}
+
+/// The origins of all variables at this place.
+priv fn Parser.trace(p: Parser) -> Vec<u32> { if p.traced is .None { [] } else { [b.origin for b in p.bindings] } }
+
+/// Continues with the origins of another place.
+priv fn Parser.resume(mut p: Parser, trace: [u32]) {
+    for i in 0..trace.len() { p.bindings[i].origin = trace[i] }
+}
+
+/// Continues where the way from another place joins this one.
+priv fn Parser.merge(mut p: Parser, trace: [u32]) {
+    for i in 0..trace.len() { p.bindings[i].origin = p.either(p.bindings[i].origin, trace[i]) }
+}
+
+/// Refuses functions whose results all are empty literals and returns `HostFunction.lends` of
+/// the others. First it follows the links back from the results, which tells the parameters
+/// that reach them, then from `SOMEWHERE` on.
+priv fn Parser.check_results(p: Parser) -> Vec<Vec<u64>> fails { SourceError } {
+    let to = grouped([link.to for link in p.links], p.origins)
+    let through = grouped([link.through for link in p.links], p.origins)
+    let reaching = [false for _ in 0..p.origins]
+    let waiting = [RESULTS + i.to_u32() for i in 0..p.own]
+    let at: u64 = 0
+    while at < waiting.len() {
+        let origin = waiting[at]
+        at += 1
+        if reaching[origin.to_u64()] { continue }
+        reaching[origin.to_u64()] = true
+        for i in to.of(origin) {
+            let link = p.links[i.to_u64()]
+            if link.through == NOWHERE || reaching[link.through.to_u64()] { waiting.push(link.from) }
+        }
+        for i in through.of(origin) {
+            let link = p.links[i.to_u64()]
+            if reaching[link.to.to_u64()] { waiting.push(link.from) }
+        }
+    }
+    let from = grouped([link.from for link in p.links], p.origins)
+    let known = [false for _ in 0..p.origins]
+    waiting.clear()
+    waiting.push(SOMEWHERE)
+    at = 0
+    while at < waiting.len() {
+        let origin = waiting[at]
+        at += 1
+        if known[origin.to_u64()] { continue }
+        known[origin.to_u64()] = true
+        for i in from.of(origin) {
+            let link = p.links[i.to_u64()]
+            if link.through == NOWHERE || reaching[link.through.to_u64()] { waiting.push(link.to) }
+        }
+    }
+    let lends: Vec<Vec<u64>> = [[] for _ in 0..p.own]
+    for i in 0..p.own {
+        if p.signatures[i].result != .Bytes || known[RESULTS.to_u64() + i] { continue }
+        for parameter in 0..p.signatures[i].params.len() {
+            if reaching[p.entries[i].to_u64() + parameter] { lends[i].push(parameter) }
+        }
+        if lends[i].is_empty() {
+            fail error_at(p.source, p.tokens[p.signatures[i].body].from, "`${p.signatures[i].name}` can only return an empty literal, whose parts Blood lets nobody return; use a `[u8]` constant")
+        }
+    }
+    lends
 }
 
 priv fn Parser.condition_header(mut p: Parser) -> u64 fails { SourceError } {
@@ -779,24 +1340,39 @@ priv fn Parser.branch(mut p: Parser) -> Value fails { SourceError } {
     p.enter()?
     p.expect("if")?
     let c = p.condition_header()?
+    let before = p.trace()
     let x = p.block()?
+    let then = p.trace()
+    p.resume(before)
     let y = if p.take("else") {
         if p.sees("if") { p.branch()? } else { p.block()? }
     } else {
         if x.ty != .Unit && x.ty != .Never { fail p.error_in(x, "an `if` with a value needs an `else`") }
         p.unit()
     }
+    if y.ty == .Never { p.resume(then) } else if x.ty != .Never { p.merge(then) }
+    let origin = p.either(x.origin, y.origin)
     p.nesting -= 1
+    if x.ty == .Array || y.ty == .Array || x.ty.holds_text() && y.ty.holds_text() && x.ty != y.ty {
+        x.ty = if x.ty.holds_text() { .Mixed } else { x.ty }
+        y.ty = if y.ty.holds_text() { .Mixed } else { y.ty }
+    }
+    let loose = p.waits_for_type(x) || p.waits_for_type(y)
     let (x, y) = if x.ty == .Never || y.ty == .Never { (x, y) } else { p.same_type(x, y)? }
     let ty = if x.ty == .Never { y.ty } else { x.ty }
-    p.add(.Ite(c, x.node, y.node), if ty.is_open() { .Choice } else { ty })
+    let v = p.add(.Ite(c, x.node, y.node), if ty.is_open() { .Choice } else { ty })
+    v.loose = loose && !ty.is_open()
+    v.origin = origin
+    v
 }
+
+priv fn Parser.waits_for_type(p: Parser, v: Value) -> bool { v.loose || v.ty.is_open() && !(p.program.nodes[v.node] is .Lit(_)) }
 
 priv fn Parser.bind(mut p: Parser, name: str, ty: Type, mutable: bool) -> u64 fails { SourceError } {
     if p.bindings.len() == SCOPE_LIMIT { fail p.value_error("too many variables are in scope") }
     let slot = p.slots
     p.slots += 1
-    p.bindings.push(Binding { name: name.clone(), slot, ty, mutable })
+    p.bindings.push(Binding { name: name.clone(), slot: .Some(slot), ty, mutable, lender: 0, origin: NOWHERE })
     slot
 }
 
@@ -805,6 +1381,8 @@ priv fn Parser.let_statement(mut p: Parser) -> Value fails { SourceError } {
         p.expect("=")?
         let v = p.expression(0)?
         if v.ty.is_open() { fail p.error_in(v, "give the number a type, for example 5u64") }
+        p.check_typed(v)?
+        if v.ty == .Mixed || v.ty == .Text && p.lender > CONSTANT { fail p.error_in(v, "give the text a type") }
         return Value { node: v.node, ty: if v.ty == .Never { .Never } else { .Unit }, from: v.from }
     }
     let name = p.name()?
@@ -814,38 +1392,72 @@ priv fn Parser.let_statement(mut p: Parser) -> Value fails { SourceError } {
     let v = p.expression(0)?
     if v.ty == .Never || v.ty == .Unit { fail p.error_in(v, "a `let` needs a value") }
     let ty = if declared is .Some(t) {
-        if t == .Context { fail p.error("the context cannot be stored in a local") }
         t
     } else {
         if v.ty.is_open() { fail p.error_in(v, "give the number a type, for example `let $name: u64 = 5`") }
+        if v.ty == .Array || v.ty == .Mixed { fail p.error_in(v, "give the text a type: `let $name: [u8] = ...`") }
         v.ty
     }
-    let settled = p.unify(v, ty)?
-    let slot = p.bind(name, ty, true)?
+    if ty == .Text && p.lender > CONSTANT { fail p.error_in(v, "a `str` variable cannot come from another one; use `let $name: [u8] = ...`") }
+    let settled = p.kept(v, ty)?
+    let slot = p.bind(name, ty, ty != .Text)?
+    if ty.is_text() {
+        p.bindings[p.bindings.len() - 1].lender = if ty == .Text { CONSTANT + p.bindings.len() } else { p.lender }
+        p.bindings[p.bindings.len() - 1].origin = settled.origin
+    }
     p.add(.Set(slot, settled.node), .Unit)
 }
 
 priv fn Parser.while_statement(mut p: Parser) -> Value fails { SourceError } {
-    p.loops.push(false)
+    p.enter_loop()
     let c = p.condition_header()?
-    let (body, _) = p.loop_body()?
+    let (body, _) = p.loop_body(true)?
     p.add(.Loop(c, body), .Unit)
 }
 
+/// Registers a loop. Its variables can also hold what the last pass left in them.
+priv fn Parser.enter_loop(mut p: Parser) {
+    if p.traced is .Some(_) {
+        for i in 0..p.bindings.len() {
+            if p.bindings[i].mutable && p.bindings[i].ty == .Bytes && p.bindings[i].origin != SOMEWHERE { p.bindings[i].origin = p.joined(p.bindings[i].origin) }
+        }
+    }
+    let heads = p.trace()
+    p.loops.push(LoopState { breaks: false, leaves: [NOWHERE for _ in heads], heads: move heads })
+}
+
+/// Another pass of the innermost loop starts with the variables of this place.
+priv fn Parser.repeat(mut p: Parser) {
+    let innermost = p.loops.len() - 1
+    for i in 0..p.loops[innermost].heads.len() {
+        let head = p.loops[innermost].heads[i]
+        if head != SOMEWHERE { p.link(p.bindings[i].origin, head) }
+    }
+}
+
 /// Compiles the body of the innermost loop and tells whether a `break` leaves that loop.
-/// The caller registers the loop, because a `while` condition already belongs to it.
-priv fn Parser.loop_body(mut p: Parser) -> (u64, bool) fails { SourceError } {
+/// The caller registers the loop, because a `while` condition already belongs to it. A loop
+/// that `ends` can also end in front of its body.
+priv fn Parser.loop_body(mut p: Parser, ends: bool) -> (u64, bool) fails { SourceError } {
+    let before = p.trace()
     let body = p.block()?
-    let breaks = p.loops.pop() ?? false
+    if body.ty != .Never { p.repeat() }
+    let LoopState { breaks, leaves, .. } = p.loops.pop() ?? LoopState { breaks: false, heads: [], leaves: [] }
+    if ends {
+        p.resume(before)
+        p.merge(leaves)
+    } else {
+        p.resume(leaves)
+    }
     if body.ty != .Unit && body.ty != .Never { fail p.error_in(body, "a loop body has no value") }
     (body.node, breaks)
 }
 
 priv fn Parser.loop_statement(mut p: Parser) -> Value fails { SourceError } {
-    p.loops.push(false)
+    p.enter_loop()
     let start = p.at - 1
     let returns = p.returns
-    let (body, breaks) = p.loop_body()?
+    let (body, breaks) = p.loop_body(false)?
     if !breaks && p.returns == returns { fail error_at(p.source, p.tokens[start].from, "a `loop` needs a `break` or `return`") }
     let always = p.program.add(.Lit(1))
     let c = p.program.add(.CndTerm(always))
@@ -858,11 +1470,14 @@ priv fn Parser.for_statement(mut p: Parser) -> Value fails { SourceError } {
     let name = p.pattern()?
     p.expect("in")?
     let from = p.expression(0)?
+    if from.ty == .Bytes || from.ty == .Array { return p.each_byte(name, p.unify(from, .Bytes)?.node)? }
     let inclusive = p.sees("..=")
-    if !p.take("..=") && !p.take("..") { fail p.error("only ranges like `a..b` can be iterated") }
+    if !p.take("..=") && !p.take("..") { fail p.error("only ranges like `a..b` and `[u8]` values can be iterated") }
     let to = p.expression(0)?
     if from.ty == .Never || to.ty == .Never { fail p.error_in(if from.ty == .Never { from } else { to }, "a range needs two values") }
     if from.ty == .Choice || to.ty == .Choice { fail p.error_in(if from.ty == .Choice { from } else { to }, "give the numbers in this `if` a type, for example 5u64") }
+    p.check_typed(from)?
+    if from.ty.is_open() { p.check_typed(to)? }
     let first = p.unify(from, .U64)?
     let last = p.unify(to, .U64)?
     let scope = p.bindings.len()
@@ -870,8 +1485,8 @@ priv fn Parser.for_statement(mut p: Parser) -> Value fails { SourceError } {
     let limit = p.bind("", .U64, false)?
     let finished = p.bind("", .Bool, false)?
     let visible = p.bind(name, .U64, false)?
-    p.loops.push(false)
-    let (body, _) = p.loop_body()?
+    p.enter_loop()
+    let (body, _) = p.loop_body(true)?
     p.bindings.truncate(scope)
     let start = p.program.add(.Set(counter, first.node))
     let bound = p.program.add(.Set(limit, last.node))
@@ -900,6 +1515,49 @@ priv fn Parser.for_statement(mut p: Parser) -> Value fails { SourceError } {
     p.add(.Seq(setup, repeat), .Unit)
 }
 
+/// A loop over the bytes of a text. Its counter is the address of the next byte.
+priv fn Parser.each_byte(mut p: Parser, name: str, text: u64) -> Value fails { SourceError } {
+    let scope = p.bindings.len()
+    let locked: Option<u64> = if p.program.nodes[text] is .Var(slot) { p.binding_of(slot) } else { .None }
+    if locked is .Some(b) { p.bindings[b].mutable = false }
+    let counter = p.hidden_slot()
+    let limit = p.hidden_slot()
+    let visible = p.bind(name, .U8, false)?
+    p.enter_loop()
+    let (body, _) = p.loop_body(true)?
+    p.bindings.truncate(scope)
+    if locked is .Some(b) { p.bindings[b].mutable = true }
+    let setup: Vec<u64> = []
+    let base = p.hold(text, mut setup)
+    let start = p.program.address(base)
+    let length = p.program.length(base)
+    let end = if p.program.nodes[start] is .Lit(0) { length } else { p.program.add(.Bin(.Add, start, length)) }
+    setup.push(p.program.add(.Set(counter, start)))
+    setup.push(p.program.add(.Set(limit, end)))
+    let at = p.program.add(.Var(counter))
+    let stop = p.program.add(.Var(limit))
+    let more = p.program.add(.CndCompare(.Less, at, stop))
+    let byte = p.load(at)
+    let copy = p.program.add(.Set(visible, byte))
+    let one = p.program.add(.Lit(1))
+    let next = p.program.add(.Bin(.Add, at, one))
+    let advance = p.program.add(.Set(counter, next))
+    let step = p.program.add(.Seq(copy, advance))
+    let whole = p.program.add(.Seq(step, body))
+    let repeat = p.program.add(.Loop(more, whole))
+    let node = p.after_setup(setup, repeat)
+    p.check_size()?
+    Value { node, ty: .Unit, from: p.tokens[p.at - 1].from }
+}
+
+/// The variable in a slot if it can be assigned.
+priv fn Parser.binding_of(p: Parser, slot: u64) -> Option<u64> {
+    for i in 0..p.bindings.len() {
+        if p.bindings[i].slot == .Some(slot) && p.bindings[i].mutable { return .Some(i) }
+    }
+    .None
+}
+
 const ASSIGNMENTS: [str; 10] = ["+=", "-=", "*=", "/=", "%=", "|=", "&=", "^=", "<<=", ">>="]
 const ASSIGNMENT_OPERATORS: [BinOp; 10] = [.Add, .Sub, .Mul, .Div, .Rem, .Or, .And, .Xor, .Shl, .Shr]
 
@@ -916,14 +1574,18 @@ priv fn Parser.assignment(mut p: Parser) -> Option<Value> fails { SourceError } 
     let name = p.name()?
     let .Some(b) = p.find_binding(name) else { fail error_at(p.source, t.from, "unknown name `$name`") }
     if !p.bindings[b].mutable { fail error_at(p.source, t.from, "`$name` cannot be assigned") }
-    let slot = p.bindings[b].slot
+    let slot = p.bindings[b].slot ?? 0
     let ty = p.bindings[b].ty
+    if ty == .Bytes { p.text_writes += 1 }
     p.at += 1
     let old = p.add(.Var(slot), ty)
     let v = p.expression(0)?
     if v.ty == .Never { fail p.error_in(v, "an assignment needs a value") }
     let new = if op is .Some(o) { p.apply(o, old, v)? } else { v }
+    if new.ty == .Text || new.ty == .Mixed { fail p.error_in(new, "expected ${ty.name()}, found ${new.ty.name()}; give the text to a new variable") }
+    if ty == .Bytes && p.lender > if p.result == .Bytes { 0 } else { CONSTANT } { fail p.error_in(new, "this text comes from a `str` variable or constant; declare it as `[u8]`") }
     let settled = p.unify(new, ty)?
+    p.bindings[b].origin = settled.origin
     .Some(p.add(.Set(slot, settled.node), .Unit))
 }
 
@@ -937,7 +1599,15 @@ priv fn Parser.statement(mut p: Parser) -> Value fails { SourceError } {
     if p.sees("break") || p.sees("continue") {
         if p.loops.len() == 0 { fail p.error("this is only allowed inside a loop") }
         let stops = p.sees("break")
-        if stops { p.loops[p.loops.len() - 1] = true }
+        if stops {
+            let innermost = p.loops.len() - 1
+            p.loops[innermost].breaks = true
+            for i in 0..p.loops[innermost].leaves.len() {
+                p.loops[innermost].leaves[i] = p.either(p.loops[innermost].leaves[i], p.bindings[i].origin)
+            }
+        } else {
+            p.repeat()
+        }
         p.at += 1
         if !p.ends_statement() { fail p.error("`break` and `continue` take no values here") }
         return p.add(if stops { .Brk } else { .Cont }, .Never)
@@ -973,57 +1643,79 @@ priv fn Parser.block(mut p: Parser) -> Value fails { SourceError } {
     let scope = p.bindings.len()
     let nodes: Vec<u64> = []
     let last = Type.Unit
+    let loose = false
+    let origin = NOWHERE
     let last_from = p.token().from
+    let lender = p.lender
     let separated = true
     while !p.sees("}") {
         if p.token().kind == .End { fail p.error("missing `}`") }
         if nodes.len() > 0 {
             if !separated { fail p.error("separate statements with a new line or `;`") }
             if last == .Never { fail p.error("this statement is unreachable") }
+            if loose { fail error_at(p.source, last_from, "a number in this `if` has no type; write for example 0u64") }
             if last.is_open() { fail error_at(p.source, last_from, "the previous number is unused") }
+            if last == .Mixed || last == .Text { fail error_at(p.source, last_from, "the previous text is unused") }
         }
         let start = p.token().from
         let settled = p.places.len()
+        p.lender = lender
         let v = p.statement()?
         if !v.ty.is_open() { p.places.truncate(settled) }
         nodes.push(v.node)
         p.check_size()?
         last = v.ty
+        loose = v.loose
+        origin = v.origin
         last_from = start
         separated = p.take(";") || p.token().first_on_line
     }
+    if last.holds_text() && p.lender > CONSTANT + scope { fail error_at(p.source, last_from, "this text ends with the block of its `str` variable; declare the variable as `[u8]`") }
+    if !last.holds_text() { p.lender = lender }
     p.at += 1
     p.bindings.truncate(scope)
     p.nesting -= 1
     if nodes.len() == 0 { return p.unit() }
-    Value { node: p.join(nodes, 0, nodes.len()), ty: last, from: last_from }
+    p.check_room(nodes.len())?
+    if last == .Text && p.lender > CONSTANT {
+        if nodes.len() > 1 { fail error_at(p.source, last_from, "a block of several statements cannot end with a `str` variable; declare the variable as `[u8]`") }
+        last = .Mixed
+    }
+    Value { node: p.join(nodes, 0, nodes.len()), ty: last, from: last_from, loose, origin }
 }
 
 /// The node for a result of the current function. A unit result is always zero, not the last
 /// value its expression happened to compute.
 priv fn Parser.result_node(mut p: Parser, v: Value) -> u64 fails { SourceError } {
-    let node = p.unify(v, p.result)?.node
+    if p.result == .Bytes && p.lender > 0 { fail p.error_in(v, "a function cannot return the text of its `str` variables or constants; declare them as `[u8]`") }
+    if p.traced is .Some(results) { p.link(v.origin, results) }
+    let node = p.kept(v, p.result)?.node
     if p.result != .Unit || p.program.nodes[node] is .Lit(0) { return node }
     let nothing = p.program.add(.Lit(0))
     p.program.add(.Seq(node, nothing))
 }
 
-priv fn Parser.define(mut p: Parser, index: u64) fails { SourceError } {
+/// Compiles the function of a signature with the context as its text parameter `whole`.
+priv fn Parser.define(mut p: Parser, index: u64, whole: Option<u64>) fails { SourceError } {
     p.bindings.clear()
     p.slots = 0
     p.loops.clear()
     p.nesting = 0
+    p.lender = 0
+    p.in_library = index >= p.own
     p.result = p.signatures[index].result
+    p.traced = if index < p.own && index == p.program.functions.len() && p.result == .Bytes { .Some(RESULTS + index.to_u32()) } else { .None }
     p.at = p.signatures[index].body
     let count = p.signatures[index].params.len()
     for i in 0..count {
         let ty = p.signatures[index].params[i]
         let name = p.signatures[index].param_names[i].clone()
-        if ty == .Context {
-            p.bindings.push(Binding { name, slot: 0, ty, mutable: false })
+        if whole == .Some(i) {
+            p.bindings.push(Binding { name, slot: .None, ty, mutable: false, lender: 0, origin: NOWHERE })
         } else {
             let _ = p.bind(name, ty, false)?
         }
+        if ty.is_text() && p.traced is .Some(_) { p.bindings[i].origin = p.entries[index] + i.to_u32() }
     }
     let arity = p.slots
     let body = p.block()?
@@ -1060,10 +1752,15 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         host_names.add(host.name, 0)
     }
     if host_names.seal() is .Some(_) { fail SourceError { line: 1, column: 1, message: "two functions of the host have the same name" } }
-    let tokens = tokenize(source)?
+    let Tokens { list, texts } = tokenize(source)?
+    let arities = [host.parameters.len() for host in hosts]
+    for host in hosts {
+        if host.result == .Bytes && arities.len() == hosts.len() { arities.push(1) }
+    }
     let p = Parser {
         source: source.clone()
-        tokens: move tokens
+        tokens: move list
+        texts: move texts
         at: 0
         prefix: ""
         signatures: []
@@ -1072,7 +1769,19 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         hosts: hosts.clone()
         host_names: move host_names
         constant_names: NameTable.new()
-        program: Program.new([host.parameters.len() for host in hosts])
+        program: Program.new(arities)
+        own: 0
+        extras: []
+        text_reader: .None
+        library: .None
+        library_names: NameTable.new()
+        in_library: false
+        text_writes: 0
+        lender: 0
+        links: []
+        origins: 0
+        entries: []
+        traced: .None
         bindings: []
         slots: 0
         result: .Unit
@@ -1083,11 +1792,30 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         places: []
     }
     p.collect()?
-    for i in 0..p.signatures.len() {
-        p.define(i)?
+    p.own = p.signatures.len()
+    p.origins = RESULTS + p.own.to_u32()
+    for signature in p.signatures {
+        p.entries.push(p.origins)
+        if signature.result == .Bytes { p.origins += signature.params.len().to_u32() }
     }
-    let Parser { program, signatures, hosts: kept, .. } = move p
-    let parameters = [s.params.clone() for s in signatures]
-    let results = [s.result for s in signatures]
-    Module { program: move program, hosts: move kept, parameters, results }
+    for i in 0..p.own {
+        p.define(i, first_text(p.signatures[i].params))?
+    }
+    let lends = p.check_results()?
+    let next: u64 = 0
+    while next < p.extras.len() {
+        match p.extras[next] {
+            .Variant { signature, whole } => p.define(signature, whole)?
+            .TextReader => {
+                p.check_room(reader_nodes(p.texts.len()))?
+                p.program.add_text_reader(p.texts.view_of())
+            }
+        }
+        next += 1
+    }
+    p.check_size()?
+    let parameters = [p.signatures[i].params.clone() for i in 0..p.own]
+    let results = [p.signatures[i].result for i in 0..p.own]
+    let Parser { program, texts, hosts: kept, .. } = move p
+    Module { program: move program, texts: move texts, hosts: move kept, parameters, results, lends: move lends }
 }

@@ -9,13 +9,14 @@ pub struct SourceError {
 }
 
 @derive(Copy, Eq)
-pub enum TokenKind { Name, Number, Char, Text, Symbol, Doc, End }
+pub enum TokenKind { Name, Number, Char, Text, Bytes, Symbol, Doc, End }
 
 @derive(Copy)
 pub struct Token {
     pub kind: TokenKind
     pub from: u64
     pub to: u64
+    /// The number, the character or, for a string, where `Tokens.texts` holds its bytes.
     pub value: u64
     /// The literal ends with an explicit `u64` or `u8`.
     pub suffix: Suffix
@@ -24,6 +25,9 @@ pub struct Token {
 
 @derive(Copy, Eq)
 pub enum Suffix { Absent, U64, U8 }
+
+/// A source file in tokens with the bytes of all its strings.
+pub struct Tokens { pub list: Vec<Token>, pub texts: std.bytes.Bytes }
 
 pub fn error_at(source: [u8], offset: u64, message: str) -> SourceError {
     let line: u64 = 1
@@ -126,16 +130,7 @@ priv fn lex_char(source: str, from: u64, first_on_line: bool) -> Token fails { S
     let value = c
     if c == '\\' {
         end = from + 3
-        value = match peek(source, from + 2) {
-            'n' => '\n'
-            'r' => '\r'
-            't' => '\t'
-            '0' => 0
-            '\\' => '\\'
-            '\'' => '\''
-            '"' => '"'
-            _ => fail error_at(source, from, "unsupported escape in a character literal")
-        }
+        value = escaped(peek(source, from + 2)) ?? fail error_at(source, from, "unsupported escape in a character literal")
     } else if c < 32 || c > 126 || c == '\'' {
         fail error_at(source, from, "only ASCII character literals are supported")
     }
@@ -143,23 +138,70 @@ priv fn lex_char(source: str, from: u64, first_on_line: bool) -> Token fails { S
     Token { kind: .Char, from, to: end + 1, value: value.to_u64(), suffix: .Absent, first_on_line }
 }
 
-priv fn is_escape(c: u8) -> bool { c == 'n' || c == 'r' || c == 't' || c == '0' || c == '\\' || c == '\'' || c == '"' }
+/// The byte that a backslash and `c` stand for in every kind of literal.
+priv fn escaped(c: u8) -> Option<u8> {
+    match c {
+        'n' => .Some('\n')
+        'r' => .Some('\r')
+        't' => .Some('\t')
+        '0' => .Some(0)
+        '\\' => .Some('\\')
+        '\'' => .Some('\'')
+        '"' => .Some('"')
+        _ => .None
+    }
+}
 
-priv fn lex_text(source: str, from: u64, first_on_line: bool) -> Token fails { SourceError } {
+/// Reads `{...}` at `from` and returns the position behind it with the character's number.
+priv fn lex_scalar(source: str, from: u64) -> (u64, u32) fails { SourceError } {
     let i = from + 1
+    let value: u64 = 0
+    while digit_value(peek(source, i)) < 16 {
+        value = value * 16 + digit_value(peek(source, i))
+        if value > 0x10FFFF { fail error_at(source, from, "this is not a Unicode character") }
+        i += 1
+    }
+    if peek(source, from) != '{' || peek(source, i) != '}' { fail error_at(source, from, "`\\u` needs hexadecimal digits in braces") }
+    if i == from + 1 || value >= 0xD800 && value < 0xE000 { fail error_at(source, from, "this is not a Unicode character") }
+    (i + 1, value.to_u32())
+}
+
+/// Reads a string from its opening quote and appends its bytes to `texts`. A byte string holds
+/// no byte above 0x7F, because Blood treats such a string as a temporary value.
+priv fn lex_text(source: str, from: u64, quote: u64, first_on_line: bool, mut texts: std.bytes.Bytes) -> Token fails { SourceError } {
+    let is_bytes = quote > from
+    let start = texts.len()
+    let i = quote + 1
     if peek(source, i) == '"' && peek(source, i + 1) == '"' { fail error_at(source, from, "multi-line strings are not supported") }
     while peek(source, i) != '"' {
         let c = peek(source, i)
         if c == 0 || c == '\n' { fail error_at(source, from, "unterminated string") }
         let next = peek(source, i + 1)
-        if c == '$' && (next == '{' || is_name_start(next)) { fail error_at(source, i, "string interpolation is not supported") }
         if c == '\\' {
-            if next == '\n' { fail error_at(source, from, "unterminated string") }
-            if !is_escape(next) { fail error_at(source, i, "unsupported escape in a string") }
+            if next == 'x' {
+                let high = digit_value(peek(source, i + 2))
+                let low = digit_value(peek(source, i + 3))
+                if high > 7 || low > 15 { fail error_at(source, i, "`\\x` needs two hexadecimal digits up to 7F") }
+                texts.push_byte((high * 16 + low).to_u8())
+                i += 4
+            } else if next == 'u' && !is_bytes {
+                let (end, scalar) = lex_scalar(source, i + 2)?
+                let _ = texts.push_scalar(scalar)
+                i = end
+            } else {
+                let .Some(byte) = escaped(next) else { fail error_at(source, i, "unsupported escape in a string") }
+                texts.push_byte(byte)
+                i += 2
+            }
+            continue
         }
-        i += if c == '\\' || c == '$' && next == '$' { 2 } else { 1 }
+        if c == '\r' { fail error_at(source, i, "write a carriage return as `\\r`") }
+        if is_bytes && c > 127 { fail error_at(source, i, "byte strings hold ASCII only") }
+        if c == '$' && !is_bytes && (next == '{' || is_name_start(next)) { fail error_at(source, i, "string interpolation is not supported") }
+        texts.push_byte(c)
+        i += if c == '$' && !is_bytes && next == '$' { 2 } else { 1 }
     }
-    Token { kind: .Text, from, to: i + 1, value: 0, suffix: .Absent, first_on_line }
+    Token { kind: if is_bytes { .Bytes } else { .Text }, from, to: i + 1, value: packed(TEXTS + start, texts.len() - start), suffix: .Absent, first_on_line }
 }
 
 /// Reads a `///` line. Blood refuses an empty line between it and the declaration, also after
@@ -179,12 +221,17 @@ priv fn lex_doc(source: str, from: u64, first_on_line: bool) -> Token fails { So
     Token { kind: .Doc, from, to: end, value: 0, suffix: .Absent, first_on_line }
 }
 
-/// Splits a source file into tokens. The last token is always `End`.
-pub fn tokenize(source: str) -> Vec<Token> fails { SourceError } {
+/// Splits a source file into tokens. The last token is always `End`. The limit on the source
+/// also keeps the strings within their range of addresses. Blood ends a line at a carriage
+/// return, even inside of a comment, so one without a line feed behind it is refused.
+pub fn tokenize(source: str) -> Tokens fails { SourceError } {
+    check_length(source.len())?
     for at in 0..source.len() {
         if source.byte(at) == 0 { fail error_at(source, at, "a source file cannot contain zero bytes") }
+        if source.byte(at) == '\r' && peek(source, at + 1) != '\n' { fail error_at(source, at, "a carriage return needs a line feed behind it") }
     }
     let tokens: Vec<Token> = []
+    let texts = std.bytes.Bytes.new()
     let i: u64 = 0
     let first_on_line = true
     while i < source.len() {
@@ -205,6 +252,13 @@ pub fn tokenize(source: str) -> Vec<Token> fails { SourceError } {
         let token = if is_name_start(c) {
             let end = i
             while is_name_part(peek(source, end)) { end += 1 }
+            if peek(source, end) == '"' && end == i + 1 && c == 'b' {
+                let token = lex_text(source, i, end, first_on_line, mut texts)?
+                tokens.push(token)
+                first_on_line = false
+                i = token.to
+                continue
+            }
             if peek(source, end) == '"' || peek(source, end) == '#' { fail error_at(source, i, "raw strings and raw names are not supported") }
             Token { kind: .Name, from: i, to: end, value: 0, suffix: .Absent, first_on_line }
         } else if is_digit(c) {
@@ -212,7 +266,7 @@ pub fn tokenize(source: str) -> Vec<Token> fails { SourceError } {
         } else if c == '\'' {
             lex_char(source, i, first_on_line)?
         } else if c == '"' {
-            lex_text(source, i, first_on_line)?
+            lex_text(source, i, i, first_on_line, mut texts)?
         } else if c == '/' && peek(source, i + 1) == '/' {
             lex_doc(source, i, first_on_line)?
         } else {
@@ -225,5 +279,5 @@ pub fn tokenize(source: str) -> Vec<Token> fails { SourceError } {
         i = token.to
     }
     tokens.push(Token { kind: .End, from: source.len(), to: source.len(), value: 0, suffix: .Absent, first_on_line: true })
-    tokens
+    Tokens { list: move tokens, texts: move texts }
 }

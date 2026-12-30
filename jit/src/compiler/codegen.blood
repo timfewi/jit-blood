@@ -4,10 +4,10 @@ namespace jit_blood
 /// The position of an instruction is the current length of `out`.
 const EXIT: u64 = 109
 const TRAPS: u64 = 173
-const SUSPEND: u64 = 263
+const SUSPEND: u64 = 278
 /// Second entry point, which continues a program that waits for an answer.
-pub const RESUME: u64 = 306
-const FUNCTIONS: u64 = 408
+pub const RESUME: u64 = 321
+const FUNCTIONS: u64 = 423
 
 /// Code bytes of the wrapper around the entry function.
 pub const WRAPPER_BYTES: u64 = FUNCTIONS
@@ -16,7 +16,7 @@ pub const WRAPPER_BYTES: u64 = FUNCTIONS
 pub const SWITCH_BYTES: u64 = (FUNCTIONS - SUSPEND) + (TRAPS - EXIT)
 
 /// Status of a program that waits for an answer, next to zero and the codes of the traps.
-pub const ASKS: u64 = 7
+pub const ASKS: u64 = 8
 
 /// Words of the control block that `rdi` points to.
 pub const BLOCK_WORDS: u64 = 15
@@ -52,7 +52,7 @@ const OP_LOAD: u8 = 0x8B
 const OP_LEA: u8 = 0x8D
 
 @derive(Copy, Eq)
-pub enum Trap { Overflow, DivisionByZero, Shift, Bounds, Fuel, Depth }
+pub enum Trap { Overflow, DivisionByZero, Shift, Bounds, Fuel, Depth, Contract }
 
 pub fn Trap.code(t: Trap) -> u64 {
     match t {
@@ -62,6 +62,7 @@ pub fn Trap.code(t: Trap) -> u64 {
         .Bounds => 4
         .Fuel => 5
         .Depth => 6
+        .Contract => 7
     }
 }
 
@@ -73,6 +74,7 @@ pub fn Trap.name(t: Trap) -> str {
         .Bounds => "bounds_check"
         .Fuel => "fuel_exhausted"
         .Depth => "call_depth_exceeded"
+        .Contract => "requires_violation"
     }
 }
 
@@ -84,6 +86,7 @@ pub fn Trap.of_code(code: u64) -> Option<Trap> {
         4 => .Some(.Bounds)
         5 => .Some(.Fuel)
         6 => .Some(.Depth)
+        7 => .Some(.Contract)
         _ => .None
     }
 }
@@ -320,6 +323,7 @@ priv fn emit_term(mut out: std.bytes.Bytes, p: Program, labels: Labels, node: u6
             move_immediate(mut out, RAX, 0)
             jump(mut out, targets.next)
         }
+        .Stop(trap) => jump(mut out, trap_position(trap))
         .Call(function, arguments) => {
             emit_arguments(mut out, p, labels, arguments, temporaries, targets)
             registers(mut out, OP_TEST, R14, R14)
@@ -474,7 +478,7 @@ pub fn assemble(p: Program, main: u64) -> std.bytes.Bytes fails { Unsupported } 
     let out = std.bytes.Bytes.with_capacity(end)
     emit_enter(mut out, p.functions[main].arity, positions[main])
     emit_finish(mut out)
-    let traps: Vec<Trap> = [.Overflow, .DivisionByZero, .Shift, .Bounds, .Fuel, .Depth]
+    let traps: Vec<Trap> = [.Overflow, .DivisionByZero, .Shift, .Bounds, .Fuel, .Depth, .Contract]
     for t in traps {
         move_immediate(mut out, RAX, t.code())
         jump(mut out, EXIT)
@@ -490,12 +494,31 @@ pub fn assemble(p: Program, main: u64) -> std.bytes.Bytes fails { Unsupported } 
     out
 }
 
-pub fn Program.largest_function(p: Program) -> u64 {
-    let largest: u64 = 0
-    for i in 0..p.functions.len() {
-        largest = larger(largest, p.function_size(i))
+/// Code bytes on the longest way through any function without a second pass over a loop. Of
+/// two branches only one runs, so this is far less than the size of a function with strings.
+pub fn Program.longest_pass(p: Program) -> u64 {
+    let passes: Vec<u64> = Vec.with_capacity(p.nodes.len())
+    for i in 0..p.nodes.len() {
+        passes.push(if p.nodes[i] is .Ite(c, x, y) {
+            passes[c].saturating_add(larger(passes[x].saturating_add(5), passes[y]))
+        } else {
+            let own = p.sizes[i]
+            let below: u64 = 0
+            for child in children(p.nodes[i]) {
+                if child is .Some(index) {
+                    own = own.saturating_sub(p.sizes[index])
+                    below = below.saturating_add(passes[index])
+                }
+            }
+            own.saturating_add(below)
+        })
     }
-    largest
+    let longest: u64 = 0
+    for i in 0..p.functions.len() {
+        let body = p.functions[i].body
+        longest = larger(longest, p.function_size(i).saturating_sub(p.sizes[body]).saturating_add(passes[body]))
+    }
+    longest
 }
 
 /// Largest frame of any function, `Prog.frame` in the proof.

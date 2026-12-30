@@ -1,0 +1,122 @@
+namespace cases
+
+fn show(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+    std.sys.Stdio.write_out("\n")?
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { std.sys.Stdio.write_out("${slices(ctx)}\n")? }
+    if run == 1 { std.sys.Stdio.write_out("${nested_slices(ctx)}\n")? }
+    if run == 2 { std.sys.Stdio.write_out("${reversed(ctx)}\n")? }
+    if run == 3 { std.sys.Stdio.write_out("${beyond(ctx)}\n")? }
+    if run == 4 { std.sys.Stdio.write_out("${far_beyond(ctx)}\n")? }
+    if run == 5 { std.sys.Stdio.write_out("${empty_end(ctx)}\n")? }
+    if run == 6 { std.sys.Stdio.write_out("${start_beyond(ctx)}\n")? }
+    if run == 7 { std.sys.Stdio.write_out("${end_beyond(ctx)}\n")? }
+    if run == 8 { std.sys.Stdio.write_out("${closed_end(ctx)}\n")? }
+    if run == 9 { std.sys.Stdio.write_out("${closed_beyond(ctx)}\n")? }
+    if run == 10 { std.sys.Stdio.write_out("${closed_largest(ctx)}\n")? }
+    if run == 11 { std.sys.Stdio.write_out("${closed_empty(ctx)}\n")? }
+    if run == 12 { std.sys.Stdio.write_out("${closed_reversed(ctx)}\n")? }
+    if run == 13 { std.sys.Stdio.write_out("${slice_order(ctx, 0)}\n")? }
+    if run == 14 { std.sys.Stdio.write_out("${slice_order(ctx, 1)}\n")? }
+    if run == 15 { std.sys.Stdio.write_out("${slice_order_reversed(ctx, 0)}\n")? }
+    if run == 16 { std.sys.Stdio.write_out("${slice_order_reversed(ctx, 1)}\n")? }
+    if run == 17 { std.sys.Stdio.write_out("${index_before_operand(ctx, 200)}\n")? }
+    if run == 18 { std.sys.Stdio.write_out("${index_before_operand(ctx, 3)}\n")? }
+    if run == 19 { std.sys.Stdio.write_out("${operand_before_index(ctx, 200)}\n")? }
+    if run == 20 { std.sys.Stdio.write_out("${operand_before_index(ctx, 3)}\n")? }
+    if run == 21 { std.sys.Stdio.write_out("${returns_before_index(ctx)}\n")? }
+    if run == 22 { std.sys.Stdio.write_out("${slice_before_return(ctx)}\n")? }
+    if run == 23 { std.sys.Stdio.write_out("${base_before_index(ctx, 0)}\n")? }
+    if run == 24 { std.sys.Stdio.write_out("${base_before_index(ctx, 1)}\n")? }
+    if run == 25 { std.sys.Stdio.write_out("${slice_before_argument(ctx, 0)}\n")? }
+    if run == 26 { std.sys.Stdio.write_out("${slice_before_argument(ctx, 1)}\n")? }
+    if run == 27 { std.sys.Stdio.write_out("${argument_before_slice(ctx, 0)}\n")? }
+    if run == 28 { std.sys.Stdio.write_out("${argument_before_slice(ctx, 1)}\n")? }
+    if run == 29 { std.sys.Stdio.write_out("${both_sides(ctx, 0)}\n")? }
+    if run == 30 { std.sys.Stdio.write_out("${both_sides(ctx, 1)}\n")? }
+    if run == 31 { std.sys.Stdio.write_out("${position_first(ctx)}\n")? }
+    if run == 32 { std.sys.Stdio.write_out("${sum_of_lines(ctx)}\n")? }
+    if run == 33 { std.sys.Stdio.write_out("${position_as_argument(ctx)}\n")? }
+    if run == 34 { std.sys.Stdio.write_out("${lines_in_one_expression(ctx)}\n")? }
+    if run == 35 { std.sys.Stdio.write_out("${length_before_change(ctx)}\n")? }
+    if run == 36 { std.sys.Stdio.write_out("${byte_before_change(ctx)}\n")? }
+    if run == 37 { std.sys.Stdio.write_out("${index_before_change(ctx)}\n")? }
+    if run == 38 { std.sys.Stdio.write_out("${compared_before_change(ctx)}\n")? }
+    if run == 39 { std.sys.Stdio.write_out("${bounds_before_change(ctx)}\n")? }
+    if run == 40 { std.sys.Stdio.write_out("${slice_as_argument_before_change(ctx)}\n")? }
+    if run == 41 { std.sys.Stdio.write_out("${shrinking_source(ctx)}\n")? }
+    if run == 42 { std.sys.Stdio.write_out("${first_of_each(ctx)}\n")? }
+    if run == 43 { std.sys.Stdio.write_out("${loops(ctx)}\n")? }
+    if run == 44 { std.sys.Stdio.write_out("${no_bytes(ctx)}\n")? }
+    if run == 45 { std.sys.Stdio.write_out("${strings()}\n")? }
+    if run == 46 { std.sys.Stdio.write_out("${string_bytes()}\n")? }
+    if run == 47 { std.sys.Stdio.write_out("${string_beyond(0)}\n")? }
+    if run == 48 { std.sys.Stdio.write_out("${string_beyond(1)}\n")? }
+    if run == 49 { std.sys.Stdio.write_out("${escapes()}\n")? }
+    if run == 50 { std.sys.Stdio.write_out("${byte_escapes()}\n")? }
+    if run == 51 { std.sys.Stdio.write_out("${mixed_choice(ctx)}\n")? }
+    if run == 52 { std.sys.Stdio.write_out("${equal_bytes(ctx)}\n")? }
+    if run == 53 { std.sys.Stdio.write_out("${equal_to_strings(ctx)}\n")? }
+    if run == 54 { std.sys.Stdio.write_out("${equal_names()}\n")? }
+    if run == 55 { std.sys.Stdio.write_out("${whole_text_twice(ctx)}\n")? }
+    if run == 56 { std.sys.Stdio.write_out("${divided(ctx)}\n")? }
+    if run == 57 { std.sys.Stdio.write_out("${alternates(ctx)}\n")? }
+    if run == 58 { show(returned(ctx))? }
+    if run == 59 { show(returned_context(ctx))? }
+    if run == 60 { show(returned_string(ctx))? }
+    if run == 61 { show(returned_nothing(ctx))? }
+    if run == 62 { show(returned_name(ctx))? }
+    if run == 63 { show(returned_constant(ctx))? }
+    if run == 64 { std.sys.Stdio.write_out("${trimmed(ctx)}\n")? }
+    if run == 65 { show(trimmed_string())? }
+    if run == 66 { std.sys.Stdio.write_out("${trimmed_to_nothing()}\n")? }
+    if run == 67 { show(trimmed_twice(ctx))? }
+    if run == 68 { std.sys.Stdio.write_out("${spaces()}\n")? }
+    if run == 69 { std.sys.Stdio.write_out("${prefixes(ctx)}\n")? }
+    if run == 70 { std.sys.Stdio.write_out("${counted(ctx)}\n")? }
+    if run == 71 { std.sys.Stdio.write_out("${found(ctx)}\n")? }
+    if run == 72 { std.sys.Stdio.write_out("${found_nothing(ctx)}\n")? }
+    if run == 73 { std.sys.Stdio.write_out("${found_empty(ctx)}\n")? }
+    if run == 74 { std.sys.Stdio.write_out("${found_in_string()}\n")? }
+    if run == 75 { std.sys.Stdio.write_out("${found_byte(ctx)}\n")? }
+    if run == 76 { std.sys.Stdio.write_out("${search_reversed(ctx)}\n")? }
+    if run == 77 { std.sys.Stdio.write_out("${search_beyond(ctx)}\n")? }
+    if run == 78 { std.sys.Stdio.write_out("${byte_search_reversed(ctx)}\n")? }
+    if run == 79 { std.sys.Stdio.write_out("${byte_search_beyond(ctx)}\n")? }
+    if run == 80 { std.sys.Stdio.write_out("${lines(ctx)}\n")? }
+    if run == 81 { std.sys.Stdio.write_out("${lines_of_strings()}\n")? }
+    if run == 82 { std.sys.Stdio.write_out("${line_beyond(ctx)}\n")? }
+    if run == 83 { std.sys.Stdio.write_out("${line_of_nothing()}\n")? }
+    if run == 84 { std.sys.Stdio.write_out("${fields(ctx)}\n")? }
+    if run == 85 { std.sys.Stdio.write_out("${echoes(ctx)}\n")? }
+    if run == 86 { show(answers_as_arguments(ctx))? }
+    if run == 87 { std.sys.Stdio.write_out("${answer_kept(ctx)}\n")? }
+    if run == 88 { std.sys.Stdio.write_out("${answer_searched()}\n")? }
+    if run == 89 { std.sys.Stdio.write_out("${answer_beyond()}\n")? }
+    if run == 90 { std.sys.Stdio.write_out("${answer_equal()}\n")? }
+    if run == 91 { std.sys.Stdio.write_out("${host_stops(ctx)}\n")? }
+    if run == 92 { show(host_stops_later(ctx))? }
+    if run == 93 { std.sys.Stdio.write_out("${counts_with_host(ctx)}\n")? }
+    if run == 94 { std.sys.Stdio.write_out("${matching_names()}\n")? }
+    if run == 95 { std.sys.Stdio.write_out("${local_names(ctx)}\n")? }
+    if run == 96 { show(without_prefix(ctx))? }
+    if run == 97 { std.sys.Stdio.write_out("${small_index(ctx, 200)}\n")? }
+    if run == 98 { std.sys.Stdio.write_out("${small_index(ctx, 3)}\n")? }
+    if run == 99 { std.sys.Stdio.write_out("${small_index_beyond(ctx, 200)}\n")? }
+    if run == 100 { std.sys.Stdio.write_out("${small_index_beyond(ctx, 3)}\n")? }
+    if run == 101 { std.sys.Stdio.write_out("${numbers_from_let(ctx, 200)}\n")? }
+    if run == 102 { std.sys.Stdio.write_out("${numbers_from_let(ctx, 3)}\n")? }
+    if run == 103 { std.sys.Stdio.write_out("${earlier_change(ctx)}\n")? }
+    if run == 104 { std.sys.Stdio.write_out("${change_beside_slice(ctx)}\n")? }
+    if run == 105 { show(part_of_found(ctx, 200))? }
+    if run == 106 { show(part_of_found(ctx, 3))? }
+    if run == 107 { show(part_of_longest(ctx))? }
+    if run == 108 { show(part_of_passed(ctx, 200))? }
+    if run == 109 { show(part_of_passed(ctx, 3))? }
+}

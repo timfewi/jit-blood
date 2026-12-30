@@ -40,6 +40,7 @@ theorem size_compile (F : Labels) : ∀ (tm : Tm) (t pos kb kc : Nat),
     simp [compile, len, sizeAll_append, sizeAll, size, size_compile F e]
   | .brk, _, _, _, _ => rfl
   | .cont, _, _, _, _ => rfl
+  | .stop _, _, _, _, _ => rfl
   | .call f args, t, pos, kb, kc => by
     simp [compile, len, sizeAll_append, sizeAll, size, size_compileArgs F args]
   | .host f args, t, pos, kb, kc => by

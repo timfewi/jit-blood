@@ -53,7 +53,7 @@ theorem pays_succ {n : Nat}
     ∀ d tm s r s', eval p ctx (n + 1) d tm s = some (r, s') → Pays s s' r.asks := by
   intro d tm s r s' h
   cases tm with
-  | lit w | ctxLen | brk | cont =>
+  | lit w | ctxLen | brk | cont | stop t =>
     simp only [eval, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact .refl _

@@ -18,7 +18,7 @@ mutual
 
 /-- Every host call has the number of arguments that `sig` demands. -/
 def Tm.obeys (sig : Signature) : Tm → Bool
-  | .lit _ | .var _ | .ctxLen | .brk | .cont => true
+  | .lit _ | .var _ | .ctxLen | .brk | .cont | .stop _ => true
   | .ctxAt e | .set _ e | .ret e => e.obeys sig
   | .bin _ x y | .seq x y => x.obeys sig && y.obeys sig
   | .ite c x y => c.obeys sig && (x.obeys sig && y.obeys sig)

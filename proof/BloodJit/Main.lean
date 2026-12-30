@@ -18,7 +18,7 @@ namespace BloodJit
 section
 variable {E : Env} {p : Prog} {K : Nat}
 
-theorem size_traps : sizeAll (allTraps.flatMap trapCode) = 90 := rfl
+theorem size_traps : sizeAll (allTraps.flatMap trapCode) = 105 := rfl
 
 theorem size_enter (arity mainPos : Nat) : sizeAll (enterCode arity mainPos) = 109 := by
   simp only [enterCode, saveCode, List.cons_append, List.nil_append, sizeAll, size]
@@ -82,8 +82,8 @@ theorem size_fnsCode : ∀ (rest done : Prog), p = done ++ rest →
 /-- The six sections of the program image. -/
 theorem sections {arity main : Nat} (h : At E 0 (programCode (fnPos p) p main arity)) :
     At E 0 (enterCode arity (fnPos p main)) ∧ At E 109 finishCode ∧
-      At E 173 (allTraps.flatMap trapCode) ∧ At E 263 suspendCode ∧ At E 306 resumeCode ∧
-      At E 408 (fnsCode (fnPos p) p 408) := by
+      At E 173 (allTraps.flatMap trapCode) ∧ At E 278 suspendCode ∧ At E 321 resumeCode ∧
+      At E 423 (fnsCode (fnPos p) p 423) := by
   have e₂ : sizeAll finishCode = 64 := rfl
   have e₄ : sizeAll suspendCode = 43 := rfl
   have e₅ : sizeAll resumeCode = 102 := rfl
@@ -188,8 +188,8 @@ theorem global_of_call {main : Nat} {fn : Fn} {args answers : List Word} {fuel d
         rw [← hcode, encodeAll_length]
         simp only [programCode, sizeAll_append, size_traps]
         have e2 : sizeAll finishCode = 64 := rfl
-        have e3 : fnPos p 0 = 408 := rfl
-        have e4 : fnBase = 408 := rfl
+        have e3 : fnPos p 0 = 423 := rfl
+        have e4 : fnBase = 423 := rfl
         have e5 : sizeAll suspendCode = 43 := rfl
         have e6 : sizeAll resumeCode = 102 := rfl
         rw [size_enter, e2, e3, e4, e5, e6]; omega
@@ -206,12 +206,13 @@ theorem global_of_call {main : Nat} {fn : Fn} {args answers : List Word} {fuel d
 theorem trap_at {arity main : Nat} (at_ : At E 0 (programCode (fnPos p) p main arity)) (t : Trap) :
     ∃ is, At E (trapPos t) (.movImm .rax (BitVec.ofNat 64 t.code) ::
       .jmp (rel finishPos (trapPos t + 15)) :: is) := by
-  have a₀ : At E 173 [_, _, _, _, _, _, _, _, _, _, _, _] := (sections at_).2.2.1
+  have a₀ : At E 173 [_, _, _, _, _, _, _, _, _, _, _, _, _, _] := (sections at_).2.2.1
   have a₁ : At E 188 _ := a₀.tail.tail
   have a₂ : At E 203 _ := a₁.tail.tail
   have a₃ : At E 218 _ := a₂.tail.tail
   have a₄ : At E 233 _ := a₃.tail.tail
   have a₅ : At E 248 _ := a₄.tail.tail
+  have a₆ : At E 263 _ := a₅.tail.tail
   cases t
   · exact ⟨_, a₀⟩
   · exact ⟨_, a₁⟩
@@ -219,6 +220,7 @@ theorem trap_at {arity main : Nat} (at_ : At E 0 (programCode (fnPos p) p main a
   · exact ⟨_, a₃⟩
   · exact ⟨_, a₄⟩
   · exact ⟨_, a₅⟩
+  · exact ⟨_, a₆⟩
 
 /-- Forward simulation from the host call to the final `ret`. -/
 theorem compiler_correct {main : Nat} {fn : Fn} {args answers : List Word} {fuel depth : Word} {m : Mach}
