@@ -53,14 +53,14 @@ limits: build prove
 
 # Check, lint and test the workspace.
 [group('Checks')]
-check *args:
-    @if [[ -f .githooks/local.just ]]; then exec just local-check "$@"; fi; \
-        if (( $# )); then echo "Usage: just check" >&2; exit 2; fi; \
-        blood --frozen check && blood --frozen lint && blood --frozen test
+check:
+    @blood --frozen check
+    @blood --frozen lint
+    @blood --frozen test
 
 # Include release tests, builds, proof, differential and limit tests.
 [group('Checks')]
-verify *args:
-    @if [[ -f .githooks/local.just ]]; then exec just local-verify "$@"; fi; \
-        if (( $# )); then echo "Usage: just verify" >&2; exit 2; fi; \
-        just check && blood --frozen test --release && just limits differential && nix flake check --no-write-lock-file .
+verify: check
+    @blood --frozen test --release
+    @just limits differential
+    @nix flake check --no-write-lock-file .

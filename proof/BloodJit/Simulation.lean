@@ -1,4 +1,4 @@
-import BloodJit.Operator
+import BloodJit.Wrapper
 
 /-!
 # Forward simulation
@@ -36,7 +36,7 @@ def SimArgs (E : Env) (p : Prog) (K n : Nat) : Prop :=
     At E pos (compileArgs (fr.labels p) args t pos kb kc) → Here E K fr t pos s m →
     ∃ m', Reach E m m' ∧
       match r with
-      | .vals ws => ws.length = args.length ∧ t + args.length ≤ fr.T ∧ Keep fr t m m' ∧
+      | .vals ws => ws.length = args.length ∧ t + args.length ≤ fr.T ∧ Keep K fr t m m' ∧
           Here E K fr (t + args.length) (pos + lenArgs args) s' m' ∧
           ∀ i w, ws[i]? = some w → m'.mem (fr.b - (t + 1 + i)) = w
       | .stop r => (∀ w, r ≠ .val w) ∧ Post E K fr t pos kb kc r s' m m'
@@ -48,7 +48,7 @@ def SimCnd (E : Env) (p : Prog) (K n : Nat) : Prop :=
     At E pos (compileCnd (fr.labels p) c t pos kb kc no) → Here E K fr t pos s m →
     ∃ m', Reach E m m' ∧
       match r with
-      | .holds v => Keep fr t m m' ∧ Here E K fr t (if v then pos + lenCnd c else no) s' m'
+      | .holds v => Keep K fr t m m' ∧ Here E K fr t (if v then pos + lenCnd c else no) s' m'
       | .stop r => (∀ w, r ≠ .val w) ∧ Post E K fr t pos kb kc r s' m m'
 
 /-- The value a function returns for a result of its body. -/
@@ -56,27 +56,30 @@ def Res.returned : Res → Word
   | .val w | .ret w => w
   | _ => 0#64
 
-def Res.isTrap : Res → Option Trap
-  | .trap t => some t
+def Res.halted : Res → Option Halt
+  | .halt h => some h
   | _ => none
 
 /-- A call with the return address in slot `k` and the arguments above it. -/
 def SimFn (E : Env) (p : Prog) (K n : Nat) : Prop :=
-  ∀ (f : Nat) (fn : Fn) (d : Word) (ws : List Word) (fuel : Word) (r : Res) (s' : St) (k : Nat) (m : Mach),
+  ∀ (f : Nat) (fn : Fn) (d : Word) (ws : List Word) (fuel : Word) (answers : List Word) (r : Res) (s' : St)
+    (k : Nat) (m : Mach),
     p[f]? = some fn → ws.length = fn.arity →
-    eval p E.ctx n d fn.body
-      { locals := ws ++ List.replicate (fn.locals - fn.arity) 0#64, fuel := fuel } = some (r, s') →
+    eval p E.ctx n d fn.body (fn.enter ws fuel answers) = some (r, s') →
     k + 1 + fn.arity ≤ K → p.frame * d.toNat + fn.frame ≤ k + 1 →
     m.pc = fnPos p f → m.regs .rsp = E.addr k → m.regs .rbx = fuel → m.regs .r14 = d →
     m.regs .r12 = E.ctxBase → m.regs .r13 = BitVec.ofNat 64 E.ctx.length → m.regs .r15 = E.addr K →
     (∀ i w, ws[i]? = some w → m.mem (k + 1 + (fn.arity - 1 - i)) = w) →
-    ∃ m', Reach E m m' ∧ (∀ j, k + 1 + fn.arity ≤ j → m'.mem j = m.mem j) ∧
-      match r.isTrap with
-      | some tr => TrapAt E K tr s'.fuel m'
+    Session E K m → m.replies.map Reply.value = answers →
+    ∃ m', Reach E m m' ∧
+      (∀ j, k + 1 + fn.arity ≤ j → (j < K ∨ K + blockWords ≤ j) → m'.mem j = m.mem j) ∧
+      match r.halted with
+      | some h => HaltAt E K h s'.fuel m'
       | none => m'.pc = (m.mem k - E.codeBase).toNat ∧ m'.regs .rax = r.returned ∧
           m'.regs .rsp = E.addr (k + 1) ∧ m'.regs .rbp = m.regs .rbp ∧ m'.regs .rbx = s'.fuel ∧
           m'.regs .r14 = d ∧ m'.regs .r12 = E.ctxBase ∧
-          m'.regs .r13 = BitVec.ofNat 64 E.ctx.length ∧ m'.regs .r15 = E.addr K
+          m'.regs .r13 = BitVec.ofNat 64 E.ctx.length ∧ m'.regs .r15 = E.addr K ∧
+          Session E K m' ∧ m'.replies.map Reply.value = s'.answers
 
 /-! ## Building blocks -/
 
@@ -91,21 +94,22 @@ theorem run_lea {t pos : Nat} {s : St} {m : Mach} {is} (ok : fr.Ok p K) (h : Rel
   have ha : E.addr fr.b + (words (-(t : Int))).signExtend 64 = E.addr (fr.b - t) :=
     addr_offset (by omega) (by omega) (by omega)
   refine ⟨(m.set .rsp (E.addr (fr.b - t))).goto (pos + 7), .one at_ hp ?_,
-    ⟨h.same rfl rfl rfl rfl rfl rfl (fun _ _ => rfl), rfl, rfl⟩, rfl, rfl⟩
+    ⟨h.same rfl rfl rfl rfl rfl rfl (fun _ _ => rfl) (fun _ _ => rfl) rfl rfl, rfl, rfl⟩, rfl, rfl⟩
   simp only [exec, Base.reg, h.rbp, ha, size]
 
-theorem Keep.temp {t : Nat} {m m' : Mach} (ok : fr.Ok p K) (h : Keep fr (t + 1) m m')
+theorem Keep.temp {t : Nat} {m m' : Mach} (ok : fr.Ok p K) (h : Keep K fr (t + 1) m m')
     (hl : fr.L - fr.A ≤ t) (ht : t + 1 ≤ fr.T) :
     m'.mem (fr.b - (t + 1)) = m.mem (fr.b - (t + 1)) := by
   have hT := ok.temp_le
-  refine h _ (Nat.le_refl _) (fun i hi => ?_)
+  have hK := ok.top
+  refine h _ (Nat.le_refl _) (.inl (by omega)) (fun i hi => ?_)
   have := ok.slot_ge hi hl
   omega
 
 theorem Keep.of_push {t : Nat} {m m' : Mach} (ok : fr.Ok p K) (ht : t + 1 ≤ fr.T)
-    (h : ∀ k, k ≠ fr.b - (t + 1) → m'.mem k = m.mem k) : Keep fr t m m' := by
+    (h : ∀ k, k ≠ fr.b - (t + 1) → m'.mem k = m.mem k) : Keep K fr t m m' := by
   have hT := ok.temp_le
-  exact fun k hk _ => h k (by omega)
+  exact fun k hk _ _ => h k (by omega)
 
 theorem test_self (w : Word) : (w &&& w == 0#64) = (w == 0#64) := by rw [BitVec.and_self]
 
@@ -117,12 +121,12 @@ theorem sim_right {n t pos kb kc : Nat} {y : Tm} {s s' : St} {r : Res} {m : Mach
     (h : Here E K fr t pos s m) (ha : m.regs .rax = a) :
     ∃ m', Reach E m m' ∧
       ((∃ b, r = .val b ∧ Here E K fr t (pos + rightLen y (len y)) s' m' ∧ m'.regs .rax = a ∧
-        m'.regs .rcx = b ∧ Keep fr t m m') ∨
+        m'.regs .rcx = b ∧ Keep K fr t m m') ∨
       ((∀ w, r ≠ .val w) ∧ Post E K fr t pos kb kc r s' m m')) := by
   have general : atom? (fr.labels p) y = none → rightLen y (len y) = 2 + len y + 5 →
       ∃ m', Reach E m m' ∧
         ((∃ b, r = .val b ∧ Here E K fr t (pos + rightLen y (len y)) s' m' ∧ m'.regs .rax = a ∧
-          m'.regs .rcx = b ∧ Keep fr t m m') ∨
+          m'.regs .rcx = b ∧ Keep K fr t m m') ∨
         ((∀ w, r ≠ .val w) ∧ Post E K fr t pos kb kc r s' m m')) := by
     intro hatom hlen
     simp only [rightCode, hatom, List.append_assoc, List.cons_append] at at_
@@ -130,7 +134,7 @@ theorem sim_right {n t pos kb kc : Nat} {y : Tm} {s s' : St} {r : Res} {m : Mach
     have at₁ : At E (pos + 2) _ := at_.tail
     obtain ⟨m₂, r₂, post₂⟩ := IH fr y s s' r (t + 1) (pos + 2) kb kc m₁ ok he (by omega) (by omega)
       hkb hkc at₁.left h₁
-    have keep₁ : Keep fr t m m₁ := .of_push ok (by omega) mem₁
+    have keep₁ : Keep K fr t m m₁ := .of_push ok (by omega) mem₁
     by_cases hv : ∃ w, r = .val w
     · obtain ⟨w, rfl⟩ := hv
       obtain ⟨keep₂, h₂, rax₂⟩ := post₂
@@ -215,7 +219,7 @@ theorem sim_cnd {n : Nat} (G : Global E p K) (IH : SimTm E p K n) (IHc : SimCnd 
         have he : r = .stop rx ∧ s' = s₁ := by
           cases rx <;> simp_all [evalCnd]
         obtain ⟨rfl, rfl⟩ := he
-        exact ⟨m₁, r₁, hv, post₁.abnormal hv (.refl _ _ _) (Nat.le_refl t)⟩
+        exact ⟨m₁, r₁, hv, post₁.abnormal hv (.refl _ _ _ _) (Nat.le_refl t)⟩
   | cmp c x y =>
     simp only [needCnd] at hn
     simp only [compileCnd] at at_
@@ -245,7 +249,7 @@ theorem sim_cnd {n : Nat} (G : Global E p K) (IH : SimTm E p K n) (IHc : SimCnd 
               (by simp only [exec, execAlu, rax₂, rcx₂, size]; rfl) rfl rfl (fun _ _ _ _ => rfl)
             have at₃ : At E (pos + len x + rightLen y (len y) + 3) _ := at₂.tail
             have hc := neg_holds _ _ (cmp_holds c a b m₃ rfl rfl)
-            have keep₃ : Keep fr t m m₃ :=
+            have keep₃ : Keep K fr t m m₃ :=
               (keep₁.trans keep₂ (Nat.le_refl t)).trans (.of_mem rfl) (Nat.le_refl t)
             cases hd : c.holds a b with
             | true =>
@@ -267,7 +271,7 @@ theorem sim_cnd {n : Nat} (G : Global E p K) (IH : SimTm E p K n) (IHc : SimCnd 
       · have hv : ∀ w, rx ≠ .val w := fun w hw => hv ⟨w, hw⟩
         have he : r = .stop rx ∧ s' = s₁ := by cases rx <;> simp_all [evalCnd]
         obtain ⟨rfl, rfl⟩ := he
-        exact ⟨m₁, r₁, hv, post₁.abnormal hv (.refl _ _ _) (Nat.le_refl t)⟩
+        exact ⟨m₁, r₁, hv, post₁.abnormal hv (.refl _ _ _ _) (Nat.le_refl t)⟩
   | and a b =>
     simp only [needCnd] at hn
     simp only [compileCnd] at at_
@@ -312,7 +316,7 @@ theorem sim_args {n : Nat} (G : Global E p K) (IH : SimTm E p K n) (IHa : SimArg
   | nil =>
     simp only [evalArgs, Option.some.injEq, Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
-    exact ⟨m, .refl m, rfl, by simp only [needArgs] at hn; exact hn, .refl _ _ _, h, by simp⟩
+    exact ⟨m, .refl m, rfl, by simp only [needArgs] at hn; exact hn, .refl _ _ _ _, h, by simp⟩
   | cons e es =>
     simp only [needArgs] at hn
     simp only [compileArgs] at at_
@@ -327,7 +331,7 @@ theorem sim_args {n : Nat} (G : Global E p K) (IH : SimTm E p K n) (IHa : SimArg
         have at₁ := at_.right
         rw [size_compile] at at₁
         obtain ⟨m₂, r₂, h₂, _, temp₂, mem₂⟩ := run_push G ok h₁ at₁ hl (by omega)
-        have keep₂ : Keep fr t m₁ m₂ := .of_push ok (by omega) mem₂
+        have keep₂ : Keep K fr t m₁ m₂ := .of_push ok (by omega) mem₂
         have at₂ : At E (pos + len e + 2) _ := at₁.tail
         cases hy : evalArgs p E.ctx n fr.d es s₁ with
         | none => simp [evalArgs, hx, hy] at he
@@ -364,7 +368,7 @@ theorem sim_args {n : Nat} (G : Global E p K) (IH : SimTm E p K n) (IHa : SimArg
       · have hv : ∀ w, rx ≠ .val w := fun w hw => hv ⟨w, hw⟩
         have he : r = .stop rx ∧ s' = s₁ := by cases rx <;> simp_all [evalArgs]
         obtain ⟨rfl, rfl⟩ := he
-        exact ⟨m₁, r₁, hv, post₁.abnormal hv (.refl _ _ _) (Nat.le_refl t)⟩
+        exact ⟨m₁, r₁, hv, post₁.abnormal hv (.refl _ _ _ _) (Nat.le_refl t)⟩
 
 end
 

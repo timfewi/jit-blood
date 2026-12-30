@@ -11,6 +11,20 @@ so `len` gives code sizes without generating code.
 
 namespace BloodJit
 
+/-! ## Fixed positions -/
+
+/-- Words of the control block that the host passes in `rdi`: the host's seven callee-saved
+registers, context pointer, context length, fuel, depth, status, result or host function,
+and the stack and frame pointer of a waiting program. -/
+def blockWords : Nat := 15
+
+def finishPos : Nat := 109
+def exitPos : Nat := 172
+def trapPos (t : Trap) : Nat := 173 + 15 * (t.code - 1)
+def suspendPos : Nat := 263
+def resumePos : Nat := 306
+def fnBase : Nat := 408
+
 /-- Addresses that stay fixed while one function is compiled. -/
 structure Labels where
   arity : Nat
@@ -96,6 +110,7 @@ def len : Tm → Nat
   | .ret e => len e + 5
   | .brk | .cont => 15
   | .call _ args => lenArgs args + 51
+  | .host _ args => lenArgs args + 38
 
 def lenArgs : List Tm → Nat
   | [] => 0
@@ -153,6 +168,11 @@ def compile (F : Labels) : Tm → (t pos kb kc : Nat) → List Instr
         .subImm .r14 1#32, .subImm .rbx 1#32,
         .call (rel (F.fnAt f) (start + 37)),
         .addImm .r14 1#32, .lea .rsp .rbp (words (-(t : Int)))]
+  | .host f args, t, pos, kb, kc =>
+    let start := pos + lenArgs args
+    compileArgs F args t pos kb kc ++
+      [.test .rbx .rbx, .jcc .e (rel (F.trapAt .fuel) (start + 9)), .subImm .rbx 1#32,
+        .movImm .rax f, .call (rel suspendPos (start + 31)), .lea .rsp .rbp (words (-(t : Int)))]
 
 /-- Code that pushes every argument from left to right. -/
 def compileArgs (F : Labels) : List Tm → (t pos kb kc : Nat) → List Instr
@@ -201,26 +221,22 @@ def Fn.code (fnAt : Nat → Nat) (trapAt : Trap → Nat) (fn : Fn) (pos : Nat) :
       (compile F fn.body extra (pos + 15 + 2 * extra) F.epilogue F.epilogue ++
         [.movRR .rsp .rbp, .pop .rbp, .ret]))
 
-/-- Words of the control block that the host passes in `rdi`. -/
-def blockWords : Nat := 13
-
-def exitPos : Nat := 172
-def finishPos : Nat := 109
-def trapPos (t : Trap) : Nat := 173 + 15 * (t.code - 1)
-def fnBase : Nat := 263
-
 def fnPos (p : Prog) : Nat → Nat
   | 0 => fnBase
   | i + 1 => fnPos p i + ((p[i]?).map Fn.len).getD 0
 
 /-- Saves the callee-saved registers in the control block and loads the machine registers. -/
-def enterCode (arity mainPos : Nat) : List Instr :=
+def saveCode : List Instr :=
   [.store .rdi (words 0) .rsp, .store .rdi (words 1) .rbx, .store .rdi (words 2) .rbp,
     .store .rdi (words 3) .r12, .store .rdi (words 4) .r13, .store .rdi (words 5) .r14,
     .store .rdi (words 6) .r15,
     .load .r12 .rdi (words 7), .load .r13 .rdi (words 8), .load .rbx .rdi (words 9),
-    .load .r14 .rdi (words 10), .movRR .r15 .rdi, .lea .rsp .rdi (words (-(arity : Int))),
-    .call (rel mainPos 92), .store .r15 (words 12) .rax, .movImm .rax 0#64]
+    .load .r14 .rdi (words 10), .movRR .r15 .rdi]
+
+/-- The first entry point. Calls the entry function and reports its result. -/
+def enterCode (arity mainPos : Nat) : List Instr :=
+  saveCode ++
+    [.lea .rsp .rdi (words (-(arity : Int))), .call (rel mainPos 92), .store .r15 (words 12) .rax, .movImm .rax 0#64]
 
 /-- Writes status and remaining fuel, restores the host registers and returns. -/
 def finishCode : List Instr :=
@@ -231,6 +247,18 @@ def finishCode : List Instr :=
 
 def trapCode (t : Trap) : List Instr :=
   [.movImm .rax (BitVec.ofNat 64 t.code), .jmp (rel finishPos (trapPos t + 15))]
+
+/-- Called for a host call with the function in `rax` and the arguments on the stack. Saves
+what the program needs to continue and returns to the host. -/
+def suspendCode : List Instr :=
+  [.store .r15 (words 12) .rax, .store .r15 (words 13) .rsp, .store .r15 (words 14) .rbp,
+    .store .r15 (words 10) .r14, .movImm .rax (BitVec.ofNat 64 askCode),
+    .jmp (rel finishPos (suspendPos + 43))]
+
+/-- The second entry point. Takes the answer from the control block and returns to the
+instruction after the host call. -/
+def resumeCode : List Instr :=
+  saveCode ++ [.load .rbp .rdi (words 14), .load .rsp .rdi (words 13), .load .rax .rdi (words 12), .ret]
 
 def allTraps : List Trap := [.overflow, .divZero, .shift, .bounds, .fuel, .depth]
 
@@ -256,7 +284,8 @@ theorem fnsOnto_eq (fnAt : Nat → Nat) : ∀ (fns : Prog) (pos : Nat) (code : A
 
 def programCode (fnAt : Nat → Nat) (p : Prog) (main arity : Nat) : List Instr :=
   enterCode arity (fnAt main) ++
-    (finishCode ++ (allTraps.flatMap trapCode ++ fnsCode fnAt p fnBase))
+    (finishCode ++ (allTraps.flatMap trapCode ++
+      (suspendCode ++ (resumeCode ++ fnsCode fnAt p fnBase))))
 
 /-- Limits that keep every displacement and branch inside 32 bits. -/
 def Prog.fits (fnAt : Nat → Nat) (p : Prog) : Bool :=

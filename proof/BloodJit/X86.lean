@@ -258,15 +258,26 @@ structure Env where
   ctxBase : Word
   ctx : List Byte
 
+/-- What the host does to answer a request: the result and its own registers when it enters
+the code again. -/
+structure Reply where
+  value : Word
+  regs : Reg → Word
+
 /-- A flag is `none` where the model makes no claim about it, either because the processor
 leaves it undefined or because its value is not needed, as after shifts. Every use of such a
-flag is a fault, so a theorem about a run without faults holds for any value of the flag. -/
+flag is a fault, so a theorem about a run without faults holds for any value of the flag.
+No instruction reads or changes the last two fields. They describe the host. -/
 structure Mach where
   pc : Nat
   regs : Reg → Word
   cf : Option Bool
   zf : Option Bool
   mem : Nat → Word
+  /-- The registers when the host last entered the code. -/
+  entry : Reg → Word
+  /-- The replies the host will give, in order. -/
+  replies : List Reply
 
 namespace Mach
 
@@ -365,15 +376,6 @@ def exec (E : Env) (i : Instr) (next : Nat) (m : Mach) : Option Mach :=
 
 def step (E : Env) (m : Mach) : Option Mach :=
   (decode (E.code.drop m.pc)).bind fun (i, n) => exec E i (m.pc + n) m
-
-inductive Reach (E : Env) : Mach → Mach → Prop
-  | refl (m : Mach) : Reach E m m
-  | head {a b c : Mach} : step E a = some b → Reach E b c → Reach E a c
-
-theorem Reach.trans {E : Env} {a b c : Mach} (h : Reach E a b) (h' : Reach E b c) : Reach E a c := by
-  induction h with
-  | refl => exact h'
-  | head s _ ih => exact .head s (ih h')
 
 /-! ## Decoding inverts encoding -/
 

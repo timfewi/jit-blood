@@ -1,5 +1,5 @@
-/// Writes random programs in the supported subset, a harness for the official compiler
-/// and a list of runs. `scripts/differential.sh` compares the outcomes.
+/// Writes random programs in the supported subset with functions for their host, a harness
+/// for the official compiler and a list of runs. `scripts/differential.sh` compares the outcomes.
 namespace jit_blood_cli.fuzz
 
 @derive(Copy, Eq)
@@ -23,6 +23,8 @@ priv struct Generator {
     result: Kind
     context: bool
     statements: u64
+    /// True for functions of the host, which see neither the context nor the constants.
+    apart: bool
 }
 
 priv fn Generator.next(mut g: Generator) -> u64 {
@@ -73,7 +75,7 @@ priv fn Generator.leaf(mut g: Generator, k: Kind) -> str {
         if g.variable(k, false) is .Some(id) { return "v$id" }
     }
     if k == .U64 && g.context && g.chance(20) { return "ctx.len()" }
-    if g.chance(25) {
+    if g.chance(25) && !g.apart {
         return match k {
             .U64 => match g.pick(4) {
                 0 => "WORD"
@@ -360,7 +362,7 @@ priv fn Generator.function(mut g: Generator, name: str) {
     let params: Vec<Kind> = []
     for _ in 0..g.pick(5) { params.push(g.kind()) }
     g.result = g.kind()
-    g.context = g.chance(60)
+    g.context = g.chance(60) && !g.apart
     g.variables.clear()
     g.statements = 6 + g.pick(14)
     let parts: Vec<str> = []
@@ -396,6 +398,7 @@ test "every seed starts the generator" {
     assert first_state(std.u64.MAX) == 1
 }
 
+const HOSTS: u64 = 3
 const CASES: u64 = 10
 const RUNS: u64 = 4
 
@@ -420,8 +423,15 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         result: .U64
         context: false
         statements: 0
+        apart: true
     }
     for _ in 0..20 { let _ = g.next() }
+    g.line("namespace cases\n")
+    for i in 0..HOSTS { g.function("host_$i") }
+    std.sys.Fs.write("$directory/host.blood", g.out.view_of().to_vec())?
+
+    g.apart = false
+    g.out.clear()
     g.line("namespace cases\n")
     let word = g.literal(.U64)
     let byte = g.literal(.U8)
@@ -445,9 +455,9 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         for r in 0..RUNS {
             let shown: Vec<str> = []
             let plain: Vec<str> = []
-            if g.callables[i].context { shown.push("ctx") }
-            for p in 0..g.callables[i].params.len() {
-                let text = g.literal(g.callables[i].params[p])
+            if g.callables[HOSTS + i].context { shown.push("ctx") }
+            for p in 0..g.callables[HOSTS + i].params.len() {
+                let text = g.literal(g.callables[HOSTS + i].params[p])
                 plain.push(text.replace("u64", "").replace("u8", ""))
                 shown.push(text)
             }

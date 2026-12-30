@@ -20,6 +20,7 @@ def Tm.wf (find : Nat → Option Fn) (locals : Nat) : Tm → Bool
   | .call f args => (match find f with
       | some fn => args.length == fn.arity
       | none => false) && argsWf find locals args
+  | .host _ args => argsWf find locals args
 
 def argsWf (find : Nat → Option Fn) (locals : Nat) : List Tm → Bool
   | [] => true
@@ -66,11 +67,11 @@ theorem mono {n m : Nat} (h : n ≤ m) :
     exact ⟨fun _ _ _ _ h => st _ _ _ _ (ih.1 _ _ _ _ h), fun _ _ _ _ h => sa _ _ _ _ (ih.2.1 _ _ _ _ h),
       fun _ _ _ _ h => sc _ _ _ _ (ih.2.2 _ _ _ _ h)⟩
 
-theorem runFn_unique {f : Nat} {args : List Word} {fuel depth : Word} {n m : Nat} {a b : Outcome}
-    (ha : runFn p ctx f args fuel depth n = some a) (hb : runFn p ctx f args fuel depth m = some b) :
+theorem runFn_unique {f : Nat} {args answers : List Word} {fuel depth : Word} {n m : Nat} {a b : Outcome}
+    (ha : runFn p ctx f args answers fuel depth n = some a) (hb : runFn p ctx f args answers fuel depth m = some b) :
     a = b := by
-  have lift : ∀ {n m : Nat} {a : Outcome}, n ≤ m → runFn p ctx f args fuel depth n = some a →
-      runFn p ctx f args fuel depth m = some a := by
+  have lift : ∀ {n m : Nat} {a : Outcome}, n ≤ m → runFn p ctx f args answers fuel depth n = some a →
+      runFn p ctx f args answers fuel depth m = some a := by
     intro n m a h ha
     have := (mono (p := p) (ctx := ctx) h).1
     unfold runFn at ha ⊢
@@ -122,7 +123,7 @@ theorem ends_tm (hp : p.wf = true) {N : Nat} (H : ∀ M, M < N → Ends p ctx M)
     cases r with
     | val w =>
       cases hb : ctx[w.toNat]? with
-      | none => exact ⟨n + 1, .trap .bounds, s₁, by simp [eval, h, hb], hf, hl₁⟩
+      | none => exact ⟨n + 1, .halt (.trap .bounds), s₁, by simp [eval, h, hb], hf, hl₁⟩
       | some b => exact ⟨n + 1, _, s₁, by simp only [eval, h, hb] <;> rfl, hf, hl₁⟩
     | _ => exact ⟨n + 1, _, s₁, by simp only [eval, h] <;> rfl, hf, hl₁⟩
   | .ret e, s, hw, hl, hN => by
@@ -148,7 +149,7 @@ theorem ends_tm (hp : p.wf = true) {N : Nat} (H : ∀ M, M < N → Ends p ctx M)
       | val b =>
         cases ho : op.eval a b with
         | ok w => exact ⟨max n m + 1, .val w, s₂, by simp only [eval, h, h₂, ho] <;> rfl, by omega, hl₂⟩
-        | error t => exact ⟨max n m + 1, .trap t, s₂, by simp only [eval, h, h₂, ho] <;> rfl, by omega, hl₂⟩
+        | error t => exact ⟨max n m + 1, .halt (.trap t), s₂, by simp only [eval, h, h₂, ho] <;> rfl, by omega, hl₂⟩
       | _ => exact ⟨max n m + 1, _, s₂, by simp only [eval, h, h₂] <;> rfl, by omega, hl₂⟩
     | _ => exact ⟨n + 1, _, s₁, by simp only [eval, h] <;> rfl, hf, hl₁⟩
   | .seq x y, s, hw, hl, hN => by
@@ -182,7 +183,7 @@ theorem ends_tm (hp : p.wf = true) {N : Nat} (H : ∀ M, M < N → Ends p ctx M)
     have hw₀ := hw
     simp only [Tm.wf, Bool.and_eq_true] at hw
     by_cases hq : s.fuel = 0#64
-    · exact ⟨1, .trap .fuel, s, by simp [eval, hq], Nat.le_refl _, hl⟩
+    · exact ⟨1, .halt (.trap .fuel), s, by simp [eval, hq], Nat.le_refl _, hl⟩
     · have hpred := fuel_pred hq
       obtain ⟨n, r, s₁, h, hf, hl₁⟩ := ends_cnd hp H d L c { s with fuel := s.fuel - 1#64 } hw.1 hl
         (by simp only; omega)
@@ -236,22 +237,39 @@ theorem ends_tm (hp : p.wf = true) {N : Nat} (H : ∀ M, M < N → Ends p ctx M)
       | vals ws =>
         by_cases hd : d = 0#64
         · subst hd
-          exact ⟨n + 1, .trap .depth, s₁, by simp only [eval, hf, hw.1, ite_true, h] <;> rfl, hfu, hl₁⟩
+          exact ⟨n + 1, .halt (.trap .depth), s₁, by simp only [eval, hf, hw.1, ite_true, h] <;> rfl, hfu, hl₁⟩
         · by_cases hq : s₁.fuel = 0#64
-          · exact ⟨n + 1, .trap .fuel, s₁, by simp only [eval, hf, hw.1, ite_true, h, hd, hq, ite_false] <;> rfl, hfu, hl₁⟩
+          · exact ⟨n + 1, .halt (.trap .fuel), s₁, by simp only [eval, hf, hw.1, ite_true, h, hd, hq, ite_false] <;> rfl, hfu, hl₁⟩
           · have hpred := fuel_pred hq
             have hfn := List.all_eq_true.mp hp fn (List.mem_of_getElem? hf)
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hfn
             have hws : ws.length = fn.arity := by rw [args_length h, hw.1]
             obtain ⟨m, r, s₂, h₂, hf₂, _⟩ := H (s₁.fuel - 1#64).toNat (by omega) (d - 1#64) fn.locals fn.body
-              { locals := ws ++ List.replicate (fn.locals - fn.arity) 0#64, fuel := s₁.fuel - 1#64 } hfn.2
-              (by simp only [List.length_append, List.length_replicate, hws]; omega) (Nat.le_refl _)
-            simp only at hf₂
+              (fn.enter ws (s₁.fuel - 1#64) s₁.answers) hfn.2
+              (by simp only [Fn.enter, List.length_append, List.length_replicate, hws]; omega) (Nat.le_refl _)
+            simp only [Fn.enter] at hf₂
             have h := (mono (Nat.le_max_left n m)).2.1 _ _ _ _ h
             have h₂ := (mono (Nat.le_max_right n m)).1 _ _ _ _ h₂
             cases r <;>
-              exact ⟨max n m + 1, _, { s₁ with fuel := s₂.fuel },
-                by simp only [eval, hf, hw.1, ite_true, h, hd, hq, ite_false, h₂] <;> rfl, by simp only; omega, hl₁⟩
+              exact ⟨max n m + 1, _, s₁.after s₂,
+                by simp only [eval, hf, hw.1, ite_true, h, hd, hq, ite_false, h₂] <;> rfl,
+                by simp only [St.after]; omega, hl₁⟩
+  | .host f args, s, hw, hl, hN => by
+    simp only [Tm.wf] at hw
+    obtain ⟨n, r, s₁, h, hfu, hl₁⟩ := ends_args hp H d L args s hw hl hN
+    cases r with
+    | stop r => exact ⟨n + 1, r, s₁, by simp only [eval, h] <;> rfl, hfu, hl₁⟩
+    | vals ws =>
+      by_cases hq : s₁.fuel = 0#64
+      · exact ⟨n + 1, .halt (.trap .fuel), s₁, by simp only [eval, h, hq, ite_true] <;> rfl, hfu, hl₁⟩
+      · have hpred := fuel_pred hq
+        cases ha : s₁.answers with
+        | nil =>
+          exact ⟨n + 1, .halt (.ask f ws), { s₁ with fuel := s₁.fuel - 1#64 },
+            by simp only [eval, h, hq, ite_false, ha], by simp only; omega, hl₁⟩
+        | cons w rest =>
+          exact ⟨n + 1, .val w, { s₁ with fuel := s₁.fuel - 1#64, answers := rest },
+            by simp only [eval, h, hq, ite_false, ha], by simp only; omega, hl₁⟩
 
 theorem ends_args (hp : p.wf = true) {N : Nat} (H : ∀ M, M < N → Ends p ctx M) (d : Word) (L : Nat) :
     ∀ (args : List Tm) (s : St), argsWf (p[·]?) L args = true → s.locals.length = L → s.fuel.toNat ≤ N →
@@ -306,15 +324,15 @@ theorem ends (hp : p.wf = true) (N : Nat) : Ends p ctx N := by
   | _ N ih => exact fun d L tm s => ends_tm hp ih d L tm s
 
 /-- A well-formed program always produces an outcome. -/
-theorem runFn_total (hp : p.wf = true) {f : Nat} {fn : Fn} (hf : p[f]? = some fn) (args : List Word)
-    (ha : args.length = fn.arity) (fuel depth : Word) :
-    ∃ n out, runFn p ctx f args fuel depth n = some out := by
+theorem runFn_total (hp : p.wf = true) {f : Nat} {fn : Fn} (hf : p[f]? = some fn)
+    (args answers : List Word) (ha : args.length = fn.arity) (fuel depth : Word) :
+    ∃ n out, runFn p ctx f args answers fuel depth n = some out := by
   have hfn := List.all_eq_true.mp hp fn (List.mem_of_getElem? hf)
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hfn
   obtain ⟨n, r, s', h, _, _⟩ := ends (ctx := ctx) hp fuel.toNat depth fn.locals fn.body
-    { locals := args ++ List.replicate (fn.locals - fn.arity) 0#64, fuel := fuel } hfn.2
-    (by simp only [List.length_append, List.length_replicate, ha]; omega) (Nat.le_refl _)
-  cases r <;> exact ⟨n, _, by simp only [runFn, hf, ha, ite_true, h] <;> rfl⟩
+    (fn.enter args fuel answers) hfn.2
+    (by simp only [Fn.enter, List.length_append, List.length_replicate, ha]; omega) (Nat.le_refl _)
+  rcases r with _ | _ | _ | _ | (_ | _) <;> exact ⟨n, _, by simp only [runFn, hf, ha, ite_true, h] <;> rfl⟩
 
 end
 

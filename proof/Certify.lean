@@ -1,4 +1,5 @@
 import BloodJit
+import Std.Data.HashMap
 
 /-!
 # Certificate checker
@@ -6,7 +7,10 @@ import BloodJit
 `jit-blood certificate` writes the lowered program next to the bytes it is about to
 run. This tool recomputes those bytes with the verified compiler. For an accepted
 certificate `accepted_correct` applies to the bytes the Blood implementation emitted.
-A recorded run is also compared with the definitional interpreter.
+A recorded run is also compared with the definitional interpreter, including every request
+to the host. The first request is the outcome without an answer, the second one the outcome
+with the first answer, and so on. The checker also demands that a program calls each function
+of the host with one number of arguments, as `jit_reports_exactly` needs.
 -/
 
 namespace BloodJit
@@ -14,11 +18,11 @@ namespace BloodJit
 def accepts (p : Prog) (main : Nat) (code : List Byte) : Bool :=
   wfFast p && assembleFast p main == some code
 
-theorem accepted_correct {E : Env} {p : Prog} {K main : Nat} {fn : Fn} {args : List Word}
+theorem accepted_correct {E : Env} {p : Prog} {K main : Nat} {fn : Fn} {args answers : List Word}
     {fuel depth : Word} {m : Mach} {code : List Byte}
     (ok : accepts p main code = true) (loaded : E.code = code)
-    (host : assemble p main = some E.code → HostCall E p K main fn args fuel depth m) :
-    ∃ out, (∃ n, runFn p E.ctx main args fuel depth n = some out) ∧
+    (host : assemble p main = some E.code → HostCall E p K main fn args answers fuel depth m) :
+    ∃ out, (∃ n, runFn p E.ctx main args answers fuel depth n = some out) ∧
       ∃ m', Reach E m m' ∧ Returned E K out m m' := by
   simp only [accepts, wfFast_eq, assembleFast_eq, Bool.and_eq_true, beq_iff_eq] at ok
   obtain ⟨out, evaluates, _, reaches⟩ := jit_correct ok.1 (host (loaded ▸ ok.2))
@@ -33,14 +37,27 @@ inductive Item
   | cnd (c : Cnd)
   | args (as : List Tm)
 
-structure Run where
-  fuel : Word
-  depth : Word
+/-- How a run ended: status, value and remaining fuel. -/
+structure End where
   status : Nat
   value : Nat
   left : Nat
+
+/-- A run with its requests to the host and the answers in the order of their occurrence. -/
+structure Run where
+  fuel : Word
+  depth : Word
   ctx : List Byte
   args : List Word
+  asks : Array Outcome := #[]
+  answers : Array Word := #[]
+  ending : Option End := none
+
+/-- The program runs and the host is not to be asked. -/
+def Run.active (r : Run) : Bool := r.ending.isNone && r.asks.size == r.answers.size
+
+/-- The program waits for an answer. -/
+def Run.waiting (r : Run) : Bool := r.ending.isNone && r.asks.size == r.answers.size + 1
 
 /-- Extent of a term as a tree. Lines can share operands, so few lines can describe a huge tree. -/
 structure Extent where
@@ -60,6 +77,8 @@ structure Certificate where
   extents : Array Extent := #[]
   size : Nat := 0
   fns : Array Fn := #[]
+  /-- The number of arguments in the first call of each function of the host. -/
+  hosts : Std.HashMap Nat Nat := {}
   code : Option (List Byte) := none
   runs : Array Run := #[]
 
@@ -137,9 +156,17 @@ def addFn (c : Certificate) (body : String) (fn : Fn) : Except String Certificat
   if size > sizeLimit then .error "the program is too large"
   return { c with fns := c.fns.push fn, size }
 
+/-- Changes the last run if it is in the required state. -/
+def continueRun (c : Certificate) (ready : Run → Bool) (f : Run → Run) : Except String Certificate :=
+  match c.runs.back? with
+  | none => .error "a record belongs to no run"
+  | some run =>
+    if ready run then .ok { c with runs := c.runs.pop.push (f run) }
+    else .error "the records of a run are out of order"
+
 def line (c : Certificate) (text : String) : Except String Certificate := do
   match text.splitOn " " with
-  | ["jit-blood", "1"] =>
+  | ["jit-blood", "2"] =>
     if c.header then .error "duplicate header"
     return { c with header := true }
   | ["entry", n] =>
@@ -158,6 +185,10 @@ def line (c : Certificate) (text : String) : Except String Certificate := do
   | ["brk"] => c.addTm [] .brk
   | ["cont"] => c.addTm [] .cont
   | ["call", f, as] => c.addTm [as] (.call (← nat f) (← c.args as))
+  | ["host", f, as] =>
+    let f ← word f
+    let args ← c.args as
+    { c with hosts := c.hosts.insertIfNew f.toNat args.length }.addTm [as] (.host f args)
   | ["nil"] => c.add [] (.args [])
   | ["cons", e, es] => c.add [e, es] (.args ((← c.tm e) :: (← c.args es)))
   | ["term", e] => c.addCnd [e] (.tm (← c.tm e))
@@ -168,12 +199,21 @@ def line (c : Certificate) (text : String) : Except String Certificate := do
   | ["code", hex] =>
     if c.code.isSome then .error "duplicate code record"
     return { c with code := some (← bytes hex) }
-  | "run" :: fuel :: depth :: status :: value :: left :: ctx :: rest =>
+  | "run" :: fuel :: depth :: ctx :: rest =>
+    if c.runs.back?.any Run.active then .error "a run has no end"
     let run : Run := {
-      fuel := ← word fuel, depth := ← word depth, status := ← nat status
-      value := ← nat value, left := ← nat left
+      fuel := ← word fuel, depth := ← word depth
       ctx := ← bytes (if ctx == "-" then "" else ctx), args := ← rest.mapM word }
     return { c with runs := c.runs.push run }
+  | "ask" :: left :: f :: rest =>
+    let ask := Outcome.ask (← word f) (← rest.mapM word) (← word left)
+    c.continueRun Run.active fun run => { run with asks := run.asks.push ask }
+  | ["answer", value] =>
+    let value ← word value
+    c.continueRun Run.waiting fun run => { run with answers := run.answers.push value }
+  | ["end", status, value, left] =>
+    let ending : End := { status := ← nat status, value := ← nat value, left := ← nat left }
+    c.continueRun Run.active fun run => { run with ending := some ending }
   | _ => .error s!"unknown line {text.take 60}"
 
 def parse (text : String) : Except String Certificate := do
@@ -184,16 +224,30 @@ def firstDifference : Nat → List Byte → List Byte → Nat
   | n, a :: as, b :: bs => if a == b then firstDifference (n + 1) as bs else n
   | n, _, _ => n
 
+/-- The record of a run that has ended. A request has a record of its own. -/
+def observe : Outcome → Option End
+  | .value w left => some { status := 0, value := w.toNat, left := left.toNat }
+  | .trap t left => some { status := t.code, value := 0, left := left.toNat }
+  | .ask _ _ _ => none
+
+/-- The outcome with the first `count` answers. -/
+def replay (p : Prog) (main : Nat) (r : Run) (count : Nat) : Except String Outcome :=
+  match runFast p r.ctx main r.args (r.answers.toList.take count) r.fuel r.depth (2 ^ 40) nestingLimit with
+  | some out => .ok out
+  | none => .error "the replay has no result, for example because its calls nest too deeply"
+
 def checkRun (p : Prog) (main : Nat) (r : Run) : Except String Unit := do
-  let steps := 2 ^ 40
-  let some out := runFast p r.ctx main r.args r.fuel r.depth steps nestingLimit
-    | .error "the replay has no result, for example because its calls nest too deeply"
-  let observed := (r.status, if r.status == 0 then r.value else 0, r.left)
-  let expected := match out with
-    | .value w left => (0, w.toNat, left.toNat)
-    | .trap t left => (t.code, 0, left.toNat)
-  unless observed == expected do
-    .error s!"machine reported {observed}, interpreter {expected}"
+  for (ask, count) in r.asks.toList.zipIdx do
+    let out ← replay p main r count
+    unless out == ask do
+      .error s!"request {count + 1}: the machine reported {repr ask}, the interpreter {repr out}"
+  if let some found := r.ending then
+    let some expected := observe (← replay p main r r.answers.size)
+      | .error "the interpreter waits for an answer, so the run has no end yet"
+    let value := if found.status == 0 then found.value else 0
+    unless (found.status, value, found.left) == (expected.status, expected.value, expected.left) do
+      .error s!"the machine reported {(found.status, value, found.left)}, the interpreter \
+        {(expected.status, expected.value, expected.left)}"
 
 def check (c : Certificate) : Except String String := do
   unless c.header do .error "missing header"
@@ -207,6 +261,9 @@ def check (c : Certificate) : Except String String := do
     match assembleFast p entry with
     | none => .error "the verified compiler refuses this program"
     | some code => .error s!"code differs at byte {firstDifference 0 code found}"
+  unless p.obeys fun f => c.hosts[f.toNat]? do
+    .error "a function of the host is called with different numbers of arguments"
+  if c.runs.back?.any Run.active then .error "a run has no end"
   c.runs.forM (checkRun p entry)
   return s!"{found.length} bytes, {c.runs.size} runs"
 
@@ -228,42 +285,82 @@ def verdict (lines : List String) : Bool :=
   | .ok _ => true
   | .error _ => false
 
-def sample : List String := ["jit-blood 1", "entry 0", "lit 5", "fn 0 0 0"]
+def sample : List String := ["jit-blood 2", "entry 0", "lit 5", "fn 0 0 0", "code " ++ sampleCode]
 
-#guard verdict (sample ++ ["code " ++ sampleCode])
-#guard verdict (sample ++ ["code " ++ sampleCode, "run 9 9 0 5 9 -"])
-#guard !verdict (sample ++ ["code " ++ sampleCode, "run 9 9 0 6 9 -"])
-#guard !verdict (sample ++ ["code " ++ sampleCode, "run 9 9 0 5 8 -"])
-#guard !verdict (sample ++ ["code " ++ sampleCode, "run 18446744073709551616 0 0 5 0 -"])
-#guard !verdict (sample ++ ["code " ++ sampleCode, "run 0 18446744073709551616 0 5 0 -"])
-#guard !verdict (sample ++ ["code 00", "code " ++ sampleCode])
-#guard !verdict (sample ++ ["code " ++ sampleCode ++ "c3"])
-#guard !verdict (sample ++ ["entry 0", "code " ++ sampleCode])
-#guard !verdict sample
-#guard !verdict (["entry 0", "lit 5", "fn 0 0 0"] ++ ["code " ++ sampleCode])
+#guard verdict sample
+#guard verdict (sample ++ ["run 9 9 -", "end 0 5 9"])
+#guard !verdict (sample ++ ["run 9 9 -"])
+#guard !verdict (sample ++ ["end 0 5 9"])
+#guard !verdict (sample ++ ["run 9 9 -", "end 0 5 9", "end 0 5 9"])
+#guard !verdict (sample ++ ["run 9 9 -", "run 9 9 -", "end 0 5 9"])
+#guard !verdict (sample ++ ["run 9 9 -", "end 0 6 9"])
+#guard !verdict (sample ++ ["run 9 9 -", "end 0 5 8"])
+#guard !verdict (sample ++ ["run 9 9 -", "end 7 5 9"])
+#guard !verdict (sample ++ ["run 18446744073709551616 0 -", "end 0 5 0"])
+#guard !verdict (sample ++ ["run 0 18446744073709551616 -", "end 0 5 0"])
+#guard !verdict (sample ++ ["code " ++ sampleCode])
+#guard !verdict (sample.dropLast ++ ["code " ++ sampleCode ++ "c3"])
+#guard !verdict (sample ++ ["entry 0"])
+#guard !verdict sample.dropLast
+#guard !verdict (sample.drop 1)
+
+/-- Asks host function 9 twice, with 5 and with the first answer, and returns the second one. -/
+def askingProgram : Prog := [{ arity := 0, locals := 0, body := .host 9#64 [.host 9#64 [.lit 5#64]] }]
+
+def asking : List String :=
+  ["jit-blood 2", "entry 0", "lit 5", "nil", "cons 0 1", "host 9 2", "cons 3 1", "host 9 4", "fn 0 0 5",
+    "code " ++ String.join (((assemble askingProgram 0).getD []).map hexByte), "run 4 0 -"]
+
+#guard verdict (asking ++ ["ask 3 9 5"])
+#guard verdict (asking ++ ["ask 3 9 5", "run 4 0 -", "ask 3 9 5"])
+#guard verdict (asking ++ ["ask 3 9 5", "answer 6", "ask 2 9 6"])
+#guard verdict (asking ++ ["ask 3 9 5", "answer 6", "ask 2 9 6", "answer 7", "end 0 7 2"])
+#guard !verdict asking
+#guard !verdict (asking ++ ["answer 6"])
+#guard !verdict (asking ++ ["ask 3 9 5", "ask 2 9 6"])
+#guard !verdict (asking ++ ["ask 3 9 5", "answer 6"])
+#guard !verdict (asking ++ ["ask 3 9 5", "end 0 7 2"])
+#guard !verdict (asking ++ ["end 7 0 3"])
+#guard !verdict (asking ++ ["ask 3 9 5", "answer 6", "end 7 0 2"])
+#guard !verdict (asking ++ ["ask 2 9 5"])
+#guard !verdict (asking ++ ["ask 3 8 5"])
+#guard !verdict (asking ++ ["ask 3 9 4"])
+#guard !verdict (asking ++ ["ask 3 9 5", "answer 6", "ask 2 9 5", "answer 7", "end 0 7 2"])
+#guard !verdict (asking ++ ["ask 3 9 5", "answer 6", "ask 2 9 6", "answer 7", "end 0 6 2"])
+#guard !verdict (asking ++ ["ask 3 9 5", "answer 6", "end 0 7 2"])
+
+/-- Calls host functions 9 and `other`, one without an argument and one with 5. -/
+def calling (other : Nat) : List String :=
+  let program : Prog :=
+    [{ arity := 0, locals := 0, body := .seq (.host 9#64 []) (.host (BitVec.ofNat 64 other) [.lit 5#64]) }]
+  ["jit-blood 2", "entry 0", "lit 5", "nil", "cons 0 1", "host 9 1", s!"host {other} 2", "seq 3 4", "fn 0 0 5",
+    "code " ++ String.join (((assemble program 0).getD []).map hexByte)]
+
+#guard verdict (calling 8)
+#guard !verdict (calling 9)
 
 /-- Many functions that all call the last one, which a search for every call cannot check in time. -/
 def crowded (count : Nat) : List String :=
   let last : Fn := { arity := 0, locals := 0, body := .lit 5#64 }
   let caller : Fn := { last with body := .call count [] }
   let code := (assembleFast (List.replicate count caller ++ [last]) 0).getD []
-  ["jit-blood 1", "entry 0", "nil", s!"call {count} 0", "lit 5"] ++
+  ["jit-blood 2", "entry 0", "nil", s!"call {count} 0", "lit 5"] ++
     List.replicate count "fn 0 0 1" ++ ["fn 0 0 2", "code " ++ String.join (code.map hexByte)]
 
 /-- Each line doubles the tree of the line before. -/
 def doubled (count : Nat) : List String :=
-  ["jit-blood 1", "entry 0", "lit 5"] ++ (List.range count).map (fun i => s!"seq {i} {i}") ++
+  ["jit-blood 2", "entry 0", "lit 5"] ++ (List.range count).map (fun i => s!"seq {i} {i}") ++
     [s!"fn 0 0 {count}", "code 00"]
 
 /-- Functions whose locals would need gigabytes of code. -/
 def padded (count : Nat) : List String :=
-  ["jit-blood 1", "entry 0", "lit 5"] ++ List.replicate count "fn 0 1048573 0" ++ ["code 00"]
+  ["jit-blood 2", "entry 0", "lit 5"] ++ List.replicate count "fn 0 1048573 0" ++ ["code 00"]
 
 /-- A program whose body has the given depth. -/
 def nested (depth : Nat) : List String :=
   let body := (List.range (depth - 1)).foldl (fun t _ => .ctxAt t) (.lit 0#64)
   let code := (assembleFast [{ arity := 0, locals := 0, body }] 0).getD []
-  ["jit-blood 1", "entry 0", "lit 0"] ++ (List.range (depth - 1)).map (fun i => s!"at {i}") ++
+  ["jit-blood 2", "entry 0", "lit 0"] ++ (List.range (depth - 1)).map (fun i => s!"at {i}") ++
     [s!"fn 0 0 {depth - 1}", "code " ++ String.join (code.map hexByte)]
 
 #guard verdict (nested 1000)

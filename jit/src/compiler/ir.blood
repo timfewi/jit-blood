@@ -23,6 +23,8 @@ pub enum Node {
     Brk
     Cont
     Call(u64, u64)
+    /// A request to the host: the number of the host function and the argument list.
+    Host(u64, u64)
     ArgNil
     ArgCons(u64, u64)
     CndTerm(u64)
@@ -48,10 +50,12 @@ pub struct Program {
     /// Value of each node that consists only of literals and does not trap.
     pub constants: Vec<Option<u64>>
     pub functions: Vec<Function>
+    /// Number of arguments of each host function.
+    pub hosts: Vec<u64>
 }
 
-pub fn Program.new() -> Program {
-    Program { nodes: [], sizes: [], needs: [], depths: [], constants: [], functions: [] }
+pub fn Program.new(hosts: Vec<u64>) -> Program {
+    Program { nodes: [], sizes: [], needs: [], depths: [], constants: [], functions: [], hosts: hosts.clone() }
 }
 
 /// Code bytes for an operand that loads into `rcx` in one instruction.
@@ -100,6 +104,7 @@ priv fn node_size(p: Program, node: Node) -> u64 {
         .Ret(e) => total([p.sizes[e], 5])
         .Brk | .Cont => 15
         .Call(_, args) => total([p.sizes[args], 51])
+        .Host(_, args) => total([p.sizes[args], 38])
         .ArgNil => 0
         .ArgCons(e, rest) => total([p.sizes[e], 2, p.sizes[rest]])
         .CndTerm(e) => total([p.sizes[e], 9])
@@ -114,6 +119,7 @@ priv fn node_need(p: Program, node: Node) -> u64 {
     match node {
         .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .ArgNil => 0
         .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .CndTerm(e) => p.needs[e]
+        .Host(_, arguments) => 1 + p.needs[arguments]
         .Bin(_, x, y) | .CndCompare(_, x, y) => larger(p.needs[x], 1 + p.needs[y])
         .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) => larger(p.needs[x], p.needs[y])
         .Ite(c, x, y) => larger(p.needs[c], larger(p.needs[x], p.needs[y]))
@@ -124,7 +130,7 @@ priv fn node_need(p: Program, node: Node) -> u64 {
 priv fn node_depth(p: Program, node: Node) -> u64 {
     match node {
         .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .ArgNil => 1
-        .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .CndTerm(e) => 1 + p.depths[e]
+        .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .Host(_, e) | .CndTerm(e) => 1 + p.depths[e]
         .Bin(_, x, y) | .CndCompare(_, x, y) | .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) | .ArgCons(x, y) => 1 + larger(p.depths[x], p.depths[y])
         .Ite(c, x, y) => 1 + larger(p.depths[c], larger(p.depths[x], p.depths[y]))
     }
@@ -224,7 +230,7 @@ priv fn summarize(known: Vec<Summary>, node: Node) -> Option<Summary> {
         .Bin(_, x, y) | .CndCompare(_, x, y) | .Seq(x, y) => [.Some((.Term, x)), .Some((.Term, y)), none]
         .Ite(c, x, y) => [.Some((.Condition, c)), .Some((.Term, x)), .Some((.Term, y))]
         .Loop(c, body) => [.Some((.Condition, c)), .Some((.Term, body)), none]
-        .Call(_, arguments) => [.Some((.Arguments, arguments)), none, none]
+        .Call(_, arguments) | .Host(_, arguments) => [.Some((.Arguments, arguments)), none, none]
         .ArgCons(e, rest) => [.Some((.Term, e)), .Some((.Arguments, rest)), none]
         .CndAnd(a, b) => [.Some((.Condition, a)), .Some((.Condition, b)), none]
     }
@@ -256,6 +262,9 @@ pub fn Program.is_well_formed(p: Program) -> bool {
         if p.sizes[i] != node_size(p, node) || p.needs[i] != node_need(p, node) || p.depths[i] != node_depth(p, node) { return false }
         if node is .Call(function, _) {
             if function >= p.functions.len() || p.functions[function].arity != summary.arguments { return false }
+        }
+        if node is .Host(function, _) {
+            if function >= p.hosts.len() || p.hosts[function] != summary.arguments { return false }
         }
         known.push(summary)
     }

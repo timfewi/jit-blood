@@ -8,12 +8,15 @@ pub struct Options {
     pub file: str
     pub entry: str
     pub context: Option<str>
+    /// Source file with the functions of the host.
+    pub host: Option<str>
     /// Chosen from the size of the code unless given.
     pub fuel: Option<u64>
     pub depth: u64
     /// Stack memory in MiB that nested calls may fill.
     pub stack: u64
     pub time: bool
+    pub trace: bool
     pub observe: bool
     pub arguments: Vec<u64>
 }
@@ -21,13 +24,16 @@ pub struct Options {
 pub struct Usage { pub reason: str }
 
 pub const USAGE: str = """
-    usage: jit-blood run FILE [ARGUMENT...] [--entry NAME] [--context FILE] [--fuel N] [--depth N] [--stack MIB] [--time]
+    usage: jit-blood run FILE [ARGUMENT...] [--entry NAME] [--context FILE] [--host FILE] [--fuel N] [--depth N] [--stack MIB] [--time] [--trace]
            jit-blood certificate FILE [ARGUMENT...] [--observe] [run options]
 
     Arguments are numbers, true or false. The entry function is main unless named.
+    --host names a second source file. The program can call its functions, which run apart
+    from the program as functions of the host.
     Each call and each start of a loop pass costs one unit of fuel, also the last check of
     a condition. Programs with larger functions get less fuel by default.
     --depth limits nested calls and --stack their memory, 256 MiB unless given.
+    --trace reports every call of a function of the host with its answer, as in certificates.
     --observe runs the code and records the outcome in the certificate.
 
     """
@@ -48,13 +54,15 @@ pub fn parse_options(words: [str]) -> Options fails { Usage } {
     } else {
         fail Usage { reason: "unknown command `${words[0]}`" }
     }
-    let options = Options { command, file: words[1].clone(), entry: "main", context: .None, fuel: .None, depth: 10_000, stack: 256, time: false, observe: false, arguments: [] }
+    let options = Options { command, file: words[1].clone(), entry: "main", context: .None, host: .None, fuel: .None, depth: 10_000, stack: 256, time: false, trace: false, observe: false, arguments: [] }
     let i: u64 = 2
     while i < words.len() {
         let word = words[i].clone()
         i += 1
         if word == "--time" {
             options.time = true
+        } else if word == "--trace" {
+            options.trace = true
         } else if word == "--observe" {
             options.observe = true
         } else if word.starts_with("--") {
@@ -65,6 +73,8 @@ pub fn parse_options(words: [str]) -> Options fails { Usage } {
                 options.entry = value
             } else if word == "--context" {
                 options.context = .Some(value)
+            } else if word == "--host" {
+                options.host = .Some(value)
             } else if word == "--fuel" {
                 options.fuel = .Some(number(value)?)
             } else if word == "--depth" {

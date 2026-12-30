@@ -1,0 +1,4 @@
+namespace examples.best_part
+
+/// Stands in for a model that reads the bytes `from..to` of the context and rates them.
+pub fn rate(from: u64, to: u64) -> u64 { (from * 31 + to * 17) % 101 }

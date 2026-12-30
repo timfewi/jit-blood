@@ -160,6 +160,47 @@ stored 0 1
 stored 1 2
 stored 3 0
 stored 9 0
+asks_first 9 4
+asks_first 4 9
+asks_first 0 3
+asks_first 3 0
+asks_first 0 0
+asks_first 5 5
+asks_last 9 4
+asks_last 4 9
+asks_last 0 3
+asks_last 3 0
+asks_last 0 0
+asks_last 5 5
+asks_with_traps 9 4
+asks_with_traps 4 9
+asks_with_traps 0 3
+asks_with_traps 3 0
+asks_with_traps 0 0
+asks_with_traps 5 5
+asks_nested 9 4
+asks_nested 4 9
+asks_nested 0 3
+asks_nested 3 0
+asks_nested 0 0
+asks_nested 5 5
+asks_or_leaves 9 4
+asks_or_leaves 4 9
+asks_or_leaves 0 3
+asks_or_leaves 3 0
+asks_or_leaves 0 0
+asks_or_leaves 5 5
+asks_in_loop 0
+asks_in_loop 2
+asks_in_loop 5
+asks_in_loop 9
+asks_in_loop 7
+asks_in_condition 0
+asks_in_condition 1
+asks_in_condition 2
+asks_in_condition 3
+asks_in_condition 4
+asks_in_condition 9
 separated 5
 unused_values 0 2
 unused_values 9 20
@@ -172,3 +213,7 @@ across_lines 4 9
 across_lines 18446744073709551615 0
 ends_with_semicolon 7
 ends_with_semicolon 9223372036854775808
+asks_without_result 0
+asks_without_result 12
+asks_without_result 13
+asks_without_result 16

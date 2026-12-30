@@ -1,0 +1,20 @@
+namespace examples.best_part
+
+/// Splits the context into parts of `size` bytes, asks the host to rate each of them and
+/// returns the start of the best one. `rate` is not declared here.
+pub fn main(ctx: [u8], size: u64) -> u64 {
+    if size == 0 { return 0 }
+    let best: u64 = 0
+    let highest: u64 = 0
+    let from: u64 = 0
+    while from < ctx.len() {
+        let to = if ctx.len() - from > size { from + size } else { ctx.len() }
+        let rating = rate(from, to)
+        if rating > highest {
+            best = from
+            highest = rating
+        }
+        from = to
+    }
+    best
+}

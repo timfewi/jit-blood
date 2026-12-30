@@ -14,7 +14,8 @@ open Lean Elab Command
 def standardAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
 def audited : List Name :=
-  [``BloodJit.jit_correct, ``BloodJit.host_call_exists, ``BloodJit.accepted_correct,
+  [``BloodJit.jit_correct, ``BloodJit.jit_resumes, ``BloodJit.host_call_exists, ``BloodJit.requests_bounded,
+    ``BloodJit.jit_reports_exactly, ``BloodJit.accepted_correct,
     ``BloodJit.assembleFast_eq, ``BloodJit.wfFast_eq, ``BloodJit.runFast_sound,
     ``BloodJit.encodeAll_loop, ``BloodJit.zeros_loop, ``BloodJit.fnsCode_loop,
     ``Certificate.parse, ``Certificate.check, ``main]

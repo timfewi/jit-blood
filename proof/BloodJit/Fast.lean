@@ -96,7 +96,7 @@ def evalIn : Nat → Nat → Word → Tm → St → Option (Res × St)
       | some (.val w, s) =>
         match byte w.toNat with
         | some b => some (.val (b.setWidth 64), s)
-        | none => some (.trap .bounds, s)
+        | none => some (.halt (.trap .bounds), s)
       | r => r
     | .bin op x y =>
       match evalIn n room d x s with
@@ -105,7 +105,7 @@ def evalIn : Nat → Nat → Word → Tm → St → Option (Res × St)
         | some (.val b, s) =>
           match op.eval a b with
           | .ok w => some (.val w, s)
-          | .error t => some (.trap t, s)
+          | .error t => some (.halt (.trap t), s)
         | r => r
       | r => r
     | .set i e =>
@@ -124,7 +124,7 @@ def evalIn : Nat → Nat → Word → Tm → St → Option (Res × St)
       | some (.stop r, s) => some (r, s)
       | none => none
     | .loop c b =>
-      if s.fuel = 0#64 then some (.trap .fuel, s)
+      if s.fuel = 0#64 then some (.halt (.trap .fuel), s)
       else
         match evalCndIn n room d c { s with fuel := s.fuel - 1#64 } with
         | some (.holds true, s) =>
@@ -151,20 +151,29 @@ def evalIn : Nat → Nat → Word → Tm → St → Option (Res × St)
         if args.length = fn.arity then
           match evalArgsIn n room d args s with
           | some (.vals ws, s) =>
-            if d = 0#64 then some (.trap .depth, s)
-            else if s.fuel = 0#64 then some (.trap .fuel, s)
+            if d = 0#64 then some (.halt (.trap .depth), s)
+            else if s.fuel = 0#64 then some (.halt (.trap .fuel), s)
             else
-              match evalIn n room (d - 1#64) fn.body
-                  { locals := ws ++ List.replicate (fn.locals - fn.arity) 0#64, fuel := s.fuel - 1#64 } with
-              | some (.val w, s') => some (.val w, { s with fuel := s'.fuel })
-              | some (.ret w, s') => some (.val w, { s with fuel := s'.fuel })
-              | some (.brk, s') => some (.val 0#64, { s with fuel := s'.fuel })
-              | some (.cont, s') => some (.val 0#64, { s with fuel := s'.fuel })
-              | some (.trap t, s') => some (.trap t, { s with fuel := s'.fuel })
+              match evalIn n room (d - 1#64) fn.body (fn.enter ws (s.fuel - 1#64) s.answers) with
+              | some (.val w, s') => some (.val w, s.after s')
+              | some (.ret w, s') => some (.val w, s.after s')
+              | some (.brk, s') => some (.val 0#64, s.after s')
+              | some (.cont, s') => some (.val 0#64, s.after s')
+              | some (.halt h, s') => some (.halt h, s.after s')
               | none => none
           | some (.stop r, s) => some (r, s)
           | none => none
         else none
+    | .host f args =>
+      match evalArgsIn n room d args s with
+      | some (.vals ws, s) =>
+        if s.fuel = 0#64 then some (.halt (.trap .fuel), s)
+        else
+          match s.answers with
+          | [] => some (.halt (.ask f ws), { s with fuel := s.fuel - 1#64 })
+          | w :: rest => some (.val w, { s with fuel := s.fuel - 1#64, answers := rest })
+      | some (.stop r, s) => some (r, s)
+      | none => none
 
 def evalArgsIn : Nat → Nat → Word → List Tm → St → Option (ArgRes × St)
   | 0, _, _, _, _ => none
@@ -206,16 +215,16 @@ def evalCndIn : Nat → Nat → Word → Cnd → St → Option (CndRes × St)
 end
 
 /-- `runFn` with at most `room` nested evaluations, or `none` if that is not enough. -/
-def runIn (main : Nat) (args : List Word) (fuel depth : Word) (n room : Nat) : Option Outcome :=
+def runIn (main : Nat) (args answers : List Word) (fuel depth : Word) (n room : Nat) : Option Outcome :=
   match find main with
   | none => none
   | some fn =>
     if args.length = fn.arity then
-      match evalIn find size byte n room depth fn.body
-          { locals := args ++ List.replicate (fn.locals - fn.arity) 0#64, fuel := fuel } with
+      match evalIn find size byte n room depth fn.body (fn.enter args fuel answers) with
       | some (.val w, s) | some (.ret w, s) => some (.value w s.fuel)
       | some (.brk, s) | some (.cont, s) => some (.value 0#64 s.fuel)
-      | some (.trap t, s) => some (.trap t s.fuel)
+      | some (.halt (.trap t), s) => some (.trap t s.fuel)
+      | some (.halt (.ask h ws), s) => some (.ask h ws s.fuel)
       | none => none
     else none
 
@@ -252,16 +261,16 @@ theorem evalIn_sound (n : Nat) :
 
 end
 
-def runFast (p : Prog) (ctx : List Byte) (main : Nat) (args : List Word) (fuel depth : Word)
-    (n room : Nat) : Option Outcome :=
+def runFast (p : Prog) (ctx : List Byte) (main : Nat) (args answers : List Word)
+    (fuel depth : Word) (n room : Nat) : Option Outcome :=
   let table := p.toArray
   let bytes := ctx.toArray
-  runIn (table[·]?) (BitVec.ofNat 64 ctx.length) (bytes[·]?) main args fuel depth n room
+  runIn (table[·]?) (BitVec.ofNat 64 ctx.length) (bytes[·]?) main args answers fuel depth n room
 
-theorem runFast_sound {p : Prog} {ctx : List Byte} {main : Nat} {args : List Word}
+theorem runFast_sound {p : Prog} {ctx : List Byte} {main : Nat} {args answers : List Word}
     {fuel depth : Word} {n room : Nat} {out : Outcome}
-    (h : runFast p ctx main args fuel depth n room = some out) :
-    runFn p ctx main args fuel depth n = some out := by
+    (h : runFast p ctx main args answers fuel depth n room = some out) :
+    runFn p ctx main args answers fuel depth n = some out := by
   have := (evalIn_sound (p := p) (ctx := ctx) n).1
   simp only [runFast, List.getElem?_toArray, runIn] at h
   unfold runFn

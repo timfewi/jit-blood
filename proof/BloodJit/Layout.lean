@@ -1,5 +1,4 @@
-import BloodJit.Compile
-import BloodJit.Decode
+import BloodJit.Host
 
 /-!
 # Code layout and address arithmetic
@@ -42,6 +41,8 @@ theorem size_compile (F : Labels) : ∀ (tm : Tm) (t pos kb kc : Nat),
   | .brk, _, _, _, _ => rfl
   | .cont, _, _, _, _ => rfl
   | .call f args, t, pos, kb, kc => by
+    simp [compile, len, sizeAll_append, sizeAll, size, size_compileArgs F args]
+  | .host f args, t, pos, kb, kc => by
     simp [compile, len, sizeAll_append, sizeAll, size, size_compileArgs F args]
 
 theorem size_compileArgs (F : Labels) : ∀ (args : List Tm) (t pos kb kc : Nat),
@@ -102,7 +103,7 @@ theorem step_at {E : Env} {m : Mach} {pos i is} (h : At E pos (i :: is)) (hp : m
 
 theorem Reach.one {E : Env} {m m' : Mach} {pos i is} (h : At E pos (i :: is)) (hp : m.pc = pos)
     (he : exec E i (pos + size i) m = some m') : Reach E m m' :=
-  .head (by rw [step_at h hp, he]) (.refl _)
+  .head (next_step (by rw [step_at h hp, he])) (.refl _)
 
 /-! ## Branches -/
 

@@ -30,15 +30,32 @@ const SIGNAL_SLACK: u64 = 65_536
 /// Words in 1 GiB, the largest proven stack region the runtime maps.
 const SLOT_LIMIT: u64 = 134_217_728
 
-/// Three small functions that follow the image.
+/// Three small functions that follow the image. Like the two entries behind them, they start
+/// with `endbr64`, as indirect branch tracking demands of the target of an indirect call.
 /// `mov rax, rdi; ret` returns the address of a borrowed slice.
 /// `mov rax, rsp; ret` returns the address of the host's return address.
 /// `xor eax, eax; rdsspq rax; ret` returns zero unless the thread has a shadow stack.
 /// Traps leave nested calls without returning, which such a stack forbids.
-const STUBS: [u8; 16] = [0x48, 0x89, 0xF8, 0xC3, 0x48, 0x89, 0xE0, 0xC3, 0x31, 0xC0, 0xF3, 0x48, 0x0F, 0x1E, 0xC8, 0xC3]
+const STUBS: [u8; 28] = [
+    0xF3, 0x0F, 0x1E, 0xFA, 0x48, 0x89, 0xF8, 0xC3,
+    0xF3, 0x0F, 0x1E, 0xFA, 0x48, 0x89, 0xE0, 0xC3,
+    0xF3, 0x0F, 0x1E, 0xFA, 0x31, 0xC0, 0xF3, 0x48, 0x0F, 0x1E, 0xC8, 0xC3
+]
 const ADDRESS_STUB: u64 = 0
-const STACK_POINTER_STUB: u64 = 4
-const SHADOW_STACK_STUB: u64 = 8
+const STACK_POINTER_STUB: u64 = 8
+const SHADOW_STACK_STUB: u64 = 16
+const START_ENTRY: u64 = 28
+const RESUME_ENTRY: u64 = 37
+const STUB_BYTES: u64 = 46
+
+/// `endbr64; jmp target` leads to a byte of the image. The image has no indirect branches.
+priv fn write_entry(code: u64, at: u64, target: u64) needs { std.Unsafe } {
+    let bytes = std.ffi.MutPtr.from_raw<u8>(code + at)
+    let distance = 0x1_0000_0000 + target - (at + 9)
+    let opcode: [u8; 5] = [0xF3, 0x0F, 0x1E, 0xFA, 0xE9]
+    for i in 0..5 { bytes.write_at(i, opcode[i]) }
+    for i in 0..4 { bytes.write_at(5 + i, ((distance >> (8 * i)) & 255).to_u8()) }
+}
 
 /// Addresses below this bound are canonical, as the contract `HostCall` of the proof demands.
 const ADDRESS_LIMIT: u64 = 140_737_488_355_328
@@ -58,6 +75,7 @@ priv fn whole_pages(bytes: u64) -> u64 { (bytes + PAGE - 1) / PAGE * PAGE }
 pub linear struct Loaded {
     priv parameters: Vec<Type>
     priv result: Type
+    priv hosts: Vec<HostFunction>
     priv arity: u64
     priv depth: u64
     priv code: u64
@@ -76,6 +94,9 @@ pub enum Outcome { Returned(u64), Trapped(Trap) }
 pub struct Report { pub outcome: Outcome, pub fuel_left: u64 }
 
 pub struct BadArguments { pub reason: str }
+
+/// A call that the host has to answer. `function` is the position in the list of host functions.
+pub struct Request { pub function: u64, pub arguments: Vec<u64>, pub fuel_left: u64 }
 
 priv fn map_pages(bytes: u64, protection: i32) -> u64 needs { Memory } fails { std.os.Errno } {
     Memory.map(0, bytes, protection, PRIVATE_ANONYMOUS, -1, 0)?.to_u64()
@@ -99,7 +120,7 @@ pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory
     let used = whole_pages(SIGNAL_SLACK + 8 * (slots + BLOCK_WORDS))
     let stack_bytes = PAGE + used
     let stub_offset = (image.bytes.len() + 15) / 16 * 16
-    let code_bytes = whole_pages(stub_offset + STUBS.len())
+    let code_bytes = whole_pages(stub_offset + STUB_BYTES)
     let code = map_pages(code_bytes, PROTECT_WRITE)?
     errdefer discard_pages(code, code_bytes)
     let target = std.ffi.MutPtr.from_raw<u8>(code)
@@ -109,6 +130,8 @@ pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory
     for i in 0..STUBS.len() {
         target.write_at(stub_offset + i, STUBS[i])
     }
+    write_entry(code, stub_offset + START_ENTRY, 0)
+    write_entry(code, stub_offset + RESUME_ENTRY, RESUME)
     let _ = Memory.protect(code, code_bytes, PROTECT_READ_EXECUTE)?
     let stack = map_pages(stack_bytes, PROTECT_WRITE)?
     errdefer discard_pages(stack, stack_bytes)
@@ -119,6 +142,7 @@ pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory
     Loaded {
         parameters: image.parameters.clone()
         result: image.result
+        hosts: image.hosts.clone()
         arity: image.arity
         depth
         code
@@ -138,14 +162,33 @@ pub fn release(move loaded: Loaded) needs { Memory } fails { std.os.Errno } {
     let _ = second?
 }
 
+priv fn Type.holds(ty: Type, value: u64) -> bool {
+    match ty {
+        .Bool => value <= 1
+        .U8 => value <= 255
+        _ => true
+    }
+}
+
 /// Runs the entry function once. `arguments` leaves out `[u8]` parameters, which all see `context`.
-/// `mut` keeps two threads from sharing one stack.
 ///
 /// The proof assumes that nothing else writes to the stack during the run. A signal handler
 /// without a stack of its own does so, but only below the stack pointer, where the code reads
 /// nothing that it has not written after the handler. A host that wants the exact assumption
 /// blocks signals or gives its handlers their own stack.
 pub fn Loaded.run(mut loaded: Loaded, arguments: [u64], context: [u8], fuel: u64) -> Report needs { Code, std.Unsafe } fails { BadArguments, Unsupported } {
+    loaded.run_with(arguments, context, fuel) { _ => fail Unsupported { reason: "the program calls a function of the host" } }?
+}
+
+/// Runs the entry function once and calls `answer` for each call of a host function. Between
+/// a request and its answer no generated code is active, so `answer` can use services, take its
+/// time or end the run with a failure. `mut` keeps `answer` and other threads away from the
+/// stack of the waiting program.
+///
+/// The bytes of `context` have to stay the same until the run has ended. Blood refuses an
+/// `answer` that changes them through their owner, but it cannot see other ways to the same
+/// memory, such as a second mapping or a write to a mapped file. Copy such bytes first.
+pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel: u64, answer: Request -> u64 fails E) -> Report needs { Code, std.Unsafe } fails { BadArguments, Unsupported, E } {
     if Code.shadow_stack(loaded.stubs + SHADOW_STACK_STUB) != 0 { fail Unsupported { reason: "this thread uses a shadow stack" } }
     if !is_user_range(Code.stack_pointer(loaded.stubs + STACK_POINTER_STUB), PAGE) {
         fail Unsupported { reason: "this thread's stack lies outside the 47-bit address range" }
@@ -158,9 +201,7 @@ pub fn Loaded.run(mut loaded: Loaded, arguments: [u64], context: [u8], fuel: u64
     for ty in loaded.parameters {
         if ty == .Context { continue }
         let value = arguments[next]
-        if (ty == .Bool && value > 1) || (ty == .U8 && value > 255) {
-            fail BadArguments { reason: "argument ${next + 1} is not a ${ty.name()}" }
-        }
+        if !ty.holds(value) { fail BadArguments { reason: "argument ${next + 1} is not a ${ty.name()}" } }
         next += 1
         std.ffi.MutPtr.from_raw<u64>(loaded.block - 8 * next).write(value)
     }
@@ -173,7 +214,16 @@ pub fn Loaded.run(mut loaded: Loaded, arguments: [u64], context: [u8], fuel: u64
     block.write_at(8, context.len())
     block.write_at(9, fuel)
     block.write_at(10, loaded.depth)
-    let _ = Code.enter(loaded.code, loaded.block, context)
+    let _ = Code.enter(loaded.stubs + START_ENTRY, loaded.block, context)
+    while block.read_at(11) == ASKS {
+        let request = loaded.request()
+        let function = request.function
+        let value = answer(request)?
+        let result = loaded.hosts[function].result
+        if !result.holds(value) { fail BadArguments { reason: "the answer of `${loaded.hosts[function].name}` is not a ${result.name()}" } }
+        block.write_at(12, if result == .Unit { 0 } else { value })
+        let _ = Code.enter(loaded.stubs + RESUME_ENTRY, loaded.block, context)
+    }
     let status = block.read_at(11)
     let outcome = if Trap.of_code(status) is .Some(trap) {
         Outcome.Trapped(trap)
@@ -182,4 +232,13 @@ pub fn Loaded.run(mut loaded: Loaded, arguments: [u64], context: [u8], fuel: u64
         Outcome.Returned(block.read_at(12))
     }
     Report { outcome, fuel_left: block.read_at(9) }
+}
+
+/// The request of a waiting program. The last argument lies right above the return address.
+priv fn Loaded.request(loaded: Loaded) -> Request needs { std.Unsafe } {
+    let block = std.ffi.MutPtr.from_raw<u64>(loaded.block)
+    let function = block.read_at(12)
+    let top = std.ffi.MutPtr.from_raw<u64>(block.read_at(13))
+    let count = loaded.hosts[function].parameters.len()
+    Request { function, arguments: [top.read_at(count - i) for i in 0..count], fuel_left: block.read_at(9) }
 }

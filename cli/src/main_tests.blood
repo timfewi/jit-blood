@@ -18,7 +18,7 @@ test "the command line runs programs and bounds the source file" {
 }
 
 test "an option without a value is refused" {
-    for option in ["--entry", "--context", "--fuel", "--depth", "--stack"] {
+    for option in ["--entry", "--context", "--host", "--fuel", "--depth", "--stack"] {
         let complete: Option<Options> = try parse_options(["certificate", "fib.blood", "--observe", "10", option.clone(), "1"])
         assert complete is .Some
         let missing: Option<Options> = try parse_options(["certificate", "fib.blood", "--observe", "10", option.clone()])
@@ -33,12 +33,38 @@ test "certificates list the program and its code" {
                 std.sys.Fs.write("five.blood", std.bytes.of_str("fn main() -> u64 { 5 }"))?
                 assert execute(parse_options(["certificate", "five.blood", "--observe", "--fuel", "9"])?)? == 0
                 let text = std.sys.Stdio.Capture.stdout_text()?
-                assert text.starts_with("jit-blood 1\nentry 0\n")
-                assert text.ends_with("\nrun 9 10000 0 5 9 -\n")
+                assert text.starts_with("jit-blood 2\nentry 0\n")
+                assert text.ends_with("\nrun 9 10000 -\nend 0 5 9\n")
                 std.sys.Fs.write("same.blood", std.bytes.of_str("fn main(x: u64) -> u64 { x }"))?
                 let status: Option<u8> = try execute(parse_options(["certificate", "same.blood", "--observe"])?)
                 assert status is .None
                 assert std.sys.Stdio.Capture.stdout_text()? == text
+            }
+        }
+    }
+}
+
+test "the functions of a host file answer the program" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        provide { std.Unsafe } {
+            provide { jit_blood.Memory, jit_blood.Code } {
+                std.sys.Fs.write("host.blood", std.bytes.of_str("fn half(x: u64) -> u64 { less(x) / 2 }\nfn less(x: u64) -> u64 { x - 1 }"))?
+                std.sys.Fs.write("main.blood", std.bytes.of_str("fn main(x: u64) -> u64 { 10 * half(x) + less(x) }"))?
+                assert execute(parse_options(["run", "main.blood", "9", "--host", "host.blood"])?)? == 0
+                assert std.sys.Stdio.Capture.stdout_text()? == "48\n"
+                assert execute(parse_options(["run", "main.blood", "0", "--host", "host.blood"])?)? == TRAPPED
+                assert std.sys.Stdio.Capture.stderr_text()? == "trap: integer_overflow\n"
+                assert execute(parse_options(["run", "main.blood", "9", "--host", "host.blood", "--fuel", "5", "--trace"])?)? == 0
+                assert std.sys.Stdio.Capture.stdout_text()? == "48\n48\n"
+                assert std.sys.Stdio.Capture.stderr_text()? == "trap: integer_overflow\nask 4 0 9\nanswer 4\nask 3 1 9\nanswer 8\n"
+                assert execute(parse_options(["run", "main.blood", "0", "--host", "host.blood", "--fuel", "5", "--trace"])?)? == TRAPPED
+                assert std.sys.Stdio.Capture.stderr_text()?.ends_with("answer 8\nask 4 0 0\ntrap: integer_overflow\n")
+                let alone: Option<u8> = try execute(parse_options(["run", "main.blood", "9"])?)
+                assert alone is .None
+                assert execute(parse_options(["certificate", "main.blood", "9", "--host", "host.blood", "--observe", "--fuel", "5"])?)? == 0
+                assert std.sys.Stdio.Capture.stdout_text()?.ends_with("\nrun 5 10000 - 9\nask 4 0 9\nanswer 4\nask 3 1 9\nanswer 8\nend 0 48 3\n")
+                assert execute(parse_options(["certificate", "main.blood", "0", "--host", "host.blood", "--observe", "--fuel", "5"])?)? == 0
+                assert std.sys.Stdio.Capture.stdout_text()?.ends_with("\nrun 5 10000 - 0\nask 4 0 0\n")
             }
         }
     }

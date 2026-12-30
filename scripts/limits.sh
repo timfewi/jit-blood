@@ -26,6 +26,10 @@ repeat() {
   fi
 }
 
+# A command that hangs ends with exit code 124, which no case expects.
+jit() { timeout 120 "$root/build/jit-blood" "$@"; }
+checker() { timeout 120 "$root/proof/.lake/build/bin/certify" "$@"; }
+
 expect() {
   local name=$1 wanted=$2 status=0 out err
   shift 2
@@ -58,13 +62,27 @@ traps() {
   cmp /dev/null "$work/$name.out"
 }
 
-# Like `expect` for a refusal with exactly the message `wanted`.
-refuses() {
-  local name=$1 wanted=$2
-  shift 2
-  expect "$name" 2 "$@"
+# Like `expect` for exit code `status` with exactly the message `wanted`.
+complains() {
+  local name=$1 status=$2 wanted=$3
+  shift 3
+  expect "$name" "$status" "$@"
   printf 'jit-blood: %s\n' "$wanted" | cmp - "$work/$name.err"
   cmp /dev/null "$work/$name.out"
+}
+
+# A refusal, which comes before the program runs.
+refuses() {
+  local name=$1
+  shift
+  complains "$name" 2 "$@"
+}
+
+# A run that breaks off.
+breaks_off() {
+  local name=$1
+  shift
+  complains "$name" 1 "$@"
 }
 
 # Whether a certificate has exactly `functions` functions and `nodes` nodes.
@@ -74,14 +92,24 @@ has_size() {
   [ "$size" = "$functions $nodes" ]
 }
 
-# Certifies a program of this size whose observed run ends with `status` and `value`.
+# Entry, status, value and spent fuel of the only run in a certificate.
+recorded_run() {
+  awk '/^entry / { entry = $2 }
+    /^run / { runs++; fuel = $2 }
+    /^end / { print entry, $2, $3, fuel - $4 }
+    END { if (runs != 1) print runs + 0, "runs" }' "$work/$1.cert"
+}
+
+# Certifies a program of this size whose first function runs, spends `fuel` units and ends
+# with `status` and `value`.
 certify() {
-  local name=$1 functions=$2 nodes=$3 status=$4 value=$5 wanted=$6 bytes
-  expect "$name.certificate" 0 "$root/build/jit-blood" certificate "$work/$name.blood" --observe
+  local name=$1 functions=$2 nodes=$3 status=$4 value=$5 fuel=$6 wanted=$7 bytes
+  shift 7
+  expect "$name.certificate" 0 jit certificate "$work/$name.blood" "$@" --observe
   cmp /dev/null "$work/$name.certificate.err"
   mv "$work/$name.certificate.out" "$work/$name.cert"
-  if [ "$(grep -c '^run ' "$work/$name.cert")" != 1 ] || [ "$(grep -c "^run [0-9]* [0-9]* $status $value " "$work/$name.cert")" != 1 ]; then
-    echo "$name: the certificate has no run with status $status and value $value"
+  if [ "$(recorded_run "$name")" != "0 $status $value $fuel" ]; then
+    echo "$name: the certificate records '$(recorded_run "$name")' instead of '0 $status $value $fuel'"
     return 1
   fi
   if ! has_size "$name" "$functions" "$nodes"; then
@@ -89,12 +117,12 @@ certify() {
     return 1
   fi
   if [ "$wanted" = accepted ]; then
-    expect "$name" 0 "$root/proof/.lake/build/bin/certify" "$work/$name.cert"
+    expect "$name" 0 checker "$work/$name.cert"
     bytes=$(awk '/^code / { print length($2) / 2 }' "$work/$name.cert")
     echo "certified $work/$name.cert: $bytes bytes, 1 runs" | cmp - "$work/$name.out"
     cmp /dev/null "$work/$name.err"
   else
-    expect "$name" 1 "$root/proof/.lake/build/bin/certify" "$work/$name.cert"
+    expect "$name" 1 checker "$work/$name.cert"
     echo "rejected $work/$name.cert: $wanted" | cmp - "$work/$name.err"
     cmp /dev/null "$work/$name.out"
   fi
@@ -103,7 +131,7 @@ certify() {
 example() {
   local wanted=$1 name=$2
   shift 2
-  returns "$name" "$wanted" "$root/build/jit-blood" run "$root/examples/$name.blood" "$@"
+  returns "$name" "$wanted" jit run "$root/examples/$name.blood" "$@"
 }
 
 example 25 primes 100
@@ -115,9 +143,13 @@ example 2 count_lines 7 --context "$work/three_lines.txt"
 printf '7\n\n' >"$work/empty_line.txt"
 example 1 count_lines 7 --context "$work/empty_line.txt"
 
+repeat body x 1000
+printf '%s' "$body" >"$work/thousand.txt"
+example 600 best_part 100 --context "$work/thousand.txt" --host "$root/examples/best_part_host.blood"
+
 refused() {
   local name=$1 wanted=$2
-  refuses "$name" "$work/$name.blood:$wanted" "$root/build/jit-blood" run "$work/$name.blood"
+  refuses "$name" "$work/$name.blood:$wanted" jit run "$work/$name.blood"
 }
 printf 'fn main() { }\n// \303(\n' >"$work/malformed.blood"
 refused malformed '2:5: the source is not valid UTF-8'
@@ -126,15 +158,43 @@ refused oversized '1:1: the source exceeds 1 MiB'
 printf 'fn assert(b: bool) { }\nfn main() { assert(false) }\n' >"$work/keyword.blood"
 refused keyword '1:4: `assert` is a keyword or an unsupported construct'
 
+echo 'fn main(n: u64) -> u64 { for i in 0..n { ask(i) }; n }' >"$work/requests.blood"
+refused requests '1:42: unknown function `ask`'
+echo 'fn ask(i: u64) { }' >"$work/silent.blood"
+certify requests 1 25 0 500 1001 accepted 500 --host "$work/silent.blood"
+expect most_requests 0 jit certificate "$work/requests.blood" 4096 --host "$work/silent.blood" --fuel 10000 --observe
+cmp /dev/null "$work/most_requests.err"
+sed '/^run /,$d' "$work/requests.cert" >"$work/most_requests.wanted"
+awk 'BEGIN {
+  print "run 10000 10000 - 4096"
+  for (i = 0; i < 4096; i++) printf "ask %d 0 %d\nanswer 0\n", 9998 - 2 * i, i
+  print "end 0 4096 1807"
+}' >>"$work/most_requests.wanted"
+cmp "$work/most_requests.wanted" "$work/most_requests.out"
+breaks_off too_many_requests 'a certificate records at most 4096 calls of host functions' jit certificate "$work/requests.blood" 4097 --host "$work/silent.blood" --observe
+expect many_requests 0 jit run "$work/requests.blood" 20000 --host "$work/silent.blood" --fuel 50000 --trace
+echo 20000 | cmp - "$work/many_requests.out"
+awk 'BEGIN { for (i = 0; i < 20000; i++) printf "ask %d 0 %d\nanswer 0\n", 49998 - 2 * i, i }' | cmp - "$work/many_requests.err"
+traps request_fuel fuel_exhausted jit run "$work/requests.blood" 5 --host "$work/silent.blood" --fuel 9
+echo 'fn ask(i: u64) { let _ = 7 / (3 - i) }' >"$work/divides.blood"
+traps host_trap division_by_zero jit run "$work/requests.blood" 9 --host "$work/divides.blood"
+echo 'fn ask(i: u64) { x }' >"$work/broken.blood"
+refuses broken_host "$work/broken.blood:1:18: unknown name \`x\`" jit run "$work/requests.blood" 9 --host "$work/broken.blood"
+echo 'fn ask(i: u64) { let a = i; let b = a; let c = b; let d = c; let e = d; let f = e; let g = f; let h = g; let j = h; let k = j; let l = k; let m = l; let _ = m }' >"$work/wide.blood"
+breaks_off wide_host 'cannot run `ask`: the call depth needs more stack memory than allowed' jit run "$work/requests.blood" 9 --host "$work/wide.blood" --stack 1
+returns unused_host 0 jit run "$work/requests.blood" 0 --host "$work/wide.blood" --stack 1
+echo 'fn ask(i: u64) { while true { } }' >"$work/endless.blood"
+traps host_fuel fuel_exhausted jit run "$work/requests.blood" 9 --host "$work/endless.blood" --fuel 1000
+
 output_to() {
   local target=$1
   shift
-  "$root/build/jit-blood" "$@" >&"$target"
+  jit "$@" >&"$target"
 }
 errors_to() {
   local target=$1
   shift
-  "$root/build/jit-blood" "$@" 2>&"$target"
+  jit "$@" 2>&"$target"
 }
 # Neither results nor messages can be written to `target`.
 undelivered() {
@@ -148,7 +208,7 @@ undelivered() {
   expect "$name.trap" 1 errors_to "$target" run "$root/examples/fib.blood" 10 --fuel 0
   cmp /dev/null "$work/$name.trap.out"
 }
-traps no_fuel fuel_exhausted "$root/build/jit-blood" run "$root/examples/fib.blood" 10 --fuel 0
+traps no_fuel fuel_exhausted jit run "$root/examples/fib.blood" 10 --fuel 0
 exec {full}>/dev/full
 undelivered full "$full"
 exec {closed}> >(exec true)
@@ -159,28 +219,28 @@ exec {full}>&- {closed}>&-
 in_megabytes() {
   local limit=$1
   shift
-  (ulimit -v $((limit * 1024)) && exec "$@")
+  (ulimit -v $((limit * 1024)) && "$@")
 }
 repeat sum +0 500000
 echo "fn main(b: u8) -> u8 { b$sum }" >"$work/chain.blood"
-refuses chain_memory "$work/chain.blood:1:24: this expression has too many operators" in_megabytes 128 "$root/build/jit-blood" run "$work/chain.blood" 1
+refuses chain_memory "$work/chain.blood:1:24: this expression has too many operators" in_megabytes 128 jit run "$work/chain.blood" 1
 repeat body 'b+=0;' 208000
 printf 'fn main() -> u8 {\n    let b: u8 = 0\n%s\n    b\n}\n' "$body" >"$work/large.blood"
-returns large_memory 0 in_megabytes 384 "$root/build/jit-blood" run "$work/large.blood" --depth 10
+returns large_memory 0 in_megabytes 384 jit run "$work/large.blood" --depth 10
 
 repeat sum +0 250
 repeat body "x=0$sum;" 2048
 echo "fn main() -> u8 { let x: u8 = 0;$body x }" >"$work/sums.blood"
-refuses sums_memory "$work/sums.blood:1:703579: the program is too large from here on" in_megabytes 384 "$root/build/jit-blood" run "$work/sums.blood" --depth 10
+refuses sums_memory "$work/sums.blood:1:703579: the program is too large from here on" in_megabytes 384 jit run "$work/sums.blood" --depth 10
 repeat body $'for i in 0..0 { }\n' 3200
 printf 'priv fn main() {\n    if false {\n%s    }\n    main()\n}\n' "$body" >"$work/frames.blood"
-refuses frames_refused 'the call depth needs more stack memory than allowed' in_megabytes 512 "$root/build/jit-blood" run "$work/frames.blood"
-traps frames_shallow call_depth_exceeded in_megabytes 512 "$root/build/jit-blood" run "$work/frames.blood" --depth 1000
+refuses frames_refused 'the call depth needs more stack memory than allowed' in_megabytes 512 jit run "$work/frames.blood"
+traps frames_shallow call_depth_exceeded in_megabytes 512 jit run "$work/frames.blood" --depth 1000
 
-returns executable_reads 55 setarch x86_64 --read-implies-exec "$root/build/jit-blood" run "$root/examples/fib.blood" 10
+returns executable_reads 55 timeout 120 setarch x86_64 --read-implies-exec "$root/build/jit-blood" run "$root/examples/fib.blood" 10
 
 in_one_megabyte_stack() {
-  (ulimit -s 1024 && exec "$@")
+  (ulimit -s 1024 && "$@")
 }
 repeat sum +1 998
 echo "fn main() -> u64 { 1$sum }" >"$work/chain_literal.blood"
@@ -193,7 +253,7 @@ repeat opened 'if x > 1 { ' 30
 repeat closed ' } else { 2 }' 30
 echo "fn main() -> u64 { let x: u64 = 2; ${opened}x$sum$closed }" >"$work/chain_nested.blood"
 run_with_small_stack() {
-  returns "$1" "$2" in_one_megabyte_stack "$root/build/jit-blood" run "$work/$1.blood"
+  returns "$1" "$2" in_one_megabyte_stack jit run "$work/$1.blood"
 }
 run_with_small_stack chain_literal 999
 run_with_small_stack chain_typed 999
@@ -202,12 +262,12 @@ run_with_small_stack chain_nested 802
 
 repeat sum +0 333
 echo "fn main() -> u8 { 1$sum }" >"$work/deepest.blood"
-certify deepest 1 1999 0 1 accepted
+certify deepest 1 1999 0 1 0 accepted
 echo "fn main() -> u8 { 1$sum+0 }" >"$work/too_deep.blood"
-refuses too_deep "$work/too_deep.blood:1:19: this function has an expression with too many operators" "$root/build/jit-blood" certificate "$work/too_deep.blood"
+refuses too_deep "$work/too_deep.blood:1:19: this function has an expression with too many operators" jit certificate "$work/too_deep.blood"
 repeat body 'b+=0;' 50000
 printf 'fn main() -> u8 {\n    let b: u8 = 0\n%s\n    b\n}\n' "$body" >"$work/shallow.blood"
-certify shallow 1 400004 0 0 accepted
+certify shallow 1 400004 0 0 0 accepted
 seq -f 'fn a%.0f() { }' 10000 >"$work/definitions.txt"
 repeat body $'z()\n' 30000
 printf 'fn main() {\n%s}\nfn z() { }\n' "$body" >"$work/functions.blood"
@@ -216,12 +276,12 @@ if [ "$(grep -c '^fn ' "$work/functions.blood")" != 10002 ]; then
   echo "functions: the program is incomplete"
   exit 1
 fi
-certify functions 10002 100002 0 0 accepted
+certify functions 10002 100002 0 0 30000 accepted
 if has_size shallow 10002 100002; then
   echo "has_size: another certificate has the size of functions"
   exit 1
 fi
 repeat sum ' + 1' 500
 echo "priv fn main() -> u64 { main()$sum }" >"$work/recursion.blood"
-certify recursion 1 1002 6 0 'the replay has no result, for example because its calls nest too deeply'
+certify recursion 1 1002 6 0 10000 'the replay has no result, for example because its calls nest too deeply'
 rm -r "$work"

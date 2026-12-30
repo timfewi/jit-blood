@@ -9,11 +9,9 @@ namespace BloodJit
 section
 variable {E : Env} {p : Prog} {K : Nat} {fr : Frame}
 
-def TrapAt (E : Env) (K : Nat) (tr : Trap) (fuel : Word) (m : Mach) : Prop :=
-  m.pc = trapPos tr ∧ m.regs .r15 = E.addr K ∧ m.regs .rbx = fuel
-
 theorem Here.trapped {t pos : Nat} {s : St} {m : Mach} (h : Here E K fr t pos s m) (tr : Trap) :
-    TrapAt E K tr s.fuel (m.goto (trapPos tr)) := ⟨rfl, h.rel.r15, h.rel.rbx⟩
+    HaltAt E K (.trap tr) s.fuel (m.goto (trapPos tr)) :=
+  ⟨⟨h.rel.r15, h.rel.rbx, h.rel.session.same (fun _ _ _ => rfl) rfl rfl⟩, rfl⟩
 
 /-- A conditional branch to a trap either traps or falls through without changing registers. -/
 theorem run_guard {t pos next : Nat} {s : St} {m : Mach} {c : Cond} {tr : Trap} {bad : Bool} {is}
@@ -21,7 +19,7 @@ theorem run_guard {t pos next : Nat} {s : St} {m : Mach} {c : Cond} {tr : Trap} 
     (at_ : At E pos (.jcc c (rel (trapPos tr) next) :: is)) (hn : next = pos + 6)
     (hc : c.holds m = some bad) :
     ∃ m', Reach E m m' ∧ m'.mem = m.mem ∧
-      if bad then TrapAt E K tr s.fuel m' else Here E K fr t (pos + 6) s m' ∧ m'.regs = m.regs := by
+      if bad then HaltAt E K (.trap tr) s.fuel m' else Here E K fr t (pos + 6) s m' ∧ m'.regs = m.regs := by
   cases bad with
   | true => exact ⟨_, jcc_taken at_ G.small hn h.pc hc (trapPos_lt tr), rfl, h.trapped tr⟩
   | false => exact ⟨_, jcc_skipped at_ h.pc hc, rfl, h.goto, rfl⟩
@@ -70,7 +68,7 @@ theorem sim_op {F : Labels} {t pos : Nat} {s : St} {m : Mach} (G : Global E p K)
     ∃ m', Reach E m m' ∧ m'.mem = m.mem ∧
       match op.eval (m.regs .rax) (m.regs .rcx) with
       | .ok w => Here E K fr t (pos + opLen op) s m' ∧ m'.regs .rax = w
-      | .error tr => TrapAt E K tr s.fuel m' := by
+      | .error tr => HaltAt E K (.trap tr) s.fuel m' := by
   have other : ∀ (d r : Reg) (v : Word), d = .rax ∨ d = .rcx ∨ d = .rdx →
       r ≠ .rax → r ≠ .rcx → r ≠ .rdx → (m.set d v).regs r = m.regs r := by
     intro d r v hd h1 h2 h3
@@ -83,7 +81,7 @@ theorem sim_op {F : Labels} {t pos : Nat} {s : St} {m : Mach} (G : Global E p K)
       (∀ r, r ≠ .rax → r ≠ .rcx → r ≠ .rdx → m₁.regs r = m.regs r) →
       m₁.cf = some bad → m₁.regs .rax = w →
       ∃ m', Reach E m m' ∧ m'.mem = m.mem ∧
-        if bad then TrapAt E K .overflow s.fuel m'
+        if bad then HaltAt E K (.trap .overflow) s.fuel m'
         else Here E K fr t (pos + 9) s m' ∧ m'.regs .rax = w := by
     intro i is m₁ bad w hs hat he hpc hmem hregs hcf hw
     have hat' := hat.tail
@@ -97,7 +95,7 @@ theorem sim_op {F : Labels} {t pos : Nat} {s : St} {m : Mach} (G : Global E p K)
   have divide : ∀ is, At E pos ([.test .rcx .rcx, .jcc .e (rel (trapPos .divZero) (pos + 9)),
         .alu .xor .rdx .rdx, .div .rcx] ++ is) →
       ∃ m', Reach E m m' ∧ m'.mem = m.mem ∧
-        if b = 0#64 then TrapAt E K .divZero s.fuel m'
+        if b = 0#64 then HaltAt E K (.trap .divZero) s.fuel m'
         else Here E K fr t (pos + 15) s m' ∧ m'.regs .rax = BitVec.ofNat 64 (a.toNat / b.toNat) ∧
           m'.regs .rdx = BitVec.ofNat 64 (a.toNat % b.toNat) := by
     intro is hat
@@ -145,7 +143,7 @@ theorem sim_op {F : Labels} {t pos : Nat} {s : St} {m : Mach} (G : Global E p K)
         .jcc .ae (rel (trapPos .shift) (pos + 19)), i] ++ is) →
       ∃ m', Reach E m m' ∧ m'.mem = m.mem ∧
         if b.toNat < 64 then Here E K fr t (pos + 22) s m' ∧ m'.regs .rax = f a b.toNat
-        else TrapAt E K .shift s.fuel m' := by
+        else HaltAt E K (.trap .shift) s.fuel m' := by
     intro i is f hs hexec hat
     have hat₁ : At E (pos + 10) _ := hat.tail
     have hat₂ : At E (pos + 13) _ := hat₁.tail

@@ -42,6 +42,7 @@ priv fn node_text(node: Node) -> str {
         .Brk => "brk"
         .Cont => "cont"
         .Call(function, arguments) => "call $function $arguments"
+        .Host(function, arguments) => "host $function $arguments"
         .ArgNil => "nil"
         .ArgCons(e, rest) => "cons $e $rest"
         .CndTerm(e) => "term $e"
@@ -63,7 +64,7 @@ priv fn push_hex(mut out: std.bytes.Bytes, data: [u8]) {
 /// with the verified compiler and compares every byte.
 pub fn certificate(p: Program, entry: u64, code: std.bytes.Bytes) -> str {
     let out = std.bytes.Bytes.with_capacity(2 * code.len() + 32 * p.nodes.len() + 256)
-    out.push_str("jit-blood 1\nentry $entry\n")
+    out.push_str("jit-blood 2\nentry $entry\n")
     for node in p.nodes {
         out.push_str(node_text(node))
         out.push_byte('\n')
@@ -77,18 +78,39 @@ pub fn certificate(p: Program, entry: u64, code: std.bytes.Bytes) -> str {
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
-/// One observed run for the comparison with the interpreter of the proof.
-pub fn observation(report: Report, arguments: [u64], context: [u8], fuel: u64, depth: u64) -> str {
-    let out = std.bytes.Bytes.with_capacity(2 * context.len() + 128)
-    let (status, value) = match report.outcome {
-        .Returned(value) => (0u64, value)
-        .Trapped(trap) => (trap.code(), 0u64)
-    }
-    out.push_str("run $fuel $depth $status $value ${report.fuel_left} ")
-    if context.len() == 0 { out.push_byte('-') } else { push_hex(mut out, context) }
-    for a in arguments {
-        out.push_str(" $a")
-    }
-    out.push_byte('\n')
+/// One line for certificates and traces with the fuel left, the function and the arguments.
+pub fn Request.record(request: Request) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("ask ${request.fuel_left} ${request.function}")
+    push_numbers(mut out, request.arguments)
     std.bytes.Bytes.into_str_lossy(move out)
+}
+
+/// A request to the host with its answer, or without one if the host stopped the run.
+pub struct Exchange { pub request: Request, pub answer: Option<u64> }
+
+/// One observed run for the comparison with the interpreter of the proof. There is no report
+/// if the host left the last request without an answer.
+pub fn observation(report: Option<Report>, exchanges: [Exchange], arguments: [u64], context: [u8], fuel: u64, depth: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(2 * context.len() + 64 * exchanges.len() + 128)
+    out.push_str("run $fuel $depth ")
+    if context.len() == 0 { out.push_byte('-') } else { push_hex(mut out, context) }
+    push_numbers(mut out, arguments)
+    for exchange in exchanges {
+        out.push_str(exchange.request.record())
+        if exchange.answer is .Some(answer) { out.push_str("answer $answer\n") }
+    }
+    if report is .Some(end) {
+        let (status, value) = match end.outcome {
+            .Returned(value) => (0u64, value)
+            .Trapped(trap) => (trap.code(), 0u64)
+        }
+        out.push_str("end $status $value ${end.fuel_left}\n")
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn push_numbers(mut out: std.bytes.Bytes, numbers: [u64]) {
+    for n in numbers { out.push_str(" $n") }
+    out.push_byte('\n')
 }

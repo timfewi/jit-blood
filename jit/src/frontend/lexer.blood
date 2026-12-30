@@ -43,6 +43,13 @@ priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
 
 priv fn is_name_part(c: u8) -> bool { is_name_start(c) || is_digit(c) }
 
+priv fn is_name(text: str) -> bool {
+    for i in 0..text.len() {
+        if !is_name_part(text.byte(i)) { return false }
+    }
+    is_name_start(peek(text, 0))
+}
+
 /// Byte at `i`, or zero past the end. A zero byte in the source is refused by the lexer.
 priv fn peek(source: str, i: u64) -> u8 { if i < source.len() { source.byte(i) } else { 0 } }
 

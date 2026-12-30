@@ -42,14 +42,33 @@ priv struct Signature {
     is_root: bool
 }
 
+priv fn HostFunction.is_supported(host: HostFunction) -> bool {
+    for ty in host.parameters {
+        if ty != .U64 && ty != .U8 && ty != .Bool { return false }
+    }
+    host.parameters.len() <= PARAMETER_LIMIT && (host.result == .U64 || host.result == .U8 || host.result == .Bool || host.result == .Unit)
+}
+
+/// The functions of a module as functions that another program can call.
+pub fn Module.host_functions(m: Module) -> Vec<HostFunction> {
+    [HostFunction { name: m.program.functions[i].name.clone(), parameters: m.parameters[i].clone(), result: m.results[i] } for i in 0..m.results.len()]
+}
+
 priv struct Binding { name: str, slot: u64, ty: Type, mutable: bool }
 
 @derive(Copy)
 priv struct Constant { ty: Type, value: u64 }
 
+/// A function that a program can call and its host answers. It takes and returns `u64`, `u8`
+/// and `bool` values, or it returns nothing. It belongs to the namespace of the program, so its
+/// name is a plain identifier. Blood starts programs at a `main` without parameters, so the
+/// program cannot call one.
+pub struct HostFunction { pub name: str, pub parameters: Vec<Type>, pub result: Type }
+
 /// A lowered source file. Parameter and result types are kept for the host.
 pub struct Module {
     priv program: Program
+    priv hosts: Vec<HostFunction>
     priv parameters: Vec<Vec<Type>>
     priv results: Vec<Type>
 }
@@ -63,6 +82,8 @@ priv struct Parser {
     signatures: Vec<Signature>
     constants: Vec<Constant>
     function_names: NameTable
+    hosts: Vec<HostFunction>
+    host_names: NameTable
     constant_names: NameTable
     program: Program
     bindings: Vec<Binding>
@@ -178,6 +199,7 @@ priv fn Parser.qualified_name(mut p: Parser) -> str fails { SourceError } {
 priv fn Parser.declare(mut p: Parser, is_private: bool) fails { SourceError } {
     let start = p.token()
     let name = p.name()?
+    if p.host_names.find(name) is .Some(_) { fail error_at(p.source, start.from, "`$name` is also a function of the host") }
     p.expect("(")?
     let params: Vec<Type> = []
     let names: Vec<str> = []
@@ -209,6 +231,7 @@ priv fn Parser.declare(mut p: Parser, is_private: bool) fails { SourceError } {
 priv fn Parser.declare_constant(mut p: Parser) fails { SourceError } {
     let at = p.token()
     let name = p.name()?
+    if p.host_names.find(name) is .Some(_) { fail error_at(p.source, at.from, "`$name` is also a function of the host") }
     p.expect(":")?
     let ty = p.type_name()?
     p.expect("=")?
@@ -394,15 +417,25 @@ priv fn Parser.find_binding(p: Parser, name: str) -> Option<u64> {
 }
 
 priv fn Parser.call(mut p: Parser, name: str, at: Token) -> Value fails { SourceError } {
-    let .Some(function) = p.function_names.find(name) else { fail error_at(p.source, at.from, "unknown function `$name`") }
-    if p.signatures[function].is_root { fail error_at(p.source, at.from, "a `main` without parameters starts the program and cannot be called unless it is `priv`") }
+    let own = p.function_names.find(name)
+    let host = p.host_names.find(name)
+    let (params, result) = if own is .Some(function) {
+        if p.signatures[function].is_root { fail error_at(p.source, at.from, "a `main` without parameters starts the program and cannot be called unless it is `priv`") }
+        (p.signatures[function].params.clone(), p.signatures[function].result)
+    } else if host is .Some(function) {
+        if name == "main" && p.hosts[function].parameters.is_empty() { fail error_at(p.source, at.from, "a `main` without parameters starts a program and cannot be called") }
+        if !p.hosts[function].is_supported() { fail error_at(p.source, at.from, "the host function `$name` needs unsupported types") }
+        (p.hosts[function].parameters.clone(), p.hosts[function].result)
+    } else {
+        fail error_at(p.source, at.from, "unknown function `$name`")
+    }
     p.expect("(")?
-    let count = p.signatures[function].params.len()
+    let count = params.len()
     let values: Vec<u64> = []
     let outer = p.angles
     p.angles = .Absent
     for i in 0..count {
-        let expected = p.signatures[function].params[i]
+        let expected = params[i]
         if expected == .Context {
             let argument = p.name()?
             let found = p.find_binding(argument)
@@ -426,8 +459,8 @@ priv fn Parser.call(mut p: Parser, name: str, at: Token) -> Value fails { Source
         i -= 1
         list = p.program.add(.ArgCons(values[i], list))
     }
-    let result = p.signatures[function].result
-    p.add(.Call(function, list), result)
+    let node: Node = if own is .Some(function) { .Call(function, list) } else { .Host(host ?? 0, list) }
+    p.add(node, result)
 }
 
 /// A declared constant or a limit from `std`, with or without the file's namespace.
@@ -1016,8 +1049,17 @@ pub fn decode(bytes: std.bytes.Bytes) -> str fails { SourceError } {
 
 /// Lowers a source file to the core language or refuses it with a position. This and
 /// `Module.image` need 1 MiB of native stack for the deepest accepted source.
-pub fn lower(source: str) -> Module fails { SourceError } {
+pub fn lower(source: str) -> Module fails { SourceError } { lower_with(source, [])? }
+
+/// Lowers a source file that may call `hosts` like its own functions.
+pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { SourceError } {
     check_length(source.len())?
+    let host_names = NameTable.new()
+    for host in hosts {
+        if !is_name(host.name) { fail SourceError { line: 1, column: 1, message: "the name of a host function is not a plain identifier" } }
+        host_names.add(host.name, 0)
+    }
+    if host_names.seal() is .Some(_) { fail SourceError { line: 1, column: 1, message: "two functions of the host have the same name" } }
     let tokens = tokenize(source)?
     let p = Parser {
         source: source.clone()
@@ -1027,8 +1069,10 @@ pub fn lower(source: str) -> Module fails { SourceError } {
         signatures: []
         constants: []
         function_names: NameTable.new()
+        hosts: hosts.clone()
+        host_names: move host_names
         constant_names: NameTable.new()
-        program: Program.new()
+        program: Program.new([host.parameters.len() for host in hosts])
         bindings: []
         slots: 0
         result: .Unit
@@ -1042,8 +1086,8 @@ pub fn lower(source: str) -> Module fails { SourceError } {
     for i in 0..p.signatures.len() {
         p.define(i)?
     }
-    let Parser { program, signatures, .. } = move p
+    let Parser { program, signatures, hosts: kept, .. } = move p
     let parameters = [s.params.clone() for s in signatures]
     let results = [s.result for s in signatures]
-    Module { program: move program, parameters, results }
+    Module { program: move program, hosts: move kept, parameters, results }
 }

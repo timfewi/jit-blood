@@ -4,8 +4,10 @@ import BloodJit.X86
 # Core language
 
 The language the front end lowers `.blood` source to, with a definitional
-interpreter. Fuel is part of the language: every loop iteration and every call
-consumes one unit, so each program has exactly one outcome.
+interpreter. Fuel is part of the language: every loop iteration, every call and every
+host call consumes one unit, so each program has exactly one outcome. The host is not
+modelled as a function. The interpreter takes the answers given so far and stops at the
+first request beyond them, so a statement about all lists of answers covers every host.
 -/
 
 namespace BloodJit
@@ -42,6 +44,7 @@ inductive Tm
   | brk
   | cont
   | call (f : Nat) (args : List Tm)
+  | host (f : Word) (args : List Tm)
 
 /-- Conditions compile to branches instead of materialized booleans. -/
 inductive Cnd
@@ -59,16 +62,31 @@ structure Fn where
 
 abbrev Prog := List Fn
 
+/-- `answers` are the results of future host calls, in order. -/
 structure St where
   locals : List Word
   fuel : Word
+  answers : List Word
+
+/-- Why a program stops before its end: a trap, or a host call without an answer. -/
+inductive Halt
+  | trap (t : Trap)
+  | ask (f : Word) (args : List Word)
+  deriving DecidableEq, Repr
+
+/-- The status word for a host call that waits for its answer. -/
+def askCode : Nat := 7
+
+def Halt.code : Halt → Nat
+  | trap t => t.code
+  | ask _ _ => askCode
 
 inductive Res
   | val (w : Word)
   | ret (w : Word)
   | brk
   | cont
-  | trap (t : Trap)
+  | halt (h : Halt)
 
 inductive ArgRes
   | vals (ws : List Word)
@@ -77,6 +95,13 @@ inductive ArgRes
 inductive CndRes
   | holds (b : Bool)
   | stop (r : Res)
+
+/-- The state in which a function body starts. -/
+def Fn.enter (fn : Fn) (args : List Word) (fuel : Word) (answers : List Word) : St :=
+  { locals := args ++ List.replicate (fn.locals - fn.arity) 0#64, fuel, answers }
+
+/-- The caller's state after a call that ended in `callee`. -/
+def St.after (caller callee : St) : St := { callee with locals := caller.locals }
 
 def ofBool (b : Bool) : Word := if b then 1#64 else 0#64
 
@@ -121,7 +146,7 @@ def eval (p : Prog) (ctx : List Byte) : Nat → Word → Tm → St → Option (R
       | some (.val w, s) =>
         match ctx[w.toNat]? with
         | some b => some (.val (b.setWidth 64), s)
-        | none => some (.trap .bounds, s)
+        | none => some (.halt (.trap .bounds), s)
       | r => r
     | .bin op x y =>
       match eval p ctx n d x s with
@@ -130,7 +155,7 @@ def eval (p : Prog) (ctx : List Byte) : Nat → Word → Tm → St → Option (R
         | some (.val b, s) =>
           match op.eval a b with
           | .ok w => some (.val w, s)
-          | .error t => some (.trap t, s)
+          | .error t => some (.halt (.trap t), s)
         | r => r
       | r => r
     | .set i e =>
@@ -149,7 +174,7 @@ def eval (p : Prog) (ctx : List Byte) : Nat → Word → Tm → St → Option (R
       | some (.stop r, s) => some (r, s)
       | none => none
     | .loop c b =>
-      if s.fuel = 0#64 then some (.trap .fuel, s)
+      if s.fuel = 0#64 then some (.halt (.trap .fuel), s)
       else
         match evalCnd p ctx n d c { s with fuel := s.fuel - 1#64 } with
         | some (.holds true, s) =>
@@ -176,20 +201,29 @@ def eval (p : Prog) (ctx : List Byte) : Nat → Word → Tm → St → Option (R
         if args.length = fn.arity then
           match evalArgs p ctx n d args s with
           | some (.vals ws, s) =>
-            if d = 0#64 then some (.trap .depth, s)
-            else if s.fuel = 0#64 then some (.trap .fuel, s)
+            if d = 0#64 then some (.halt (.trap .depth), s)
+            else if s.fuel = 0#64 then some (.halt (.trap .fuel), s)
             else
-              match eval p ctx n (d - 1#64) fn.body
-                  { locals := ws ++ List.replicate (fn.locals - fn.arity) 0#64, fuel := s.fuel - 1#64 } with
-              | some (.val w, s') => some (.val w, { s with fuel := s'.fuel })
-              | some (.ret w, s') => some (.val w, { s with fuel := s'.fuel })
-              | some (.brk, s') => some (.val 0#64, { s with fuel := s'.fuel })
-              | some (.cont, s') => some (.val 0#64, { s with fuel := s'.fuel })
-              | some (.trap t, s') => some (.trap t, { s with fuel := s'.fuel })
+              match eval p ctx n (d - 1#64) fn.body (fn.enter ws (s.fuel - 1#64) s.answers) with
+              | some (.val w, s') => some (.val w, s.after s')
+              | some (.ret w, s') => some (.val w, s.after s')
+              | some (.brk, s') => some (.val 0#64, s.after s')
+              | some (.cont, s') => some (.val 0#64, s.after s')
+              | some (.halt h, s') => some (.halt h, s.after s')
               | none => none
           | some (.stop r, s) => some (r, s)
           | none => none
         else none
+    | .host f args =>
+      match evalArgs p ctx n d args s with
+      | some (.vals ws, s) =>
+        if s.fuel = 0#64 then some (.halt (.trap .fuel), s)
+        else
+          match s.answers with
+          | [] => some (.halt (.ask f ws), { s with fuel := s.fuel - 1#64 })
+          | w :: rest => some (.val w, { s with fuel := s.fuel - 1#64, answers := rest })
+      | some (.stop r, s) => some (r, s)
+      | none => none
 
 def evalArgs (p : Prog) (ctx : List Byte) : Nat → Word → List Tm → St → Option (ArgRes × St)
   | 0, _, _, _ => none
@@ -231,20 +265,22 @@ end
 inductive Outcome
   | value (w : Word) (fuelLeft : Word)
   | trap (t : Trap) (fuelLeft : Word)
+  | ask (f : Word) (args : List Word) (fuelLeft : Word)
   deriving DecidableEq, Repr
 
-/-- Run function `f` of `p`. The initial call itself consumes neither fuel nor depth. -/
-def runFn (p : Prog) (ctx : List Byte) (f : Nat) (args : List Word) (fuel depth : Word) (n : Nat) :
-    Option Outcome :=
+/-- Run function `f` of `p` with the answers the host has given so far. The run ends at the
+first host call without an answer. The initial call itself consumes neither fuel nor depth. -/
+def runFn (p : Prog) (ctx : List Byte) (f : Nat) (args answers : List Word) (fuel depth : Word)
+    (n : Nat) : Option Outcome :=
   match p[f]? with
   | none => none
   | some fn =>
     if args.length = fn.arity then
-      match eval p ctx n depth fn.body
-          { locals := args ++ List.replicate (fn.locals - fn.arity) 0#64, fuel := fuel } with
+      match eval p ctx n depth fn.body (fn.enter args fuel answers) with
       | some (.val w, s) | some (.ret w, s) => some (.value w s.fuel)
       | some (.brk, s) | some (.cont, s) => some (.value 0#64 s.fuel)
-      | some (.trap t, s) => some (.trap t s.fuel)
+      | some (.halt (.trap t), s) => some (.trap t s.fuel)
+      | some (.halt (.ask h ws), s) => some (.ask h ws s.fuel)
       | none => none
     else none
 
@@ -261,6 +297,7 @@ def need : Tm → Nat
   | .ite c x y => max (needCnd c) (max (need x) (need y))
   | .loop c b => max (needCnd c) (need b)
   | .call _ args => needArgs args
+  | .host _ args => 1 + needArgs args
 
 def needArgs : List Tm → Nat
   | [] => 0

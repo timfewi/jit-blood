@@ -295,6 +295,27 @@ test "numbers in an if take their type from the outside or the left" {
     }
 }
 
+test "every way into the mapped code starts with endbr64" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let image = lower_with("fn main() -> u64 { ask(1, 2) }", host_functions())?.image("main")?
+            let loaded = load(image, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let bytes = std.ffi.MutPtr.from_raw<u8>(loaded.stubs)
+            for entry in [ADDRESS_STUB, STACK_POINTER_STUB, SHADOW_STACK_STUB, START_ENTRY, RESUME_ENTRY] {
+                assert bytes.read_at(entry) == 0xF3 && bytes.read_at(entry + 1) == 0x0F
+                assert bytes.read_at(entry + 2) == 0x1E && bytes.read_at(entry + 3) == 0xFA
+            }
+            for (entry, target) in [(START_ENTRY, 0u64), (RESUME_ENTRY, RESUME)] {
+                assert bytes.read_at(entry + 4) == 0xE9
+                let distance: u64 = 0
+                for i in 0..4 { distance |= bytes.read_at(entry + 5 + i).to_u64() << (8 * i) }
+                assert (loaded.stubs + entry + 9 + distance) & 0xFFFF_FFFF == (loaded.code + target) & 0xFFFF_FFFF
+            }
+        }
+    }
+}
+
 /// Machine code for the test below.
 /// `mov rax, [rdi]; mov rsi, [rdi+16]; mov rdx, [rdi+24]; mov r10, [rdi+32]; mov rdi, [rdi+8];
 /// syscall; ret` makes the system call that the block describes.
@@ -569,6 +590,149 @@ test "constants and limits can be converted" {
     }
 }
 
+const ASK: str = "ask"
+
+priv fn host_functions() -> Vec<HostFunction> {
+    [
+        HostFunction { name: ASK, parameters: [.U64, .U64], result: .U64 }
+        HostFunction { name: "byte", parameters: [.U8, .Bool], result: .U8 }
+        HostFunction { name: "ready", parameters: [], result: .Bool }
+        HostFunction { name: "emit", parameters: [.U8], result: .Unit }
+    ]
+}
+
+/// Runs `main` and writes every request as text. The host answers `ask` with the difference
+/// of its arguments, `byte` with its first argument, `ready` with true and `emit` with 9.
+priv fn conversation(source: str, arguments: [u64], fuel: u64, depth: u64, mut log: Vec<str>) -> Report needs { Memory, Code, std.Unsafe } fails { SourceError, std.os.Errno, UnknownEntry, Unsupported, BadArguments } {
+    let loaded = load(lower_with(source, host_functions())?.image("main")?, depth, STACK_LIMIT)?
+    defer release(move loaded)?
+    loaded.run_with(arguments, [7, 8], fuel) { request =>
+        log.push("${request.function} ${request.arguments} ${request.fuel_left}")
+        match request.function {
+            0 => request.arguments[0] - request.arguments[1]
+            1 => request.arguments[0]
+            2 => 1
+            _ => 9
+        }
+    }?
+}
+
+test "the host answers calls in the order of evaluation" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let log: Vec<str> = []
+            let nested = "fn main(ctx: [u8], x: u64) -> u64 { 100 * ask(ask(x, 1), ctx[0].to_u64()) + ask(x + 1, ctx.len()) }"
+            assert conversation(nested, [20], 5, 0, mut log)?.outcome == .Returned(1219)
+            assert log == ["0 [20, 1] 4", "0 [19, 7] 3", "0 [21, 2] 2"]
+            log.clear()
+            let typed = "fn main(x: u8) -> bool {\n    emit(x)\n    ready() && byte(x, !ready()) == x\n}"
+            assert conversation(typed, [255], 9, 0, mut log)?.outcome == .Returned(1)
+            assert log == ["3 [255] 8", "2 [] 7", "2 [] 6", "1 [255, 0] 5"]
+            log.clear()
+            let leaves = "fn main(x: u64) -> u64 { 1 + ask(x, if x > 3 { return 5 } else { 2 }) }"
+            assert conversation(leaves, [4], 9, 0, mut log)?.outcome == .Returned(5)
+            assert log.is_empty()
+            assert conversation(leaves, [3], 9, 0, mut log)?.outcome == .Returned(2)
+            assert log == ["0 [3, 2] 8"]
+        }
+    }
+}
+
+test "a host call keeps frames, locals and loops" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let log: Vec<str> = []
+            let recursive = "fn main(x: u64) -> u64 {\n    let y = x * 3\n    if x == 0 { return ask(9, 4) }\n    let below = main(x - 1)\n    y + ask(below, 1) + ask(y, x)\n}"
+            assert conversation(recursive, [3], 100, 3, mut log)?.outcome == .Returned(32)
+            assert log.len() == 7
+            log.clear()
+            let looping = "fn main(n: u64) -> u64 {\n    let total: u64 = 0\n    for i in 0..n {\n        if ask(i + 2, 2) == 3 { continue }\n        total += ask(i * 2, i)\n    }\n    total\n}"
+            assert conversation(looping, [6], 100, 0, mut log)?.outcome == .Returned(12)
+            assert log.len() == 11
+        }
+    }
+}
+
+test "a host call costs one unit of fuel and no depth" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let log: Vec<str> = []
+            let source = "fn main() -> u64 { ask(3, 1) + ask(9, 4) }"
+            let whole = conversation(source, [], 2, 0, mut log)?
+            assert whole.outcome == .Returned(7) && whole.fuel_left == 0
+            log.clear()
+            assert conversation(source, [], 1, 0, mut log)?.outcome == .Trapped(.Fuel)
+            assert log == ["0 [3, 1] 0"]
+        }
+    }
+}
+
+@derive(Copy)
+struct Stopped { at: u64 }
+
+test "answers are checked and the host can stop a run" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(x: u8) -> u8 {\n    emit(x)\n    byte(x, ready())\n}"
+            let loaded = load(lower_with(source, host_functions())?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let wide: Option<Report> = try loaded.run_with([1], [], FUEL) { request => if request.function == 1 { 256 } else { 1 } }
+            assert wide is .None
+            let vague: Option<Report> = try loaded.run_with([1], [], FUEL) { _ => 2 }
+            assert vague is .None
+            let stopped = try {
+                let _ = loaded.run_with([1], [], FUEL) { request => fail Stopped { at: request.function } }?
+                9u64
+            } catch {
+                Stopped { at } => at
+                BadArguments { .. } | Unsupported { .. } => 8
+            }
+            assert stopped == 3
+            let plain: Option<Report> = try loaded.run([1], [], FUEL)
+            assert plain is .None
+            assert loaded.run_with([1], [], FUEL) { request => if request.function == 1 { 255 } else { 1 } }?.outcome == .Returned(255)
+        }
+    }
+}
+
+priv fn host_refusal(source: str, hosts: Vec<HostFunction>) -> str {
+    match try lower_with(source, hosts) {
+        .Ok(_) => "accepted"
+        .Err(e) => "${e.line}:${e.column} ${e.message}"
+    }
+}
+
+test "programs that misuse host functions are refused" {
+    assert host_refusal("fn main() -> u64 { ask(1, 2) }", host_functions()) == "accepted"
+    assert host_refusal("namespace demo\nfn main() -> u64 { demo.ask(1, 2) }", host_functions()) == "accepted"
+    assert host_refusal("fn main() { emit(1) }\nfn ask() { }", host_functions()) == "2:4 `ask` is also a function of the host"
+    for source in ["fn main() -> u64 { ask(1) }", "fn main() -> u64 { ask(1, true) }", "fn main() -> bool { ask(1, 2) }", "fn main() { asks() }", "fn main() { ask }"] {
+        assert host_refusal(source, host_functions()) != "accepted"
+    }
+    let odd: Vec<HostFunction> = [HostFunction { name: "odd", parameters: [.Context], result: .U64 }, HostFunction { name: "none", parameters: [], result: .Never }]
+    assert host_refusal("fn main() { }", odd) == "accepted"
+    assert host_refusal("fn main(c: [u8]) -> u64 { odd(c) }", odd) == "1:27 the host function `odd` needs unsupported types"
+    assert host_refusal("fn main() { none() }", odd) == "1:13 the host function `none` needs unsupported types"
+    odd.push(HostFunction { name: "none", parameters: [], result: .U64 })
+    let started = "1:14 a `main` without parameters starts a program and cannot be called"
+    assert host_refusal("fn other() { main() }", lower("pub fn main() { }")?.host_functions()) == started
+    assert host_refusal("fn other() { main() }", lower("priv fn main() { }")?.host_functions()) == started
+    assert host_refusal("fn other() { main(1) }", lower("pub fn main(a: u64) { }")?.host_functions()) == "accepted"
+    for name in ["", "other.main", "api.read", "demo.ask", "2nd", "a b", "a\n", "ä"] {
+        let hosts: Vec<HostFunction> = [HostFunction { name: name.clone(), parameters: [], result: .Unit }]
+        assert host_refusal("fn main() { }", hosts) == "1:1 the name of a host function is not a plain identifier"
+    }
+    assert host_refusal("fn main() { }", odd) == "1:1 two functions of the host have the same name"
+}
+
+test "fuel pays for the way to the host" {
+    let source = "fn main() {\n    while true { emit(0) }\n}"
+    let image = lower_with(source, host_functions())?.image("main")?
+    let plain = lower("fn main() {\n    while true { }\n}")?.image("main")?
+    assert image.unit > SWITCH_BYTES && image.unit < SWITCH_BYTES + 200
+    assert (image.fuel_for(1_000_000) ?? 0) < (plain.fuel_for(1_000_000) ?? 0)
+}
+
 test "fuel follows the size of the code" {
     let small = lower("fn main() {\n    while true { }\n}")?.image("main")?
     let source = repeated("fn main(x: u64) {\n    let y = x\n    while true {\n", "        y ^= 1\n", "", "", "    }\n}", 50_000)
@@ -577,7 +741,7 @@ test "fuel follows the size of the code" {
     assert (small.fuel_for(budget) ?? 0) > 1_000_000
     let few = large.fuel_for(budget) ?? 0
     assert few > 0 && few < 1_000
-    assert (few + 1) * large.largest_function + WRAPPER_BYTES <= budget
+    assert (few + 1) * large.unit + WRAPPER_BYTES <= budget
     assert large.fuel_for(1_000) is .None
     provide { std.Unsafe } {
         provide { Memory, Code } {
@@ -595,7 +759,7 @@ priv fn assembles(p: Program) -> bool {
 
 /// A program whose function 0 has one parameter and `extra` as its body.
 priv fn with_body(extra: Node) -> Program {
-    let p = Program.new()
+    let p = Program.new([])
     let _ = p.add(.Lit(0))
     let _ = p.add(.CndTerm(0))
     let _ = p.add(.ArgNil)
@@ -616,6 +780,13 @@ test "malformed programs are refused by the code generator" {
     assert !assembles(with_body(.Call(0, 2)))
     assert !assembles(with_body(.Call(1, 2)))
     assert !assembles(with_body(.Call(0, 0)))
+    assert !assembles(with_body(.Host(0, 2)))
+    let asking = with_body(.Lit(1))
+    asking.hosts = [0, 1]
+    asking.functions[0].body = asking.add(.Host(0, 2))
+    assert assembles(asking)
+    asking.functions[0].body = asking.add(.Host(1, 2))
+    assert !assembles(asking)
     let p = with_body(.Lit(1))
     p.functions[0].locals = 0
     assert !assembles(p)
