@@ -67,15 +67,18 @@ test "an image needs the host functions of its program" {
     let reason = "the program and its host functions disagree"
     module.program.hosts[0] = 1
     assert image_refusal(module, "main") == reason
-    module.program.hosts = [2, 2, 0, 1, 1]
-    assert image_refusal(module, "main") == "none"
-    module.program.hosts = [2, 2, 0, 1, 2]
-    assert image_refusal(module, "main") == reason
-    module.program.hosts = [2, 2, 0, 1, 1, 1]
-    assert image_refusal(module, "main") == "none"
-    module.program.hosts = [2, 2, 0, 1, 1, 2]
-    assert image_refusal(module, "main") == reason
-    module.program.hosts = [2, 2, 0, 1, 1, 1, 1]
+    let known: Vec<u64> = [2, 2, 0, 1]
+    for arity in INTERNAL_REQUESTS {
+        module.program.hosts = known.clone()
+        assert image_refusal(module, "main") == "none"
+        known.push(arity)
+        module.program.hosts = known.clone()
+        assert image_refusal(module, "main") == "none"
+        module.program.hosts[known.len() - 1] = 3 - arity
+        assert image_refusal(module, "main") == reason
+    }
+    known.push(1)
+    module.program.hosts = known.clone()
     assert image_refusal(module, "main") == reason
     module.program.hosts = [2, 2, 0]
     assert image_refusal(module, "main") == reason

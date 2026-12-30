@@ -515,7 +515,7 @@ test "refusals name the position" {
     assert refusal("fn main() -> u64 { x }") == "1:20 unknown name `x`"
     assert refusal("fn main() -> u64 {\n    let x = 5\n    x\n}") == "2:13 give the number a type, for example `let x: u64 = 5`"
     assert refusal("fn main(x: u64) {\n    x = 1\n}") == "2:5 `x` cannot be assigned"
-    assert refusal("struct A { }") == "1:1 unsupported declaration; use fn or const"
+    assert refusal("enum A { B }") == "1:1 unsupported declaration; use fn, const or struct"
     assert refusal("fn main(x: u64) -> u64 { x / 0 }") == "1:30 this divisor is always zero"
     assert refusal("fn main(x: u64) -> u64 { x % (4 - (2 << 1)) }") == "1:30 this divisor is always zero"
 }
@@ -955,7 +955,7 @@ test "the host stack is found in the thread's own memory" {
 }
 
 test "tests and strings are refused" {
-    let message = "unsupported declaration; use fn or const"
+    let message = "unsupported declaration; use fn, const or struct"
     assert refusal("fn main() { }\ntest \"a\" { assert f(\"b\") }") == "2:1 $message"
     assert refusal("fn main() { }\ntest \"a\" { let = }") == "2:1 $message"
     assert refusal("fn main() { \"a\" }") == "1:13 expected (), found str"
@@ -1053,8 +1053,98 @@ test "an empty option holds no earlier content" {
             loaded.record(10)
             assert loaded.run([77], "", 100)?.outcome == .Returned(1)
             let exchanges = loaded.exchanges() ?? []
-            assert exchanges.len() == 2
-            for exchange in exchanges { assert exchange.arguments == [0] && exchange.answer == .Some(0) }
+            assert exchanges.len() == 2 && exchanges[0].answer == .Some(0) && exchanges[1].answer == .Some(0)
+            assert exchanges[0].function == 1 && exchanges[0].arguments == [0, 0]
+            assert exchanges[1].function == 2 && exchanges[1].arguments == [0]
+        }
+    }
+}
+
+test "errors carry their fields to the arm that names them" {
+    let program = """
+        struct Low { }
+        struct High { by: u64, even: bool, last: u8 }
+
+        fn check(n: u64) -> u64 fails { High, Low } {
+            if n < 10 { fail Low { } }
+            if n > 20 { fail High { last: (n % 256).to_u8(), by: n - 20, even: n % 2 == 0 } }
+            n
+        }
+
+        fn sum(a: u64, b: u64) -> u64 fails { High, Low } { check(a)? + check(b)? }
+
+        fn main(a: u64, b: u64) -> u64 {
+            sum(a, b) catch {
+                Low { } => 1
+                High { by, even: true, .. } => by
+                High { by, last, .. } => by * 1000 + last.to_u64()
+            }
+        }
+
+        """
+    assert refusal(program).contains("is a keyword")
+    let bound = program.replace("even: true, .. } => by", "even, .. } if even => by")
+    assert refusal(bound).ends_with("expected `=>`")
+    let accepted = program.replace("        High { by, even: true, .. } => by\n", "")
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in [(10u64, 20u64, 30u64), (9, 30, 1), (30, 9, 10_030), (20, 277, 257_021)] {
+                let (a, b, expected) = case
+                assert outcome(accepted, [a, b])? == .Returned(expected)
+            }
+        }
+    }
+}
+
+test "only the words that a caller needs cost fuel" {
+    let program = "struct At { a: u64, b: u64 }\nfn get(n: u64) -> u64 fails { At } { if n > 1 { fail At { b: n, a: n + 1 } }\nn }\nfn pass(n: u64) -> u64 fails { At } { get(n)? }\nfn main(n: u64) -> u64 { pass(n) catch { ARM } }"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in [("At { a, b } => a * 10 + b", 5u64, 65u64, 4u64), ("At { b, .. } => b", 5, 5, 3), ("_ => 7", 5, 7, 2), ("_ => 7", 1, 1, 4)] {
+                let (arm, n, expected, requests) = case
+                let loaded = load(lower(program.replace("ARM", arm))?.image("main")?, 10, 1_048_576)?
+                defer release(move loaded)?
+                loaded.record(10)
+                let end = loaded.run([n], "", 100)?
+                assert end.outcome == .Returned(expected) && end.fuel_left == 98 - requests
+                assert (loaded.exchanges() ?? []).len() == requests
+            }
+        }
+    }
+}
+
+test "a function that can fail neither starts a program nor answers one" {
+    let source = "fn half(n: u64) -> u64 fails { std.NotFound } { if n % 2 == 1 { fail std.NotFound { } }\nn / 2 }\nfn main(n: u64) -> u64 { half(n) ?? 0 }"
+    let module = lower(source)?
+    let reason = try { let _ = module.image("half")?; "none" } catch {
+        UnknownEntry { .. } => "no function"
+        Unsupported { reason } => reason
+    }
+    assert reason == "an entry function cannot fail; handle the errors inside of it"
+    let _ = module.image("main")?
+    assert host_refusal("fn start(n: u64) -> u64 { half(n) }", module.host_functions()).ends_with("the host function `half` needs unsupported types")
+}
+
+test "`parse_u64` reads numbers like `std.num`" (seed: u64, bytes: [u8; 6], zeros: u64) {
+    let program = "fn main(s: str) -> u64 { std.num.parse_u64(s) catch { std.Malformed { at } => 1000 + at, std.Overflow { } => 2000 } }"
+    let digits = [48 + b % 11 for b in bytes]
+    let short = "${seed >> (zeros % 64)}"
+    let padding = std.text.join(["0" for _ in 0..zeros % 30], "")
+    let long = "$seed$zeros"
+    let cut = bytes[0].to_u64() % (long.len() + 1)
+    let odd = ["_", "x", "+", " ", "/"][bytes[1].to_u64() % 5].clone()
+    let near = "184467440737095516${zeros % 100}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(program)?.image("main")?, 10, 1_048_576)?
+            defer release(move loaded)?
+            for text in [long[..cut].clone(), "${long[..cut]}$odd", "${long[..cut]}$odd${long[cut..]}", "$near", "+$near", "0$near", "$near$odd", "$near${bytes[2] % 10}$odd", std.text.from_utf8(digits)?, short.clone(), "+$short", "$padding$short", "$short${zeros % 10}", "$short:", "", "+", "++1", "1_2", "18446744073709551616x", "18446744073709551615", "18446744073709551616", "99999999999999999999x", "1844674407370955161x"] {
+                let expected = std.num.parse_u64(text) catch {
+                    std.Malformed { at } => 1000 + at
+                    std.Overflow { } => 2000
+                }
+                assert loaded.run([], text, 10_000)?.outcome == .Returned(expected)
+            }
         }
     }
 }

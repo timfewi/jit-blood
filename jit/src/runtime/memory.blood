@@ -88,8 +88,8 @@ pub linear struct Loaded {
     priv texts: std.bytes.Bytes
     /// Texts that the host answered during the current run.
     priv answers: std.bytes.Bytes
-    /// The word that the program gave away last, see `Parser.handed`.
-    priv kept: u64
+    /// The words that the program gave away, see `Parser.given`.
+    priv registers: Vec<u64>
     priv exchanges: Vec<Exchange>
     /// Number of exchanges to keep.
     priv exchange_limit: u64
@@ -184,7 +184,7 @@ pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory
     Loaded {
         texts: image.texts.clone()
         answers: std.bytes.Bytes.new()
-        kept: 0
+        registers: []
         exchanges: []
         exchange_limit: 0
         is_truncated: false
@@ -272,7 +272,7 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
         fail BadArguments { reason: "the context overlaps the memory of the program" }
     }
     loaded.answers.clear()
-    loaded.kept = 0
+    loaded.registers = [0 for _ in 0..REGISTERS]
     loaded.exchanges.clear()
     loaded.is_truncated = false
     block.write_at(7, address)
@@ -289,9 +289,10 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
         let word = if function == loaded.hosts.len() {
             loaded.answers.byte(words[0] - ANSWERS).to_u64()
         } else if function == loaded.hosts.len() + 1 {
-            let before = loaded.kept
-            loaded.kept = words[0]
-            before
+            loaded.registers[words[0]] = words[1]
+            0
+        } else if function == loaded.hosts.len() + 2 {
+            loaded.registers[words[0]]
         } else {
             let texts: Vec<[u8]> = []
             for i in 0..words.len() {
@@ -317,12 +318,11 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
 }
 
 /// The arguments of a waiting program for a host function. Behind the functions of the host
-/// follow one that returns a byte of its answers and one that keeps a word. The last argument lies right above the
-/// return address.
+/// follow the `INTERNAL_REQUESTS`. The last argument lies right above the return address.
 priv fn Loaded.asked(loaded: Loaded, function: u64) -> Vec<u64> needs { std.Unsafe } {
     let block = std.ffi.MutPtr.from_raw<u64>(loaded.block)
     let top = std.ffi.MutPtr.from_raw<u64>(block.read_at(13))
-    let count = if function >= loaded.hosts.len() { 1 } else { loaded.hosts[function].parameters.len() }
+    let count = if function >= loaded.hosts.len() { INTERNAL_REQUESTS[function - loaded.hosts.len()] } else { loaded.hosts[function].parameters.len() }
     [top.read_at(count - i) for i in 0..count]
 }
 

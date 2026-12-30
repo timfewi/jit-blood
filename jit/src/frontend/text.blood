@@ -13,7 +13,7 @@ pub fn packed(address: u64, length: u64) -> u64 { address << 32 | length }
 /// Address and length of a text.
 pub fn unpacked(word: u64) -> (u64, u64) { (word >> 32, word & LENGTH) }
 
-/// The functions of `std.bytes` that programs can call.
+/// The functions of `std.bytes` that programs can call. The library also has `std.num.parse_u64`.
 const LIBRARY_NAMES: [str; 13] = ["rfind", "rfind_byte", "eq", "starts_with", "ends_with", "find_byte", "find", "count_byte", "trim_ascii", "trim_ascii_start", "trim_ascii_end", "next_line", "is_space"]
 
 pub fn is_library_name(name: str) -> bool {
@@ -113,6 +113,20 @@ pub const LIBRARY: str = """
         let next = if end < d.len() { end + 1 } else { end }
         if end > at && d[end - 1] == 13 { end -= 1 }
         end << 32 | next
+    }
+    fn parse_u64(s: str) -> u64 fails { std.Malformed, std.Overflow } {
+        let d: [u8] = s
+        let at: u64 = if d.len() > 0 && d[0] == 43 { 1 } else { 0 }
+        if at == d.len() { fail std.Malformed { at } }
+        let n: u64 = 0
+        for c in d[at..] {
+            if c < 48 || c > 57 { fail std.Malformed { at } }
+            let digit = (c - 48).to_u64()
+            if n > (18446744073709551615 - digit) / 10 { fail std.Overflow {} }
+            n = n * 10 + digit
+            at += 1
+        }
+        n
     }
 
     """
