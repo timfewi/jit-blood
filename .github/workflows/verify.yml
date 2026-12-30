@@ -3,7 +3,7 @@ name: Verify
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", LICENSE]
+    paths: ["proof/**", flake.nix, flake.lock]
   pull_request:
   workflow_dispatch:
 
@@ -22,23 +22,37 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Look for changes that need the checks
+        id: changes
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+          rest=$(grep -vE '^([A-Za-z0-9_/.-]+\.md|LICENSE|licenses/[A-Za-z0-9_.-]+\.txt|\.editorconfig|\.gitignore)$' <<<"$changed" || [ $? = 1 ])
+          if [ -n "$changed" ] && [ -z "$rest" ]; then echo "skip=true" >>"$GITHUB_OUTPUT"; fi
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        if: steps.changes.outputs.skip != 'true'
         with:
           enable_kvm: false
       - name: Identify the proof and its tools
+        if: steps.changes.outputs.skip != 'true'
         id: proof
         shell: bash
         run: |
           id=$(git ls-tree HEAD proof flake.nix flake.lock | sha256sum | cut -d ' ' -f 1)
           echo "id=$id" >>"$GITHUB_OUTPUT"
       - name: Restore the built proof
+        if: steps.changes.outputs.skip != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: proof/.lake
           key: proof-${{ steps.proof.outputs.id }}
       - name: Load the tools
+        if: steps.changes.outputs.skip != 'true'
         run: nix develop --command true
       - name: Verify
+        if: steps.changes.outputs.skip != 'true'
         run: nix develop --command just verify
         env:
           JOBS: 4
