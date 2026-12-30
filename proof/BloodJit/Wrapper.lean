@@ -207,21 +207,21 @@ theorem run_answer {m : Mach} {r : Reply} {rest : List Reply} {left depth frame 
     show (m₁.write (K + 12) r.value).mem k = _
     simp only [Mach.write, h3, ite_false]
     exact mem₁ k h2 h1
-  have a₀ : At E 306 (saveCode ++ _) := G.resumeAt
+  have a₀ : At E 321 (saveCode ++ _) := G.resumeAt
   obtain ⟨m₃, r₃, pc₃, session₃, rdi₃, r12₃, r13₃, rbx₃, r14₃, r15₃, mem₃, replies₃⟩ :=
     run_save G (m := m₂) a₀ rfl rdi rfl
       (by rw [mem₂ _ (by omega) (by omega) (by omega)]; exact session.ctxPtr)
       (by rw [mem₂ _ (by omega) (by omega) (by omega)]; exact session.ctxLen) away
       (fun s hs => session.replies s (by rw [hr]; exact List.mem_cons_of_mem _ hs))
-  have a₁ : At E 386 [_, _, _, _] := a₀.right
-  have a₂ : At E 393 _ := a₁.tail
-  have a₃ : At E 400 _ := a₂.tail
-  have a₄ : At E 407 _ := a₃.tail
+  have a₁ : At E 401 [_, _, _, _] := a₀.right
+  have a₂ : At E 408 _ := a₁.tail
+  have a₃ : At E 415 _ := a₂.tail
+  have a₄ : At E 422 _ := a₃.tail
   have cell₃ : ∀ k, K + 7 ≤ k → k ≠ K + 9 → k ≠ K + 11 → k ≠ K + 12 → m₃.mem k = m.mem k :=
     fun k h1 h2 h3 h4 => by rw [mem₃ k (.inr h1), mem₂ k h2 h3 h4]
-  let q₁ := (m₃.set .rbp (m₃.mem (K + 14))).goto 393
-  let q₂ := (q₁.set .rsp (m₃.mem (K + 13))).goto 400
-  let q₃ := (q₂.set .rax (m₃.mem (K + 12))).goto 407
+  let q₁ := (m₃.set .rbp (m₃.mem (K + 14))).goto 408
+  let q₂ := (q₁.set .rsp (m₃.mem (K + 13))).goto 415
+  let q₃ := (q₂.set .rax (m₃.mem (K + 12))).goto 422
   have s₁ : Reach E m₃ q₁ := run_load G (b := .rdi) (i := 14) (by decide) pc₃ rdi₃ a₁
   have s₂ : Reach E q₁ q₂ := run_load G (b := .rdi) (q := q₁) (i := 13) (by decide) rfl rdi₃ a₂
   have s₃ : Reach E q₂ q₃ := run_load G (b := .rdi) (q := q₂) (i := 12) (by decide) rfl rdi₃ a₃

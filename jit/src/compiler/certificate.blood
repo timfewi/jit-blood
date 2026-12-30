@@ -41,6 +41,7 @@ priv fn node_text(node: Node) -> str {
         .Ret(e) => "ret $e"
         .Brk => "brk"
         .Cont => "cont"
+        .Stop(trap) => "stop ${trap.code()}"
         .Call(function, arguments) => "call $function $arguments"
         .Host(function, arguments) => "host $function $arguments"
         .ArgNil => "nil"
@@ -60,11 +61,35 @@ priv fn push_hex(mut out: std.bytes.Bytes, data: [u8]) {
     }
 }
 
+/// Largest program for the checker, which counts a node again at each place that uses it.
+const EXTENT_LIMIT: u64 = 16_777_216
+
+/// Whether the checker reads the program. It wants every node within the limits, also an unused
+/// one. The front end shares only variables, numbers and lists of one of them, so its programs
+/// always pass.
+pub fn Program.is_certifiable(p: Program) -> bool {
+    let extents: Vec<u64> = Vec.with_capacity(p.nodes.len())
+    for i in 0..p.nodes.len() {
+        let extent: u64 = 1
+        for child in children(p.nodes[i]) {
+            if child is .Some(c) { extent += extents[c] }
+        }
+        if extent > EXTENT_LIMIT || p.depths[i] > DEPTH_LIMIT { return false }
+        extents.push(extent)
+    }
+    let total: u64 = 0
+    for f in p.functions {
+        total += extents[f.body] + 1
+        if total > EXTENT_LIMIT { return false }
+    }
+    true
+}
+
 /// Program and machine code as text for `proof/Certify.lean`, which recomputes the code
 /// with the verified compiler and compares every byte.
 pub fn certificate(p: Program, entry: u64, code: std.bytes.Bytes) -> str {
     let out = std.bytes.Bytes.with_capacity(2 * code.len() + 32 * p.nodes.len() + 256)
-    out.push_str("jit-blood 2\nentry $entry\n")
+    out.push_str("jit-blood 3\nentry $entry\n")
     for node in p.nodes {
         out.push_str(node_text(node))
         out.push_byte('\n')
@@ -78,16 +103,40 @@ pub fn certificate(p: Program, entry: u64, code: std.bytes.Bytes) -> str {
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
-/// One line for certificates and traces with the fuel left, the function and the arguments.
-pub fn Request.record(request: Request) -> str {
+/// One line with the fuel left, the function and the arguments, whose types are `parameters`. A
+/// text is written as `x` and two hexadecimal digits for each byte.
+pub fn Request.trace(request: Request, parameters: [Type]) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("ask ${request.fuel_left} ${request.function}")
-    push_numbers(mut out, request.arguments)
+    for i in 0..request.arguments.len() {
+        out.push_byte(' ')
+        if parameters[i].is_text() { push_text(mut out, request.text(i)) } else { out.push_u64(request.arguments[i]) }
+    }
+    out.push_byte('\n')
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
-/// A request to the host with its answer, or without one if the host stopped the run.
-pub struct Exchange { pub request: Request, pub answer: Option<u64> }
+/// One line with the answer to a request, zero if there is only the fact that the host is done.
+pub fn Answer.trace(answer: Answer) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("answer ")
+    match answer {
+        .Done => out.push_byte('0')
+        .Number(value) => out.push_u64(value)
+        .Text(text) => push_text(mut out, text)
+    }
+    out.push_byte('\n')
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+priv fn push_text(mut out: std.bytes.Bytes, text: [u8]) {
+    out.push_byte('x')
+    push_hex(mut out, text)
+}
+
+/// What the program and the runtime exchanged at one request, as the machine sees it: a text is
+/// a packed word. There is no answer if the host stopped the run.
+pub struct Exchange { pub function: u64, pub arguments: Vec<u64>, pub fuel_left: u64, pub answer: Option<u64> }
 
 /// One observed run for the comparison with the interpreter of the proof. There is no report
 /// if the host left the last request without an answer.
@@ -97,7 +146,8 @@ pub fn observation(report: Option<Report>, exchanges: [Exchange], arguments: [u6
     if context.len() == 0 { out.push_byte('-') } else { push_hex(mut out, context) }
     push_numbers(mut out, arguments)
     for exchange in exchanges {
-        out.push_str(exchange.request.record())
+        out.push_str("ask ${exchange.fuel_left} ${exchange.function}")
+        push_numbers(mut out, exchange.arguments)
         if exchange.answer is .Some(answer) { out.push_str("answer $answer\n") }
     }
     if report is .Some(end) {

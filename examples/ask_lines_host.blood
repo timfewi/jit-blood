@@ -1,0 +1,7 @@
+namespace examples.ask_lines
+
+/// Stands in for a model that reads a message. Returns the part before the first colon.
+pub fn explain(message: [u8]) -> [u8] {
+    if message.is_empty() { return "an error without a message" }
+    message[..message.find_byte(0, message.len(), ':')]
+}

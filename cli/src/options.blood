@@ -33,8 +33,10 @@ pub const USAGE: str = """
     Each call and each start of a loop pass costs one unit of fuel, also the last check of
     a condition. Programs with larger functions get less fuel by default.
     --depth limits nested calls and --stack their memory, 256 MiB unless given.
-    --trace reports every call of a function of the host with its answer, as in certificates.
-    --observe runs the code and records the outcome in the certificate.
+    --trace reports every call of a function of the host with its answer, like certificates
+    do. It writes a text as x and hexadecimal digits, a certificate as the machine word.
+    --observe runs the code and records the outcome in the certificate. If a function of
+    the host traps, the record ends with its call and does not tell the trap.
 
     """
 
@@ -64,6 +66,7 @@ pub fn parse_options(words: [str]) -> Options fails { Usage } {
         } else if word == "--trace" {
             options.trace = true
         } else if word == "--observe" {
+            if command != .Certificate { fail Usage { reason: "`--observe` belongs to the command `certificate`" } }
             options.observe = true
         } else if word.starts_with("--") {
             if i == words.len() { fail Usage { reason: "`$word` needs a value" } }

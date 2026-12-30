@@ -3,12 +3,22 @@
 namespace jit_blood_cli.fuzz
 
 @derive(Copy, Eq)
-priv enum Kind { U64, U8, Bool }
+priv enum Kind {
+    U64
+    U8
+    Bool
+    Bytes
+    Text
+    /// A local `str`, whose text cannot leave its block.
+    Name
+    /// A `[u8]` that shows the text of such a `str`.
+    Shown
+}
 
 @derive(Copy)
 priv struct Variable { id: u64, kind: Kind, mutable: bool }
 
-priv struct Callable { name: str, params: Vec<Kind>, result: Kind, context: bool }
+priv struct Callable { name: str, params: Vec<Kind>, result: Kind }
 
 priv struct Generator {
     state: u64
@@ -21,10 +31,12 @@ priv struct Generator {
     /// True inside a `while` condition, where `continue` could loop forever.
     condition: bool
     result: Kind
-    context: bool
     statements: u64
-    /// True for functions of the host, which see neither the context nor the constants.
+    /// True for functions of the host, which do not see the constants.
     apart: bool
+    /// Number of enclosing operands that must not assign a `[u8]` variable, because one is
+    /// read before them.
+    calm: u64
 }
 
 priv fn Generator.next(mut g: Generator) -> u64 {
@@ -39,9 +51,10 @@ priv fn Generator.pick(mut g: Generator, n: u64) -> u64 { (g.next() >> 11) % n }
 priv fn Generator.chance(mut g: Generator, percent: u64) -> bool { g.pick(100) < percent }
 
 priv fn Generator.kind(mut g: Generator) -> Kind {
-    match g.pick(10) {
+    match g.pick(12) {
         0 | 1 => .U8
         2 | 3 => .Bool
+        4 | 5 => .Bytes
         _ => .U64
     }
 }
@@ -51,6 +64,8 @@ priv fn kind_name(k: Kind) -> str {
         .U64 => "u64"
         .U8 => "u8"
         .Bool => "bool"
+        .Bytes | .Shown => "[u8]"
+        .Text | .Name => "str"
     }
 }
 
@@ -61,7 +76,19 @@ priv fn Generator.literal(mut g: Generator, k: Kind) -> str {
         .Bool => if g.chance(50) { "true" } else { "false" }
         .U8 => "${g.pick(256)}u8"
         .U64 => if g.chance(20) { "${EDGES[g.pick(EDGES.len())]}u64" } else { "${g.pick(40)}u64" }
+        .Bytes | .Shown => if g.chance(50) { "b\"${g.piece()}${g.pieces(3)}\"" } else { "\"${g.pieces(4)}\"" }
+        .Text | .Name => "\"${g.pieces(4)}\""
     }
+}
+
+const PIECES: [str; 12] = ["a", "b", "ab", ",", " ", "\\n", "\\r\\n", "\\t", "\\x41", "\\\\", "a,b", "{x}"]
+
+/// Part of a string or byte string. The few different ones often match each other.
+priv fn Generator.piece(mut g: Generator) -> str { PIECES[g.pick(PIECES.len())].clone() }
+
+priv fn Generator.pieces(mut g: Generator, limit: u64) -> str {
+    let parts = [g.piece() for _ in 0..g.pick(limit + 1)]
+    std.text.join(parts, "")
 }
 
 priv fn Generator.variable(mut g: Generator, k: Kind, mutable: bool) -> Option<u64> {
@@ -74,7 +101,11 @@ priv fn Generator.leaf(mut g: Generator, k: Kind) -> str {
     if g.chance(75) {
         if g.variable(k, false) is .Some(id) { return "v$id" }
     }
-    if k == .U64 && g.context && g.chance(20) { return "ctx.len()" }
+    if k == .U64 && g.chance(20) {
+        if g.variable(.Bytes, false) is .Some(id) { return "v$id.len()" }
+    }
+    if k == .Bytes { return g.viewed() }
+    if k == .Text { return if g.apart || g.result == .Bytes || g.chance(50) { g.literal(k) } else { "NAME" } }
     if g.chance(25) && !g.apart {
         return match k {
             .U64 => match g.pick(4) {
@@ -88,18 +119,99 @@ priv fn Generator.leaf(mut g: Generator, k: Kind) -> str {
                 1 => "WORD.to_u8()"
                 _ => "std.u8.MAX"
             }
-            .Bool => "FLAG"
+            _ => "FLAG"
         }
     }
     g.literal(k)
 }
 
+/// A simple expression of the type `[u8]`, so no plain string.
+priv fn Generator.viewed(mut g: Generator) -> str {
+    if g.variable(.Bytes, false) is .Some(id) { return "v$id" }
+    if g.apart { "std.bytes.trim_ascii(${g.literal(.Text)})" } else { "BYTES" }
+}
+
+/// A text where Blood knows that a `[u8]` belongs, so that strings also fit. Only a declared
+/// type allows branches with different kinds of text.
+priv fn Generator.given(mut g: Generator, depth: u64, declared: bool) -> str {
+    if declared && depth > 0 && g.chance(20) {
+        let c = g.expression(.Bool, depth - 1)
+        return "if $c { ${g.given(depth - 1, true)} } else { ${g.given(depth - 1, true)} }"
+    }
+    match g.pick(6) {
+        0 => g.literal(.Bytes)
+        1 => if g.variable(.Text, false) is .Some(id) { "v$id" } else { g.literal(.Text) }
+        _ => g.expression(.Bytes, depth)
+    }
+}
+
+/// A `str` whose text is only compared.
+priv fn Generator.name(mut g: Generator) -> str { if g.variable(.Name, false) is .Some(id) { "v$id" } else { g.leaf(.Text) } }
+
+/// An expression for a declared variable or a result.
+priv fn Generator.declared(mut g: Generator, k: Kind, depth: u64) -> str { if k == .Bytes { g.given(depth, true) } else { g.expression(k, depth) } }
+
+/// A position in the text `v`, which lies inside or at the end unless it is risky.
+priv fn Generator.position(mut g: Generator, v: str, depth: u64) -> str {
+    let at = g.expression(.U64, depth)
+    if g.chance(5) { at } else { "($at) % ($v.len() | 1)" }
+}
+
+priv fn Generator.bytes(mut g: Generator, depth: u64) -> str {
+    g.calm += 1
+    defer g.calm -= 1
+    let v = g.viewed()
+    match g.pick(7) {
+        0 | 1 => "$v[${g.position(v, depth - 1)}..]"
+        2 => "$v[..${g.position(v, depth - 1)}]"
+        3 => "$v[${g.pick(3)}..${if g.chance(70) { "$v.len()" } else { g.position(v, depth - 1) }}]"
+        4 => "$v[..=${g.position(v, depth - 1)}]"
+        5 => "${g.expression(.Bytes, depth - 1)}.trim_ascii${if g.chance(50) { "" } else if g.chance(50) { "_start" } else { "_end" }}()"
+        _ => "std.bytes.trim_ascii(${g.given(depth - 1, false)})"
+    }
+}
+
+/// A search in a text, whose limits can break the contract of the function.
+priv fn Generator.search(mut g: Generator, depth: u64) -> str {
+    g.calm += 1
+    defer g.calm -= 1
+    let v = g.viewed()
+    match g.pick(5) {
+        0 => "$v.count_byte(${g.expression(.U8, depth - 1)})"
+        1 | 2 => "$v.find_byte(${g.limits(v, depth)}, ${if g.chance(50) { "','" } else { g.expression(.U8, depth - 1) }})"
+        _ => "$v.find(${g.limits(v, depth)}, ${g.given(depth - 1, false)})"
+    }
+}
+
+priv fn Generator.limits(mut g: Generator, v: str, depth: u64) -> str {
+    match g.pick(6) {
+        0 => "${g.position(v, depth - 1)}, ${g.position(v, depth - 1)}"
+        1 | 2 => "0, ${g.position(v, depth - 1)}"
+        _ => "${g.position(v, depth - 1)}, $v.len()"
+    }
+}
+
+priv fn Generator.question(mut g: Generator, depth: u64) -> str {
+    g.calm += 1
+    defer g.calm -= 1
+    let shown = g.variable(.Shown, false)
+    let v = if shown is .Some(id) && g.chance(50) { "v$id" } else { g.viewed() }
+    match g.pick(5) {
+        4 => "${g.name()}.${["starts_with", "ends_with", "contains", "eq"][g.pick(4)]}(${g.name()})"
+        0 => "$v.is_empty()"
+        1 => "$v.starts_with(${g.given(depth - 1, false)})"
+        2 => "$v.ends_with(${g.given(depth - 1, false)})"
+        _ => "std.bytes.is_space(${g.expression(.U8, depth - 1)})"
+    }
+}
+
 priv fn Generator.arguments(mut g: Generator, index: u64, depth: u64) -> str {
     let parts: Vec<str> = []
-    if g.callables[index].context { parts.push("ctx") }
+    g.calm += 1
+    defer g.calm -= 1
     for i in 0..g.callables[index].params.len() {
         let k = g.callables[index].params[i]
-        parts.push(g.expression(k, depth))
+        parts.push(if k == .Bytes { g.given(depth, false) } else { g.expression(k, depth) })
     }
     std.text.join(parts, ", ")
 }
@@ -107,7 +219,7 @@ priv fn Generator.arguments(mut g: Generator, index: u64, depth: u64) -> str {
 priv fn Generator.call(mut g: Generator, k: Kind, depth: u64) -> Option<str> {
     let found: Vec<u64> = []
     for i in 0..g.callables.len() {
-        if g.callables[i].result == k && (g.context || !g.callables[i].context) { found.push(i) }
+        if g.callables[i].result == k { found.push(i) }
     }
     if found.len() == 0 { return .None }
     let index = found[g.pick(found.len())]
@@ -155,10 +267,16 @@ priv fn Generator.arithmetic(mut g: Generator, k: Kind, depth: u64) -> str {
 }
 
 priv fn Generator.comparison(mut g: Generator, depth: u64) -> str {
+    if g.chance(5) { return "(${g.name()} ${if g.chance(50) { "==" } else { "!=" }} ${g.name()})" }
     let k = g.kind()
+    if k == .Bytes && g.chance(50) {
+        let text = "b\"${g.piece()}${g.pieces(2)}\""
+        let op = if g.chance(60) { "==" } else { "!=" }
+        return if g.chance(50) { "(${g.expression(k, depth - 1)} $op $text)" } else { "($text $op ${g.expression(k, depth - 1)})" }
+    }
     let x = g.expression(k, depth - 1)
     let y = g.expression(k, depth - 1)
-    let choices = if k == .Bool { 2 } else { 6 }
+    let choices = if k == .U64 || k == .U8 { 6 } else { 2 }
     let op = match g.pick(choices) {
         0 => "=="
         1 => "!="
@@ -178,15 +296,16 @@ priv fn Generator.effect(mut g: Generator, k: Kind, depth: u64) -> str {
     if g.loops > 0 && !g.condition && g.chance(25) {
         return "(if $c { ${if g.chance(50) { "break" } else { "continue" }} } else { $y })"
     }
-    if g.chance(25) { return "(if $c { return ${g.expression(g.result, depth - 1)} } else { $y })" }
+    if g.chance(25) { return "(if $c { return ${g.declared(g.result, depth - 1)} } else { $y })" }
     let other = g.kind()
+    if other == .Bytes && g.calm > 0 { return y }
     let .Some(id) = g.variable(other, true) else { return y }
     let value = g.expression(other, depth - 1)
     "(if $c { v$id = $value; $y } else { ${g.expression(k, depth - 1)} })"
 }
 
 priv fn Generator.expression(mut g: Generator, k: Kind, depth: u64) -> str {
-    if depth == 0 || g.chance(20) { return g.leaf(k) }
+    if depth == 0 || g.chance(20) || k == .Text { return g.leaf(k) }
     if g.chance(10) { return g.effect(k, depth) }
     if g.chance(12) {
         if g.call(k, depth - 1) is .Some(text) { return text }
@@ -201,21 +320,29 @@ priv fn Generator.expression(mut g: Generator, k: Kind, depth: u64) -> str {
         .Bool => match g.pick(5) {
             0 => "(${g.expression(.Bool, depth - 1)} && ${g.expression(.Bool, depth - 1)})"
             1 => "(${g.expression(.Bool, depth - 1)} || ${g.expression(.Bool, depth - 1)})"
-            2 => "!${g.expression(.Bool, depth - 1)}"
+            2 => if g.chance(50) { "!${g.expression(.Bool, depth - 1)}" } else { g.question(depth) }
             _ => g.comparison(depth)
         }
         .U8 => {
-            if g.context && g.chance(30) {
+            if g.chance(30) {
+                g.calm += 1
+                defer g.calm -= 1
+                let text = if g.chance(70) { g.viewed() } else { g.expression(.Bytes, depth - 1) }
+                if g.chance(10) { return "$text[${g.expression(.U8, depth - 1)}]" }
                 let i = g.expression(.U64, depth - 1)
-                return if g.chance(92) { "ctx[($i) % (ctx.len() | 1)]" } else { "ctx[$i]" }
+                return if g.chance(90) { "$text[($i) % ($text.len() | 1)]" } else { "$text[$i]" }
             }
             if g.chance(20) { return "(${g.expression(.U64, depth - 1)}).to_u8()" }
             g.arithmetic(k, depth)
         }
         .U64 => {
             if g.chance(15) { return "(${g.expression(.U8, depth - 1)}).to_u64()" }
+            if g.chance(12) { return g.search(depth) }
+            if g.chance(8) { return "${g.expression(.Bytes, depth - 1)}.len()" }
             g.arithmetic(k, depth)
         }
+        .Bytes | .Shown => g.bytes(depth)
+        .Text | .Name => g.leaf(k)
     }
 }
 
@@ -245,7 +372,7 @@ priv fn Generator.assign(mut g: Generator) {
     let k = g.kind()
     let .Some(id) = g.variable(k, true) else { return }
     let value = g.expression(k, 2)
-    if k == .Bool || g.chance(60) {
+    if k == .Bool || k == .Bytes || g.chance(60) {
         g.line("v$id = $value")
         return
     }
@@ -274,7 +401,26 @@ priv fn Generator.repeat(mut g: Generator) {
     let scope = g.variables.len()
     let count = 1 + g.pick(3)
     let bound = g.pick(5)
-    match g.pick(4) {
+    match g.pick(6) {
+        4 => {
+            let text = g.viewed()
+            let byte = g.bind(.U8, false)
+            g.line("for v$byte in $text[0..] {")
+            g.body(count)
+        }
+        5 => {
+            let text = g.viewed()
+            let at = g.fresh
+            g.fresh += 1
+            g.line("let v$at: u64 = 0")
+            g.line("while v$at < $text.len() {")
+            let line = g.bind(.Bytes, true)
+            g.indent += 1
+            g.line("let v$line = $text[v$at..$text.next_line(mut v$at)]")
+            g.indent -= 1
+            g.variables.push(Variable { id: at, kind: .U64, mutable: false })
+            g.body(count)
+        }
         0 => {
             let from = g.pick(3)
             let i = g.bind(.U64, false)
@@ -322,10 +468,21 @@ priv fn Generator.repeat(mut g: Generator) {
 priv fn Generator.statement(mut g: Generator) {
     if g.statements == 0 { return }
     g.statements -= 1
-    match g.pick(12) {
+    match g.pick(13) {
+        12 => {
+            let c = g.expression(.Bool, 1)
+            let value = if g.chance(50) { g.leaf(.Text) } else { "if $c { ${g.leaf(.Text)} } else { ${g.literal(.Name)} }" }
+            let id = g.bind(.Name, false)
+            g.line("let v$id = $value")
+            if g.chance(50) {
+                let other = g.viewed()
+                let shown = g.bind(.Shown, false)
+                g.line("let v$shown: [u8] = ${if g.chance(50) { "v$id" } else { "if $c { v$id } else { $other }" }}")
+            }
+        }
         0 | 1 | 2 => {
             let k = g.kind()
-            let value = g.expression(k, 3)
+            let value = g.declared(k, 3)
             let id = g.bind(k, true)
             g.line("let v$id: ${kind_name(k)} = $value")
         }
@@ -347,7 +504,7 @@ priv fn Generator.statement(mut g: Generator) {
                 g.line("if $c { ${if g.chance(50) { "break" } else { "continue" }} }")
             } else {
                 let k = g.result
-                let value = g.expression(k, 2)
+                let value = g.declared(k, 2)
                 g.line("if $c && ${g.expression(.Bool, 1)} { return $value }")
             }
         }
@@ -358,15 +515,26 @@ priv fn Generator.statement(mut g: Generator) {
     }
 }
 
-priv fn Generator.function(mut g: Generator, name: str) {
+/// Writes a function with at most `texts` parameters of the types `[u8]` and `str`. A function
+/// that runs on its own takes no `str`. One result is never empty, because the JIT refuses
+/// functions that can only return empty literals.
+priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) {
     let params: Vec<Kind> = []
-    for _ in 0..g.pick(5) { params.push(g.kind()) }
+    let left = if g.chance(70) { texts } else { 0 }
+    for _ in 0..g.pick(5) + left {
+        let k = g.kind()
+        if k != .Bytes {
+            params.push(k)
+        } else if left > 0 {
+            params.push(if runs || g.chance(70) { .Bytes } else { .Text })
+            left -= 1
+        }
+    }
+    for _ in 0..left { params.push(.Bytes) }
     g.result = g.kind()
-    g.context = g.chance(60) && !g.apart
     g.variables.clear()
     g.statements = 6 + g.pick(14)
     let parts: Vec<str> = []
-    if g.context { parts.push("ctx: [u8]") }
     for k in params {
         let id = g.bind(k, false)
         parts.push("v$id: ${kind_name(k)}")
@@ -376,13 +544,13 @@ priv fn Generator.function(mut g: Generator, name: str) {
     g.indent += 1
     for _ in 0..count { g.statement() }
     let k = g.result
-    let value = g.expression(k, 3)
+    if k == .Bytes { g.line("if ${g.expression(.Bool, 1)} { return \"-\" }") }
+    let value = g.declared(k, 3)
     g.line(value)
     g.indent -= 1
     g.line("}\n")
     let result = g.result
-    let context = g.context
-    g.callables.push(Callable { name: name.clone(), params, result, context })
+    g.callables.push(Callable { name: name.clone(), params, result })
 }
 
 /// The multiplication spreads small seeds. Xorshift never leaves zero, so the one seed that
@@ -399,6 +567,7 @@ test "every seed starts the generator" {
 }
 
 const HOSTS: u64 = 3
+const HELPERS: u64 = 3
 const CASES: u64 = 10
 const RUNS: u64 = 4
 
@@ -421,13 +590,13 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         loops: 0
         condition: false
         result: .U64
-        context: false
         statements: 0
         apart: true
+        calm: 0
     }
     for _ in 0..20 { let _ = g.next() }
     g.line("namespace cases\n")
-    for i in 0..HOSTS { g.function("host_$i") }
+    for i in 0..HOSTS { g.function("host_$i", 1, false) }
     std.sys.Fs.write("$directory/host.blood", g.out.view_of().to_vec())?
 
     g.apart = false
@@ -436,32 +605,48 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     let word = g.literal(.U64)
     let byte = g.literal(.U8)
     let flag = g.literal(.Bool)
-    g.line("const WORD: u64 = $word\nconst BYTE: u8 = $byte\nconst FLAG: bool = $flag\n")
-    for i in 0..CASES { g.function("case_$i") }
+    let name = g.literal(.Text)
+    let bytes = g.literal(.Bytes)
+    g.line("const WORD: u64 = $word\nconst BYTE: u8 = $byte\nconst FLAG: bool = $flag\nconst NAME: str = $name\nconst BYTES: [u8] = $bytes\n")
+    for i in 0..HELPERS { g.function("helper_$i", 1 + i, false) }
+    for i in 0..CASES { g.function("case_$i", 1, true) }
     std.sys.Fs.write("$directory/cases.blood", g.out.view_of().to_vec())?
 
     let context: Vec<u8> = []
-    for _ in 0..g.pick(40) { context.push(g.pick(256).to_u8()) }
+    let common: [u8] = "abA, \n\r"
+    for _ in 0..g.pick(40) { context.push(if g.chance(75) { common[g.pick(common.len())] } else { g.pick(256).to_u8() }) }
     std.sys.Fs.write("$directory/context.bin", context)?
 
     let runs = std.bytes.Bytes.new()
     g.out.clear()
     g.line("namespace cases\n")
+    g.line("fn show(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {")
+    g.line("    std.sys.Stdio.write_out(text)?\n    std.sys.Stdio.write_out(\"\\n\")?\n}\n")
     g.line("pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {")
     g.line("    let words = std.os.args()")
     g.line("    let run = std.num.parse_u64(words[0])?")
     g.line("    let ctx = std.sys.Fs.read(words[1])?")
     for i in 0..CASES {
+        let index = HOSTS + HELPERS + i
         for r in 0..RUNS {
             let shown: Vec<str> = []
             let plain: Vec<str> = []
-            if g.callables[HOSTS + i].context { shown.push("ctx") }
-            for p in 0..g.callables[HOSTS + i].params.len() {
-                let text = g.literal(g.callables[HOSTS + i].params[p])
+            for p in 0..g.callables[index].params.len() {
+                let k = g.callables[index].params[p]
+                if k == .Bytes {
+                    shown.push("ctx")
+                    continue
+                }
+                let text = g.literal(k)
                 plain.push(text.replace("u64", "").replace("u8", ""))
                 shown.push(text)
             }
-            g.line("    if run == ${i * RUNS + r} { std.sys.Stdio.write_out(\"$${case_$i(${std.text.join(shown, ", ")})}\\n\")? }")
+            let call = "case_$i(${std.text.join(shown, ", ")})"
+            g.line(if g.callables[index].result == .Bytes {
+                "    if run == ${i * RUNS + r} { show($call)? }"
+            } else {
+                "    if run == ${i * RUNS + r} { std.sys.Stdio.write_out(\"$${$call}\\n\")? }"
+            })
             runs.push_str("case_$i ${std.text.join(plain, " ")}\n")
         }
     }

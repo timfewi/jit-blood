@@ -6,14 +6,16 @@ pub struct UnknownEntry { pub name: str }
 /// trusts these fields, so only this package can create or change an image.
 pub struct Image {
     priv bytes: std.bytes.Bytes
+    /// Bytes of the strings in the program.
+    priv texts: std.bytes.Bytes
     priv parameters: Vec<Type>
     priv result: Type
     priv hosts: Vec<HostFunction>
-    /// Entry arguments on the stack, which leaves out the context.
+    /// Entry arguments on the stack, which leaves out the text.
     priv arity: u64
     /// Largest frame of any function in words.
     priv frame: u64
-    /// Code bytes that one unit of fuel pays for: a pass over the largest function and, if
+    /// Code bytes that one unit of fuel pays for: the longest way through a function and, if
     /// there is a host, the way to it and back.
     priv unit: u64
 }
@@ -25,10 +27,9 @@ pub fn Image.parameter_types(image: Image) -> Vec<Type> { image.parameters.clone
 pub fn Image.result_type(image: Image) -> Type { image.result }
 
 /// Fuel with which every run stays within `code_bytes` executed bytes of code. This is a
-/// conservative estimate: it charges the whole wrapper and one pass over the largest function
-/// at the start and another pass for each unit of fuel. The host's own work is not part of
-/// it. Without room for the start there is
-/// no answer, even if a particular run would fit.
+/// conservative estimate: it charges the whole wrapper and one unit at the start and another
+/// unit for each one of fuel. The host's own work is not part of it. Without room for the
+/// start there is no answer, even if a particular run would fit.
 pub fn Image.fuel_for(image: Image, code_bytes: u64) -> Option<u64> {
     let first = WRAPPER_BYTES + image.unit
     if code_bytes < first { return .None }
@@ -36,7 +37,7 @@ pub fn Image.fuel_for(image: Image, code_bytes: u64) -> Option<u64> {
 }
 
 pub fn Module.find(m: Module, name: str) -> Option<u64> {
-    for i in 0..m.program.functions.len() {
+    for i in 0..m.results.len() {
         if m.program.functions[i].name == name { return .Some(i) }
     }
     .None
@@ -48,19 +49,37 @@ pub fn Module.image(m: Module, entry: str) -> Image fails { UnknownEntry, Unsupp
 }
 
 /// Text that `certify` checks against the proof: the lowered program and the bytes of `image`.
-pub fn Module.certificate(m: Module, entry: str, image: Image) -> str fails { UnknownEntry } {
+pub fn Module.certificate(m: Module, entry: str, image: Image) -> str fails { UnknownEntry, Unsupported } {
     let .Some(index) = m.find(entry) else { fail UnknownEntry { name: entry.clone() } }
+    if !m.program.is_certifiable() { fail Unsupported { reason: "the program is too large for the certificate checker" } }
     certificate(m.program, index, image.bytes)
 }
 
+/// Whether the program expects the host functions of the module and behind them at most the one
+/// that reads a byte of an answer. The runtime takes the arguments of a request by these numbers.
+priv fn Module.has_signatures(m: Module) -> bool {
+    let arities = m.program.hosts
+    for i in 0..m.hosts.len() {
+        if i >= arities.len() || arities[i] != m.hosts[i].parameters.len() { return false }
+    }
+    arities.len() == m.hosts.len() || arities.len() == m.hosts.len() + 1 && arities[m.hosts.len()] == 1
+}
+
 priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
+    let texts: u64 = 0
+    for ty in m.parameters[index] {
+        if ty.is_text() { texts += 1 }
+    }
+    if texts > 1 { fail Unsupported { reason: "an entry function takes at most one `[u8]` or `str`" } }
+    if !m.has_signatures() { fail Unsupported { reason: "the program and its host functions disagree" } }
     Image {
         bytes: assemble(m.program, index)?
+        texts: m.texts.clone()
         parameters: m.parameters[index].clone()
         result: m.results[index]
         hosts: m.hosts.clone()
         arity: m.program.functions[index].arity
         frame: m.program.largest_frame()
-        unit: m.program.largest_function() + if m.hosts.is_empty() { 0 } else { SWITCH_BYTES }
+        unit: m.program.longest_pass() + if m.hosts.is_empty() { 0 } else { SWITCH_BYTES }
     }
 }

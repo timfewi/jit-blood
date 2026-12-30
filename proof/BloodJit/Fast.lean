@@ -144,6 +144,7 @@ def evalIn : Nat → Nat → Word → Tm → St → Option (Res × St)
       | r => r
     | .brk => some (.brk, s)
     | .cont => some (.cont, s)
+    | .stop t => some (.halt (.trap t), s)
     | .call f args =>
       match find f with
       | none => none
