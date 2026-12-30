@@ -1,0 +1,83 @@
+namespace jit_blood_cli.fuzz
+
+/// An environment that holds only the words of a command line.
+priv layer Words(move words: Vec<str>): std.sys.Env {
+    fn var(_name: str) -> std.Option<str> { .None }
+    fn var_bytes(_name: str) -> std.Option<std.bytes.Bytes> { .None }
+    fn vars_bytes() -> Vec<std.sys.EnvEntryBytes> { [] }
+    fn arg(i: u64) -> std.Option<str> { words.get_cloned(i) }
+    fn arg_bytes(_i: u64) -> std.Option<std.bytes.Bytes> { .None }
+    fn hostname() -> str fails { std.sys.IoError } { "" }
+}
+
+const FILES: [str; 6] = ["host.blood", "cases.blood", "main.blood", "context.bin", "runs.txt", "package.blood"]
+
+/// All files that the generator wrote. Only a test itself can call its `main`.
+priv fn written() -> Vec<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let files: Vec<Vec<u8>> = []
+    for name in FILES { files.push(std.sys.Fs.read("out/$name")?) }
+    files
+}
+
+test "a seed always gives the same programs and another one others" (seed: u64) {
+    let results: Vec<Vec<Vec<u8>>> = []
+    for number in [seed, seed, seed + 1] {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, Words(["$number", "out"]) } {
+            std.sys.Fs.make_dir_all("out")?
+            assert main()? == 0
+            results.push(written()?)
+        }
+    }
+    assert results[0] == results[1]
+    for i in 0..3 { assert results[0][i] != results[2][i] }
+}
+
+test "the JIT accepts and runs what the generator writes" (seed: u64) {
+    let returned: u64 = 0
+    let trapped: u64 = 0
+    let asked: u64 = 0
+    for number in 0..6 {
+        let files: Vec<Vec<u8>> = []
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, Words(["${100 * seed + number}", "out"]) } {
+            std.sys.Fs.make_dir_all("out")?
+            assert main()? == 0
+            files = written()?
+        }
+        let host = jit_blood.lower(std.text.from_utf8_slice(files[0])?)?
+        let module = jit_blood.lower_with(std.text.from_utf8_slice(files[1])?, host.host_functions())?
+        let runs = std.text.from_utf8_slice(files[4])?.lines()
+        let harness = std.text.from_utf8_slice(files[2])?
+        assert runs.len() == 40 && !harness.contains("run == 40 ") && files[3].len() < 40
+        provide { std.Unsafe } {
+            provide { jit_blood.Memory, jit_blood.Code } {
+                for i in 0..runs.len() {
+                    let words = [word.clone() for word in runs[i].trim().split(" ")]
+                    assert words[0] == "case_${i / RUNS}" && harness.contains("    if run == $i { ")
+                    let image = module.image(words[0])?
+                    let arguments: Vec<u64> = []
+                    for word in words[1..] { arguments.push(if word == "true" { 1 } else if word == "false" { 0 } else { std.num.parse_u64(word)? }) }
+                    let loaded = jit_blood.load(image, 20, 1_048_576)?
+                    defer jit_blood.release(move loaded)?
+                    let end = loaded.run_with(arguments, files[3], 5000) { request =>
+                        asked += 1
+                        match host.host_functions()[request.function].result {
+                            .Unit => .Done
+                            .Bytes => .Text([request.arguments.len().to_u8()])
+                            _ => .Number(1)
+                        }
+                    }?
+                    assert end.fuel_left <= 5000
+                    if end.outcome is .Returned(_) { returned += 1 } else { trapped += 1 }
+                }
+            }
+        }
+    }
+    assert returned > 60 && trapped > 20 && asked > 20
+}
+
+test "the generator wants a seed and a directory" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, Words(["1"]) } {
+        assert main()? == 2
+        assert std.sys.Stdio.Capture.stderr_text()? == "usage: fuzz SEED DIRECTORY\n"
+    }
+}

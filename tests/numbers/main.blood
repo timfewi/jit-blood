@@ -1,0 +1,280 @@
+namespace cases
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { std.sys.Stdio.write_out("${adds(18446744073709551615, 0)}\n")? }
+    if run == 1 { std.sys.Stdio.write_out("${adds(18446744073709551615, 1)}\n")? }
+    if run == 2 { std.sys.Stdio.write_out("${adds(9223372036854775808, 9223372036854775808)}\n")? }
+    if run == 3 { std.sys.Stdio.write_out("${adds(9223372036854775807, 9223372036854775808)}\n")? }
+    if run == 4 { std.sys.Stdio.write_out("${adds_bytes(255, 0)}\n")? }
+    if run == 5 { std.sys.Stdio.write_out("${adds_bytes(255, 1)}\n")? }
+    if run == 6 { std.sys.Stdio.write_out("${adds_bytes(128, 128)}\n")? }
+    if run == 7 { std.sys.Stdio.write_out("${adds_bytes(200, 55)}\n")? }
+    if run == 8 { std.sys.Stdio.write_out("${adds_in_place(18446744073709551615, 0)}\n")? }
+    if run == 9 { std.sys.Stdio.write_out("${adds_in_place(18446744073709551615, 1)}\n")? }
+    if run == 10 { std.sys.Stdio.write_out("${adds_in_place(100, 3)}\n")? }
+    if run == 11 { std.sys.Stdio.write_out("${adds_bytes_in_place(255, 0)}\n")? }
+    if run == 12 { std.sys.Stdio.write_out("${adds_bytes_in_place(255, 1)}\n")? }
+    if run == 13 { std.sys.Stdio.write_out("${adds_bytes_in_place(100, 3)}\n")? }
+    if run == 14 { std.sys.Stdio.write_out("${subtracts(0, 0)}\n")? }
+    if run == 15 { std.sys.Stdio.write_out("${subtracts(0, 1)}\n")? }
+    if run == 16 { std.sys.Stdio.write_out("${subtracts(18446744073709551615, 18446744073709551615)}\n")? }
+    if run == 17 { std.sys.Stdio.write_out("${subtracts(9223372036854775808, 9223372036854775809)}\n")? }
+    if run == 18 { std.sys.Stdio.write_out("${subtracts_bytes(0, 0)}\n")? }
+    if run == 19 { std.sys.Stdio.write_out("${subtracts_bytes(0, 1)}\n")? }
+    if run == 20 { std.sys.Stdio.write_out("${subtracts_bytes(255, 255)}\n")? }
+    if run == 21 { std.sys.Stdio.write_out("${subtracts_bytes(128, 129)}\n")? }
+    if run == 22 { std.sys.Stdio.write_out("${subtracts_in_place(0, 0)}\n")? }
+    if run == 23 { std.sys.Stdio.write_out("${subtracts_in_place(0, 1)}\n")? }
+    if run == 24 { std.sys.Stdio.write_out("${subtracts_in_place(100, 3)}\n")? }
+    if run == 25 { std.sys.Stdio.write_out("${subtracts_bytes_in_place(0, 0)}\n")? }
+    if run == 26 { std.sys.Stdio.write_out("${subtracts_bytes_in_place(0, 1)}\n")? }
+    if run == 27 { std.sys.Stdio.write_out("${subtracts_bytes_in_place(100, 3)}\n")? }
+    if run == 28 { std.sys.Stdio.write_out("${multiplies(4294967296, 4294967296)}\n")? }
+    if run == 29 { std.sys.Stdio.write_out("${multiplies(4294967295, 4294967297)}\n")? }
+    if run == 30 { std.sys.Stdio.write_out("${multiplies(18446744073709551615, 1)}\n")? }
+    if run == 31 { std.sys.Stdio.write_out("${multiplies(0, 18446744073709551615)}\n")? }
+    if run == 32 { std.sys.Stdio.write_out("${multiplies(6148914691236517205, 3)}\n")? }
+    if run == 33 { std.sys.Stdio.write_out("${multiplies(6148914691236517206, 3)}\n")? }
+    if run == 34 { std.sys.Stdio.write_out("${multiplies_bytes(16, 16)}\n")? }
+    if run == 35 { std.sys.Stdio.write_out("${multiplies_bytes(15, 17)}\n")? }
+    if run == 36 { std.sys.Stdio.write_out("${multiplies_bytes(255, 1)}\n")? }
+    if run == 37 { std.sys.Stdio.write_out("${multiplies_bytes(0, 255)}\n")? }
+    if run == 38 { std.sys.Stdio.write_out("${multiplies_bytes(85, 3)}\n")? }
+    if run == 39 { std.sys.Stdio.write_out("${multiplies_bytes(86, 3)}\n")? }
+    if run == 40 { std.sys.Stdio.write_out("${multiplies_bytes(255, 255)}\n")? }
+    if run == 41 { std.sys.Stdio.write_out("${multiplies_in_place(4294967296, 4294967296)}\n")? }
+    if run == 42 { std.sys.Stdio.write_out("${multiplies_in_place(4294967295, 4294967297)}\n")? }
+    if run == 43 { std.sys.Stdio.write_out("${multiplies_in_place(100, 3)}\n")? }
+    if run == 44 { std.sys.Stdio.write_out("${multiplies_bytes_in_place(16, 16)}\n")? }
+    if run == 45 { std.sys.Stdio.write_out("${multiplies_bytes_in_place(15, 17)}\n")? }
+    if run == 46 { std.sys.Stdio.write_out("${multiplies_bytes_in_place(100, 3)}\n")? }
+    if run == 47 { std.sys.Stdio.write_out("${divides(7, 0)}\n")? }
+    if run == 48 { std.sys.Stdio.write_out("${divides(0, 7)}\n")? }
+    if run == 49 { std.sys.Stdio.write_out("${divides(18446744073709551615, 9223372036854775808)}\n")? }
+    if run == 50 { std.sys.Stdio.write_out("${divides(18446744073709551615, 10)}\n")? }
+    if run == 51 { std.sys.Stdio.write_out("${divides_bytes(7, 0)}\n")? }
+    if run == 52 { std.sys.Stdio.write_out("${divides_bytes(0, 7)}\n")? }
+    if run == 53 { std.sys.Stdio.write_out("${divides_bytes(255, 128)}\n")? }
+    if run == 54 { std.sys.Stdio.write_out("${divides_bytes(255, 10)}\n")? }
+    if run == 55 { std.sys.Stdio.write_out("${divides_in_place(7, 0)}\n")? }
+    if run == 56 { std.sys.Stdio.write_out("${divides_in_place(0, 7)}\n")? }
+    if run == 57 { std.sys.Stdio.write_out("${divides_in_place(100, 3)}\n")? }
+    if run == 58 { std.sys.Stdio.write_out("${divides_bytes_in_place(7, 0)}\n")? }
+    if run == 59 { std.sys.Stdio.write_out("${divides_bytes_in_place(0, 7)}\n")? }
+    if run == 60 { std.sys.Stdio.write_out("${divides_bytes_in_place(100, 3)}\n")? }
+    if run == 61 { std.sys.Stdio.write_out("${remains(7, 0)}\n")? }
+    if run == 62 { std.sys.Stdio.write_out("${remains(0, 7)}\n")? }
+    if run == 63 { std.sys.Stdio.write_out("${remains(18446744073709551615, 9223372036854775808)}\n")? }
+    if run == 64 { std.sys.Stdio.write_out("${remains(18446744073709551615, 10)}\n")? }
+    if run == 65 { std.sys.Stdio.write_out("${remains_bytes(7, 0)}\n")? }
+    if run == 66 { std.sys.Stdio.write_out("${remains_bytes(0, 7)}\n")? }
+    if run == 67 { std.sys.Stdio.write_out("${remains_bytes(255, 128)}\n")? }
+    if run == 68 { std.sys.Stdio.write_out("${remains_bytes(255, 10)}\n")? }
+    if run == 69 { std.sys.Stdio.write_out("${remains_in_place(7, 0)}\n")? }
+    if run == 70 { std.sys.Stdio.write_out("${remains_in_place(0, 7)}\n")? }
+    if run == 71 { std.sys.Stdio.write_out("${remains_in_place(100, 3)}\n")? }
+    if run == 72 { std.sys.Stdio.write_out("${remains_bytes_in_place(7, 0)}\n")? }
+    if run == 73 { std.sys.Stdio.write_out("${remains_bytes_in_place(0, 7)}\n")? }
+    if run == 74 { std.sys.Stdio.write_out("${remains_bytes_in_place(100, 3)}\n")? }
+    if run == 75 { std.sys.Stdio.write_out("${ands(18446744073709551615, 9223372036854775813)}\n")? }
+    if run == 76 { std.sys.Stdio.write_out("${ands_bytes(255, 133)}\n")? }
+    if run == 77 { std.sys.Stdio.write_out("${ands_in_place(18446744073709551615, 9223372036854775813)}\n")? }
+    if run == 78 { std.sys.Stdio.write_out("${ands_in_place(100, 3)}\n")? }
+    if run == 79 { std.sys.Stdio.write_out("${ands_bytes_in_place(255, 133)}\n")? }
+    if run == 80 { std.sys.Stdio.write_out("${ands_bytes_in_place(100, 3)}\n")? }
+    if run == 81 { std.sys.Stdio.write_out("${ors(9223372036854775808, 5)}\n")? }
+    if run == 82 { std.sys.Stdio.write_out("${ors_bytes(128, 5)}\n")? }
+    if run == 83 { std.sys.Stdio.write_out("${ors_in_place(9223372036854775808, 5)}\n")? }
+    if run == 84 { std.sys.Stdio.write_out("${ors_in_place(100, 3)}\n")? }
+    if run == 85 { std.sys.Stdio.write_out("${ors_bytes_in_place(128, 5)}\n")? }
+    if run == 86 { std.sys.Stdio.write_out("${ors_bytes_in_place(100, 3)}\n")? }
+    if run == 87 { std.sys.Stdio.write_out("${xors(18446744073709551615, 9223372036854775813)}\n")? }
+    if run == 88 { std.sys.Stdio.write_out("${xors_bytes(255, 133)}\n")? }
+    if run == 89 { std.sys.Stdio.write_out("${xors_in_place(18446744073709551615, 9223372036854775813)}\n")? }
+    if run == 90 { std.sys.Stdio.write_out("${xors_in_place(100, 3)}\n")? }
+    if run == 91 { std.sys.Stdio.write_out("${xors_bytes_in_place(255, 133)}\n")? }
+    if run == 92 { std.sys.Stdio.write_out("${xors_bytes_in_place(100, 3)}\n")? }
+    if run == 93 { std.sys.Stdio.write_out("${shifts_left(3, 63)}\n")? }
+    if run == 94 { std.sys.Stdio.write_out("${shifts_left(3, 64)}\n")? }
+    if run == 95 { std.sys.Stdio.write_out("${shifts_left(18446744073709551615, 1)}\n")? }
+    if run == 96 { std.sys.Stdio.write_out("${shifts_left(1, 4294967296)}\n")? }
+    if run == 97 { std.sys.Stdio.write_out("${shifts_left(5, 0)}\n")? }
+    if run == 98 { std.sys.Stdio.write_out("${shifts_left_bytes(3, 7)}\n")? }
+    if run == 99 { std.sys.Stdio.write_out("${shifts_left_bytes(3, 8)}\n")? }
+    if run == 100 { std.sys.Stdio.write_out("${shifts_left_bytes(255, 1)}\n")? }
+    if run == 101 { std.sys.Stdio.write_out("${shifts_left_bytes(1, 64)}\n")? }
+    if run == 102 { std.sys.Stdio.write_out("${shifts_left_bytes(5, 0)}\n")? }
+    if run == 103 { std.sys.Stdio.write_out("${shifts_left_bytes(5, 255)}\n")? }
+    if run == 104 { std.sys.Stdio.write_out("${shifts_left_in_place(3, 63)}\n")? }
+    if run == 105 { std.sys.Stdio.write_out("${shifts_left_in_place(3, 64)}\n")? }
+    if run == 106 { std.sys.Stdio.write_out("${shifts_left_in_place(100, 3)}\n")? }
+    if run == 107 { std.sys.Stdio.write_out("${shifts_left_bytes_in_place(3, 7)}\n")? }
+    if run == 108 { std.sys.Stdio.write_out("${shifts_left_bytes_in_place(3, 8)}\n")? }
+    if run == 109 { std.sys.Stdio.write_out("${shifts_left_bytes_in_place(100, 3)}\n")? }
+    if run == 110 { std.sys.Stdio.write_out("${shifts_right(18446744073709551615, 63)}\n")? }
+    if run == 111 { std.sys.Stdio.write_out("${shifts_right(18446744073709551615, 64)}\n")? }
+    if run == 112 { std.sys.Stdio.write_out("${shifts_right(9223372036854775808, 1)}\n")? }
+    if run == 113 { std.sys.Stdio.write_out("${shifts_right(1, 4294967297)}\n")? }
+    if run == 114 { std.sys.Stdio.write_out("${shifts_right(5, 0)}\n")? }
+    if run == 115 { std.sys.Stdio.write_out("${shifts_right_bytes(255, 7)}\n")? }
+    if run == 116 { std.sys.Stdio.write_out("${shifts_right_bytes(255, 8)}\n")? }
+    if run == 117 { std.sys.Stdio.write_out("${shifts_right_bytes(128, 1)}\n")? }
+    if run == 118 { std.sys.Stdio.write_out("${shifts_right_bytes(1, 64)}\n")? }
+    if run == 119 { std.sys.Stdio.write_out("${shifts_right_bytes(5, 0)}\n")? }
+    if run == 120 { std.sys.Stdio.write_out("${shifts_right_bytes(5, 255)}\n")? }
+    if run == 121 { std.sys.Stdio.write_out("${shifts_right_in_place(18446744073709551615, 63)}\n")? }
+    if run == 122 { std.sys.Stdio.write_out("${shifts_right_in_place(18446744073709551615, 64)}\n")? }
+    if run == 123 { std.sys.Stdio.write_out("${shifts_right_in_place(100, 3)}\n")? }
+    if run == 124 { std.sys.Stdio.write_out("${shifts_right_bytes_in_place(255, 7)}\n")? }
+    if run == 125 { std.sys.Stdio.write_out("${shifts_right_bytes_in_place(255, 8)}\n")? }
+    if run == 126 { std.sys.Stdio.write_out("${shifts_right_bytes_in_place(100, 3)}\n")? }
+    if run == 127 { std.sys.Stdio.write_out("${orders(0, 0)}\n")? }
+    if run == 128 { std.sys.Stdio.write_out("${orders(0, 1)}\n")? }
+    if run == 129 { std.sys.Stdio.write_out("${orders(1, 0)}\n")? }
+    if run == 130 { std.sys.Stdio.write_out("${orders(18446744073709551615, 9223372036854775808)}\n")? }
+    if run == 131 { std.sys.Stdio.write_out("${orders(9223372036854775807, 9223372036854775808)}\n")? }
+    if run == 132 { std.sys.Stdio.write_out("${orders(4294967296, 1)}\n")? }
+    if run == 133 { std.sys.Stdio.write_out("${orders_bytes(0, 0)}\n")? }
+    if run == 134 { std.sys.Stdio.write_out("${orders_bytes(0, 255)}\n")? }
+    if run == 135 { std.sys.Stdio.write_out("${orders_bytes(255, 128)}\n")? }
+    if run == 136 { std.sys.Stdio.write_out("${orders_bytes(127, 128)}\n")? }
+    if run == 137 { std.sys.Stdio.write_out("${equals_flags(true, true)}\n")? }
+    if run == 138 { std.sys.Stdio.write_out("${equals_flags(true, false)}\n")? }
+    if run == 139 { std.sys.Stdio.write_out("${equals_flags(false, true)}\n")? }
+    if run == 140 { std.sys.Stdio.write_out("${equals_flags(false, false)}\n")? }
+    if run == 141 { std.sys.Stdio.write_out("${inverts(0)}\n")? }
+    if run == 142 { std.sys.Stdio.write_out("${inverts(18446744073709551615)}\n")? }
+    if run == 143 { std.sys.Stdio.write_out("${inverts(9223372036854775809)}\n")? }
+    if run == 144 { std.sys.Stdio.write_out("${inverts(255)}\n")? }
+    if run == 145 { std.sys.Stdio.write_out("${inverts_in_part(0)}\n")? }
+    if run == 146 { std.sys.Stdio.write_out("${inverts_in_part(18446744073709551615)}\n")? }
+    if run == 147 { std.sys.Stdio.write_out("${inverts_in_part(9223372036854775809)}\n")? }
+    if run == 148 { std.sys.Stdio.write_out("${inverts_bytes(0)}\n")? }
+    if run == 149 { std.sys.Stdio.write_out("${inverts_bytes(255)}\n")? }
+    if run == 150 { std.sys.Stdio.write_out("${inverts_bytes(128)}\n")? }
+    if run == 151 { std.sys.Stdio.write_out("${inverts_bytes(15)}\n")? }
+    if run == 152 { std.sys.Stdio.write_out("${inverts_bytes_wide(0)}\n")? }
+    if run == 153 { std.sys.Stdio.write_out("${inverts_bytes_wide(255)}\n")? }
+    if run == 154 { std.sys.Stdio.write_out("${inverts_bytes_wide(128)}\n")? }
+    if run == 155 { std.sys.Stdio.write_out("${narrows(0)}\n")? }
+    if run == 156 { std.sys.Stdio.write_out("${narrows(65535)}\n")? }
+    if run == 157 { std.sys.Stdio.write_out("${narrows(66049)}\n")? }
+    if run == 158 { std.sys.Stdio.write_out("${narrows(18446744073709551615)}\n")? }
+    if run == 159 { std.sys.Stdio.write_out("${widens_late(200, 55)}\n")? }
+    if run == 160 { std.sys.Stdio.write_out("${widens_late(200, 56)}\n")? }
+    if run == 161 { std.sys.Stdio.write_out("${widens_late(255, 0)}\n")? }
+    if run == 162 { std.sys.Stdio.write_out("${levels(1, 2)}\n")? }
+    if run == 163 { std.sys.Stdio.write_out("${levels(77, 1023)}\n")? }
+    if run == 164 { std.sys.Stdio.write_out("${levels(13, 9)}\n")? }
+    if run == 165 { std.sys.Stdio.write_out("${levels(200, 18446744073709551615)}\n")? }
+    if run == 166 { std.sys.Stdio.write_out("${levels_mixed(1, 1)}\n")? }
+    if run == 167 { std.sys.Stdio.write_out("${levels_mixed(3, 9)}\n")? }
+    if run == 168 { std.sys.Stdio.write_out("${levels_mixed(9, 3)}\n")? }
+    if run == 169 { std.sys.Stdio.write_out("${levels_mixed(18446744073709551614, 1)}\n")? }
+    if run == 170 { std.sys.Stdio.write_out("${levels_mixed(0, 0)}\n")? }
+    if run == 171 { std.sys.Stdio.write_out("${chains(100, 7)}\n")? }
+    if run == 172 { std.sys.Stdio.write_out("${chains(3, 3)}\n")? }
+    if run == 173 { std.sys.Stdio.write_out("${chains(9, 0)}\n")? }
+    if run == 174 { std.sys.Stdio.write_out("${chains(10, 1)}\n")? }
+    if run == 175 { std.sys.Stdio.write_out("${literal_bytes(0)}\n")? }
+    if run == 176 { std.sys.Stdio.write_out("${literal_bytes(100)}\n")? }
+    if run == 177 { std.sys.Stdio.write_out("${literal_bytes(158)}\n")? }
+    if run == 178 { std.sys.Stdio.write_out("${literal_bytes(159)}\n")? }
+    if run == 179 { std.sys.Stdio.write_out("${untyped(0)}\n")? }
+    if run == 180 { std.sys.Stdio.write_out("${untyped(249)}\n")? }
+    if run == 181 { std.sys.Stdio.write_out("${untyped(248)}\n")? }
+    if run == 182 { std.sys.Stdio.write_out("${untyped_overflow(9)}\n")? }
+    if run == 183 { std.sys.Stdio.write_out("${untyped_overflow(10)}\n")? }
+    if run == 184 { std.sys.Stdio.write_out("${branches(0)}\n")? }
+    if run == 185 { std.sys.Stdio.write_out("${branches(9)}\n")? }
+    if run == 186 { std.sys.Stdio.write_out("${branches(10)}\n")? }
+    if run == 187 { std.sys.Stdio.write_out("${branches(19)}\n")? }
+    if run == 188 { std.sys.Stdio.write_out("${branches(20)}\n")? }
+    if run == 189 { std.sys.Stdio.write_out("${branches(21)}\n")? }
+    if run == 190 { std.sys.Stdio.write_out("${branches(30)}\n")? }
+    if run == 191 { std.sys.Stdio.write_out("${branches(18446744073709551615)}\n")? }
+    if run == 192 { std.sys.Stdio.write_out("${nested_choice(5, true)}\n")? }
+    if run == 193 { std.sys.Stdio.write_out("${nested_choice(6, true)}\n")? }
+    if run == 194 { std.sys.Stdio.write_out("${nested_choice(5, false)}\n")? }
+    if run == 195 { std.sys.Stdio.write_out("${nested_choice(6, false)}\n")? }
+    if run == 196 { std.sys.Stdio.write_out("${nested_choice(18446744073709551615, true)}\n")? }
+    if run == 197 { std.sys.Stdio.write_out("${skips_right(0)}\n")? }
+    if run == 198 { std.sys.Stdio.write_out("${skips_right(1)}\n")? }
+    if run == 199 { std.sys.Stdio.write_out("${skips_right(2)}\n")? }
+    if run == 200 { std.sys.Stdio.write_out("${skips_right(3)}\n")? }
+    if run == 201 { std.sys.Stdio.write_out("${skips_left(0)}\n")? }
+    if run == 202 { std.sys.Stdio.write_out("${skips_left(1)}\n")? }
+    if run == 203 { std.sys.Stdio.write_out("${skips_left(2)}\n")? }
+    if run == 204 { std.sys.Stdio.write_out("${skips_left(3)}\n")? }
+    if run == 205 { std.sys.Stdio.write_out("${keeps_flags(0)}\n")? }
+    if run == 206 { std.sys.Stdio.write_out("${keeps_flags(3)}\n")? }
+    if run == 207 { std.sys.Stdio.write_out("${keeps_flags(4)}\n")? }
+    if run == 208 { std.sys.Stdio.write_out("${keeps_flags(8)}\n")? }
+    if run == 209 { std.sys.Stdio.write_out("${keeps_flags(9)}\n")? }
+    if run == 210 { std.sys.Stdio.write_out("${keeps_flags(10)}\n")? }
+    if run == 211 { std.sys.Stdio.write_out("${counts(0)}\n")? }
+    if run == 212 { std.sys.Stdio.write_out("${counts(1)}\n")? }
+    if run == 213 { std.sys.Stdio.write_out("${counts(10)}\n")? }
+    if run == 214 { std.sys.Stdio.write_out("${counts_through(0, 0)}\n")? }
+    if run == 215 { std.sys.Stdio.write_out("${counts_through(3, 2)}\n")? }
+    if run == 216 { std.sys.Stdio.write_out("${counts_through(3, 9)}\n")? }
+    if run == 217 { std.sys.Stdio.write_out("${counts_through(18446744073709551613, 18446744073709551615)}\n")? }
+    if run == 218 { std.sys.Stdio.write_out("${counts_through(18446744073709551615, 0)}\n")? }
+    if run == 219 { std.sys.Stdio.write_out("${counts_backwards(0)}\n")? }
+    if run == 220 { std.sys.Stdio.write_out("${counts_backwards(1)}\n")? }
+    if run == 221 { std.sys.Stdio.write_out("${counts_backwards(40)}\n")? }
+    if run == 222 { std.sys.Stdio.write_out("${limits_once(0)}\n")? }
+    if run == 223 { std.sys.Stdio.write_out("${limits_once(3)}\n")? }
+    if run == 224 { std.sys.Stdio.write_out("${leaves(0)}\n")? }
+    if run == 225 { std.sys.Stdio.write_out("${leaves(4)}\n")? }
+    if run == 226 { std.sys.Stdio.write_out("${leaves(20)}\n")? }
+    if run == 227 { std.sys.Stdio.write_out("${leaves(1000)}\n")? }
+    if run == 228 { std.sys.Stdio.write_out("${returns_inside(0)}\n")? }
+    if run == 229 { std.sys.Stdio.write_out("${returns_inside(3)}\n")? }
+    if run == 230 { std.sys.Stdio.write_out("${returns_inside(4)}\n")? }
+    if run == 231 { std.sys.Stdio.write_out("${returns_inside(50)}\n")? }
+    if run == 232 { std.sys.Stdio.write_out("${repeats(0)}\n")? }
+    if run == 233 { std.sys.Stdio.write_out("${repeats(1)}\n")? }
+    if run == 234 { std.sys.Stdio.write_out("${repeats(27)}\n")? }
+    if run == 235 { std.sys.Stdio.write_out("${repeats(18446744073709551615)}\n")? }
+    if run == 236 { std.sys.Stdio.write_out("${condition_block(0)}\n")? }
+    if run == 237 { std.sys.Stdio.write_out("${condition_block(7)}\n")? }
+    if run == 238 { std.sys.Stdio.write_out("${condition_block(30)}\n")? }
+    if run == 239 { std.sys.Stdio.write_out("${shadows(0)}\n")? }
+    if run == 240 { std.sys.Stdio.write_out("${shadows(3)}\n")? }
+    if run == 241 { std.sys.Stdio.write_out("${shadows(18446744073709551615)}\n")? }
+    if run == 242 { std.sys.Stdio.write_out("${factorial(0)}\n")? }
+    if run == 243 { std.sys.Stdio.write_out("${factorial(1)}\n")? }
+    if run == 244 { std.sys.Stdio.write_out("${factorial(20)}\n")? }
+    if run == 245 { std.sys.Stdio.write_out("${factorial(21)}\n")? }
+    if run == 246 { std.sys.Stdio.write_out("${is_even(0)}\n")? }
+    if run == 247 { std.sys.Stdio.write_out("${is_even(7)}\n")? }
+    if run == 248 { std.sys.Stdio.write_out("${is_even(10)}\n")? }
+    if run == 249 { std.sys.Stdio.write_out("${is_odd(7)}\n")? }
+    if run == 250 { std.sys.Stdio.write_out("${many(1, 2, true, 3, 4, false, 5)}\n")? }
+    if run == 251 { std.sys.Stdio.write_out("${many(18446744073709551615, 2, true, 3, 4, true, 5)}\n")? }
+    if run == 252 { std.sys.Stdio.write_out("${mix(5, 6, true, 777)}\n")? }
+    if run == 253 { std.sys.Stdio.write_out("${uses_constants(0)}\n")? }
+    if run == 254 { std.sys.Stdio.write_out("${uses_constants(1)}\n")? }
+    if run == 255 { std.sys.Stdio.write_out("${uses_constants(17)}\n")? }
+    if run == 256 { std.sys.Stdio.write_out("${largest(0)}\n")? }
+    if run == 257 { std.sys.Stdio.write_out("${largest(1)}\n")? }
+    if run == 258 { std.sys.Stdio.write_out("${largest(18446744073709551615)}\n")? }
+    if run == 259 { std.sys.Stdio.write_out("${sums_context(ctx)}\n")? }
+    if run == 260 { std.sys.Stdio.write_out("${divides_context(ctx, 0)}\n")? }
+    if run == 261 { std.sys.Stdio.write_out("${divides_context(ctx, 3)}\n")? }
+    if run == 262 { std.sys.Stdio.write_out("${divides_context(ctx, 6)}\n")? }
+    if run == 263 { std.sys.Stdio.write_out("${divides_context(ctx, 7)}\n")? }
+    if run == 264 { std.sys.Stdio.write_out("${divides_context(ctx, 18446744073709551615)}\n")? }
+    if run == 265 { std.sys.Stdio.write_out("${asks_twice(0)}\n")? }
+    if run == 266 { std.sys.Stdio.write_out("${asks_twice(9)}\n")? }
+    if run == 267 { std.sys.Stdio.write_out("${asks_twice(200)}\n")? }
+    if run == 268 { std.sys.Stdio.write_out("${asks_in_loop(0)}\n")? }
+    if run == 269 { std.sys.Stdio.write_out("${asks_in_loop(6)}\n")? }
+    if run == 270 { std.sys.Stdio.write_out("${fails_after_asking(9)}\n")? }
+    if run == 271 { std.sys.Stdio.write_out("${fails_after_asking(14)}\n")? }
+    if run == 272 { std.sys.Stdio.write_out("${fails_after_asking(10)}\n")? }
+}

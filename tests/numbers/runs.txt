@@ -1,0 +1,273 @@
+adds 18446744073709551615 0
+adds 18446744073709551615 1
+adds 9223372036854775808 9223372036854775808
+adds 9223372036854775807 9223372036854775808
+adds_bytes 255 0
+adds_bytes 255 1
+adds_bytes 128 128
+adds_bytes 200 55
+adds_in_place 18446744073709551615 0
+adds_in_place 18446744073709551615 1
+adds_in_place 100 3
+adds_bytes_in_place 255 0
+adds_bytes_in_place 255 1
+adds_bytes_in_place 100 3
+subtracts 0 0
+subtracts 0 1
+subtracts 18446744073709551615 18446744073709551615
+subtracts 9223372036854775808 9223372036854775809
+subtracts_bytes 0 0
+subtracts_bytes 0 1
+subtracts_bytes 255 255
+subtracts_bytes 128 129
+subtracts_in_place 0 0
+subtracts_in_place 0 1
+subtracts_in_place 100 3
+subtracts_bytes_in_place 0 0
+subtracts_bytes_in_place 0 1
+subtracts_bytes_in_place 100 3
+multiplies 4294967296 4294967296
+multiplies 4294967295 4294967297
+multiplies 18446744073709551615 1
+multiplies 0 18446744073709551615
+multiplies 6148914691236517205 3
+multiplies 6148914691236517206 3
+multiplies_bytes 16 16
+multiplies_bytes 15 17
+multiplies_bytes 255 1
+multiplies_bytes 0 255
+multiplies_bytes 85 3
+multiplies_bytes 86 3
+multiplies_bytes 255 255
+multiplies_in_place 4294967296 4294967296
+multiplies_in_place 4294967295 4294967297
+multiplies_in_place 100 3
+multiplies_bytes_in_place 16 16
+multiplies_bytes_in_place 15 17
+multiplies_bytes_in_place 100 3
+divides 7 0
+divides 0 7
+divides 18446744073709551615 9223372036854775808
+divides 18446744073709551615 10
+divides_bytes 7 0
+divides_bytes 0 7
+divides_bytes 255 128
+divides_bytes 255 10
+divides_in_place 7 0
+divides_in_place 0 7
+divides_in_place 100 3
+divides_bytes_in_place 7 0
+divides_bytes_in_place 0 7
+divides_bytes_in_place 100 3
+remains 7 0
+remains 0 7
+remains 18446744073709551615 9223372036854775808
+remains 18446744073709551615 10
+remains_bytes 7 0
+remains_bytes 0 7
+remains_bytes 255 128
+remains_bytes 255 10
+remains_in_place 7 0
+remains_in_place 0 7
+remains_in_place 100 3
+remains_bytes_in_place 7 0
+remains_bytes_in_place 0 7
+remains_bytes_in_place 100 3
+ands 18446744073709551615 9223372036854775813
+ands_bytes 255 133
+ands_in_place 18446744073709551615 9223372036854775813
+ands_in_place 100 3
+ands_bytes_in_place 255 133
+ands_bytes_in_place 100 3
+ors 9223372036854775808 5
+ors_bytes 128 5
+ors_in_place 9223372036854775808 5
+ors_in_place 100 3
+ors_bytes_in_place 128 5
+ors_bytes_in_place 100 3
+xors 18446744073709551615 9223372036854775813
+xors_bytes 255 133
+xors_in_place 18446744073709551615 9223372036854775813
+xors_in_place 100 3
+xors_bytes_in_place 255 133
+xors_bytes_in_place 100 3
+shifts_left 3 63
+shifts_left 3 64
+shifts_left 18446744073709551615 1
+shifts_left 1 4294967296
+shifts_left 5 0
+shifts_left_bytes 3 7
+shifts_left_bytes 3 8
+shifts_left_bytes 255 1
+shifts_left_bytes 1 64
+shifts_left_bytes 5 0
+shifts_left_bytes 5 255
+shifts_left_in_place 3 63
+shifts_left_in_place 3 64
+shifts_left_in_place 100 3
+shifts_left_bytes_in_place 3 7
+shifts_left_bytes_in_place 3 8
+shifts_left_bytes_in_place 100 3
+shifts_right 18446744073709551615 63
+shifts_right 18446744073709551615 64
+shifts_right 9223372036854775808 1
+shifts_right 1 4294967297
+shifts_right 5 0
+shifts_right_bytes 255 7
+shifts_right_bytes 255 8
+shifts_right_bytes 128 1
+shifts_right_bytes 1 64
+shifts_right_bytes 5 0
+shifts_right_bytes 5 255
+shifts_right_in_place 18446744073709551615 63
+shifts_right_in_place 18446744073709551615 64
+shifts_right_in_place 100 3
+shifts_right_bytes_in_place 255 7
+shifts_right_bytes_in_place 255 8
+shifts_right_bytes_in_place 100 3
+orders 0 0
+orders 0 1
+orders 1 0
+orders 18446744073709551615 9223372036854775808
+orders 9223372036854775807 9223372036854775808
+orders 4294967296 1
+orders_bytes 0 0
+orders_bytes 0 255
+orders_bytes 255 128
+orders_bytes 127 128
+equals_flags true true
+equals_flags true false
+equals_flags false true
+equals_flags false false
+inverts 0
+inverts 18446744073709551615
+inverts 9223372036854775809
+inverts 255
+inverts_in_part 0
+inverts_in_part 18446744073709551615
+inverts_in_part 9223372036854775809
+inverts_bytes 0
+inverts_bytes 255
+inverts_bytes 128
+inverts_bytes 15
+inverts_bytes_wide 0
+inverts_bytes_wide 255
+inverts_bytes_wide 128
+narrows 0
+narrows 65535
+narrows 66049
+narrows 18446744073709551615
+widens_late 200 55
+widens_late 200 56
+widens_late 255 0
+levels 1 2
+levels 77 1023
+levels 13 9
+levels 200 18446744073709551615
+levels_mixed 1 1
+levels_mixed 3 9
+levels_mixed 9 3
+levels_mixed 18446744073709551614 1
+levels_mixed 0 0
+chains 100 7
+chains 3 3
+chains 9 0
+chains 10 1
+literal_bytes 0
+literal_bytes 100
+literal_bytes 158
+literal_bytes 159
+untyped 0
+untyped 249
+untyped 248
+untyped_overflow 9
+untyped_overflow 10
+branches 0
+branches 9
+branches 10
+branches 19
+branches 20
+branches 21
+branches 30
+branches 18446744073709551615
+nested_choice 5 true
+nested_choice 6 true
+nested_choice 5 false
+nested_choice 6 false
+nested_choice 18446744073709551615 true
+skips_right 0
+skips_right 1
+skips_right 2
+skips_right 3
+skips_left 0
+skips_left 1
+skips_left 2
+skips_left 3
+keeps_flags 0
+keeps_flags 3
+keeps_flags 4
+keeps_flags 8
+keeps_flags 9
+keeps_flags 10
+counts 0
+counts 1
+counts 10
+counts_through 0 0
+counts_through 3 2
+counts_through 3 9
+counts_through 18446744073709551613 18446744073709551615
+counts_through 18446744073709551615 0
+counts_backwards 0
+counts_backwards 1
+counts_backwards 40
+limits_once 0
+limits_once 3
+leaves 0
+leaves 4
+leaves 20
+leaves 1000
+returns_inside 0
+returns_inside 3
+returns_inside 4
+returns_inside 50
+repeats 0
+repeats 1
+repeats 27
+repeats 18446744073709551615
+condition_block 0
+condition_block 7
+condition_block 30
+shadows 0
+shadows 3
+shadows 18446744073709551615
+factorial 0
+factorial 1
+factorial 20
+factorial 21
+is_even 0
+is_even 7
+is_even 10
+is_odd 7
+many 1 2 true 3 4 false 5
+many 18446744073709551615 2 true 3 4 true 5
+mix 5 6 true 777
+uses_constants 0
+uses_constants 1
+uses_constants 17
+largest 0
+largest 1
+largest 18446744073709551615
+sums_context
+divides_context 0
+divides_context 3
+divides_context 6
+divides_context 7
+divides_context 18446744073709551615
+asks_twice 0
+asks_twice 9
+asks_twice 200
+asks_in_loop 0
+asks_in_loop 6
+fails_after_asking 9
+fails_after_asking 14
+fails_after_asking 10

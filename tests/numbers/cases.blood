@@ -1,0 +1,367 @@
+namespace cases
+
+const BIG: u64 = 1_000_000_007
+const PRIME: u64 = 97
+const SMALL: u8 = 0x1F
+const FLAG: bool = true
+
+pub fn adds(x: u64, y: u64) -> u64 { x + y }
+
+pub fn adds_bytes(x: u8, y: u8) -> u8 { x + y }
+
+pub fn adds_in_place(x: u64, y: u64) -> u64 {
+    let v = x
+    v += y
+    v += 2
+    v
+}
+
+pub fn adds_bytes_in_place(x: u8, y: u8) -> u8 {
+    let v = x
+    v += y
+    v += 2
+    v
+}
+
+pub fn subtracts(x: u64, y: u64) -> u64 { x - y }
+
+pub fn subtracts_bytes(x: u8, y: u8) -> u8 { x - y }
+
+pub fn subtracts_in_place(x: u64, y: u64) -> u64 {
+    let v = x
+    v -= y
+    v -= 2
+    v
+}
+
+pub fn subtracts_bytes_in_place(x: u8, y: u8) -> u8 {
+    let v = x
+    v -= y
+    v -= 2
+    v
+}
+
+pub fn multiplies(x: u64, y: u64) -> u64 { x * y }
+
+pub fn multiplies_bytes(x: u8, y: u8) -> u8 { x * y }
+
+pub fn multiplies_in_place(x: u64, y: u64) -> u64 {
+    let v = x
+    v *= y
+    v *= 2
+    v
+}
+
+pub fn multiplies_bytes_in_place(x: u8, y: u8) -> u8 {
+    let v = x
+    v *= y
+    v *= 2
+    v
+}
+
+pub fn divides(x: u64, y: u64) -> u64 { x / y }
+
+pub fn divides_bytes(x: u8, y: u8) -> u8 { x / y }
+
+pub fn divides_in_place(x: u64, y: u64) -> u64 {
+    let v = x
+    v /= y
+    v /= 2
+    v
+}
+
+pub fn divides_bytes_in_place(x: u8, y: u8) -> u8 {
+    let v = x
+    v /= y
+    v /= 2
+    v
+}
+
+pub fn remains(x: u64, y: u64) -> u64 { x % y }
+
+pub fn remains_bytes(x: u8, y: u8) -> u8 { x % y }
+
+pub fn remains_in_place(x: u64, y: u64) -> u64 {
+    let v = x
+    v %= y
+    v %= 2
+    v
+}
+
+pub fn remains_bytes_in_place(x: u8, y: u8) -> u8 {
+    let v = x
+    v %= y
+    v %= 2
+    v
+}
+
+pub fn ands(x: u64, y: u64) -> u64 { x & y }
+
+pub fn ands_bytes(x: u8, y: u8) -> u8 { x & y }
+
+pub fn ands_in_place(x: u64, y: u64) -> u64 {
+    let v = x
+    v &= y
+    v &= 2
+    v
+}
+
+pub fn ands_bytes_in_place(x: u8, y: u8) -> u8 {
+    let v = x
+    v &= y
+    v &= 2
+    v
+}
+
+pub fn ors(x: u64, y: u64) -> u64 { x | y }
+
+pub fn ors_bytes(x: u8, y: u8) -> u8 { x | y }
+
+pub fn ors_in_place(x: u64, y: u64) -> u64 {
+    let v = x
+    v |= y
+    v |= 2
+    v
+}
+
+pub fn ors_bytes_in_place(x: u8, y: u8) -> u8 {
+    let v = x
+    v |= y
+    v |= 2
+    v
+}
+
+pub fn xors(x: u64, y: u64) -> u64 { x ^ y }
+
+pub fn xors_bytes(x: u8, y: u8) -> u8 { x ^ y }
+
+pub fn xors_in_place(x: u64, y: u64) -> u64 {
+    let v = x
+    v ^= y
+    v ^= 2
+    v
+}
+
+pub fn xors_bytes_in_place(x: u8, y: u8) -> u8 {
+    let v = x
+    v ^= y
+    v ^= 2
+    v
+}
+
+pub fn shifts_left(x: u64, y: u64) -> u64 { x << y }
+
+pub fn shifts_left_bytes(x: u8, y: u8) -> u8 { x << y }
+
+pub fn shifts_left_in_place(x: u64, y: u64) -> u64 {
+    let v = x
+    v <<= y
+    v <<= 2
+    v
+}
+
+pub fn shifts_left_bytes_in_place(x: u8, y: u8) -> u8 {
+    let v = x
+    v <<= y
+    v <<= 2
+    v
+}
+
+pub fn shifts_right(x: u64, y: u64) -> u64 { x >> y }
+
+pub fn shifts_right_bytes(x: u8, y: u8) -> u8 { x >> y }
+
+pub fn shifts_right_in_place(x: u64, y: u64) -> u64 {
+    let v = x
+    v >>= y
+    v >>= 2
+    v
+}
+
+pub fn shifts_right_bytes_in_place(x: u8, y: u8) -> u8 {
+    let v = x
+    v >>= y
+    v >>= 2
+    v
+}
+
+pub fn orders(x: u64, y: u64) -> u64 { (if x == y { 1u64 } else { 0 }) + (if x != y { 2 } else { 0 }) + (if x < y { 4 } else { 0 }) + (if x <= y { 8 } else { 0 }) + (if x > y { 16 } else { 0 }) + (if x >= y { 32 } else { 0 }) }
+
+pub fn orders_bytes(x: u8, y: u8) -> u64 { (if x == y { 1u64 } else { 0 }) + (if x != y { 2 } else { 0 }) + (if x < y { 4 } else { 0 }) + (if x <= y { 8 } else { 0 }) + (if x > y { 16 } else { 0 }) + (if x >= y { 32 } else { 0 }) }
+
+pub fn equals_flags(p: bool, q: bool) -> u64 { (if p == q { 1u64 } else { 0 }) + (if p != q { 2 } else { 0 }) + (if !p { 4 } else { 0 }) }
+
+pub fn inverts(x: u64) -> u64 { ~x }
+
+pub fn inverts_in_part(x: u64) -> u64 { (~x >> 1) + (~(x >> 1) & 0xFF) }
+
+pub fn inverts_bytes(x: u8) -> u8 { ~x }
+
+pub fn inverts_bytes_wide(x: u8) -> u64 { (~x).to_u64() + ~x.to_u64() % 1000 }
+
+pub fn narrows(x: u64) -> u64 { x.to_u8().to_u64() + (x >> 8).to_u8().to_u64() * 256 }
+
+pub fn widens_late(x: u8, y: u8) -> u64 { (x + y).to_u64() + x.to_u64() * y.to_u64() }
+
+pub fn levels(x: u64, y: u64) -> u64 { x | y ^ x & y << 2 + x * 3 % 5 }
+
+pub fn levels_mixed(x: u64, y: u64) -> bool { x & y == 1 && x + 1 < y * 2 || !(x > y) && ~x > y }
+
+pub fn chains(x: u64, y: u64) -> u64 { x - y - 1 + x / y / 2 * 3 % 7 << 1 >> 2 }
+
+pub fn literal_bytes(x: u8) -> u8 { x + 'a' - 0x41 + 0b11 }
+
+pub fn untyped(x: u8) -> u8 { x + (1 + 2 * 3) - (200 - 199) }
+
+pub fn untyped_overflow(x: u8) -> u8 { if x > 9 { x + (200 + 56) } else { 1 } }
+
+pub fn branches(x: u64) -> u64 {
+    if x < 10 {
+        x * 2
+    } else if x < 20 {
+        let half = x / 2
+        half + 100
+    } else if x == 20 {
+        return 7
+    } else {
+        x - 30
+    }
+}
+
+pub fn nested_choice(x: u64, p: bool) -> u64 { x + if p { if x > 5 { 1 } else { 2 } } else { if x > 5 { 3 } else { 4 } } }
+
+pub fn skips_right(x: u64) -> bool { x > 0 && 10 / x > 3 || x == 0 }
+
+pub fn skips_left(x: u64) -> bool { x == 0 || 10 / x > 3 && x < 3 }
+
+pub fn keeps_flags(x: u64) -> bool {
+    let a = x > 3
+    let b = x < 9
+    let c = a == b
+    let d = !c || a && b
+    d != (x % 2 == 0)
+}
+
+pub fn counts(n: u64) -> u64 {
+    let s: u64 = 0
+    for i in 0..n { s += i * i }
+    s
+}
+
+pub fn counts_through(a: u64, b: u64) -> u64 {
+    let s: u64 = 0
+    for i in a..=b { s += i % 7 + 1 }
+    s
+}
+
+pub fn counts_backwards(n: u64) -> u64 {
+    let i = n
+    let s: u64 = 1
+    while i > 0 {
+        s = s * 3 % 1000003 + i
+        i -= 1
+    }
+    s
+}
+
+pub fn limits_once(n: u64) -> u64 {
+    let end = n
+    let s: u64 = 0
+    for i in 0..end {
+        end += 5
+        s += end
+    }
+    s + end
+}
+
+pub fn leaves(n: u64) -> u64 {
+    let s: u64 = 0
+    for i in 0..100 {
+        if i % 3 == 0 { continue }
+        if i > n { break }
+        for j in 0..i {
+            if j == 5 { break }
+            if j % 2 == 0 { continue }
+            s += j
+        }
+        s += 100
+    }
+    s
+}
+
+pub fn returns_inside(n: u64) -> u64 {
+    for i in 0..n {
+        let j: u64 = 0
+        while true {
+            if i * j > 30 { return i * 100 + j }
+            if j > 9 { break }
+            j += 1
+        }
+    }
+    9999
+}
+
+pub fn repeats(n: u64) -> u64 {
+    let x = n
+    let steps: u64 = 0
+    loop {
+        if x <= 1 { return steps }
+        x = if x % 2 == 0 { x / 2 } else { x * 3 + 1 }
+        steps += 1
+    }
+}
+
+pub fn condition_block(n: u64) -> u64 {
+    let i: u64 = 0
+    while (if i == n { break } else { i < 20 }) { i += 1 }
+    i * 2
+}
+
+pub fn shadows(x: u64) -> u64 {
+    let y = x + 1
+    if y > 3 {
+        let y = y * 10
+        let x = y + 1
+        note(x)
+    }
+    let y = y + x
+    y
+}
+
+pub fn factorial(n: u64) -> u64 { if n == 0 { 1 } else { n * factorial(n - 1) } }
+
+pub fn is_even(n: u64) -> bool { if n == 0 { true } else { is_odd(n - 1) } }
+
+pub fn is_odd(n: u64) -> bool { if n == 0 { false } else { is_even(n - 1) } }
+
+pub fn many(a: u64, b: u8, c: bool, d: u64, e: u8, f: bool, g: u64) -> u64 {
+    let t = mix(g, e, f, a) * 3
+    t + mix(d, b, c, g)
+}
+
+pub fn mix(a: u64, b: u8, c: bool, d: u64) -> u64 { a % 1000 + b.to_u64() * 10 + if c { d % 100 } else { 7 } }
+
+pub fn uses_constants(x: u64) -> u64 { x * BIG % PRIME + SMALL.to_u64() + if FLAG { std.u8.MAX.to_u64() } else { 0 } }
+
+pub fn largest(x: u64) -> u64 { std.u64.MAX - x + std.u64.MIN }
+
+pub fn sums_context(d: [u8]) -> u64 {
+    let s: u64 = 0
+    for c in d { s = s * 31 % 1000003 + c.to_u64() }
+    s
+}
+
+pub fn divides_context(d: [u8], n: u64) -> u64 { d[n].to_u64() / d[n + 1].to_u64() }
+
+pub fn asks_twice(n: u64) -> u64 { asked(n) * 1000 + asked(n / 2) }
+
+pub fn asks_in_loop(n: u64) -> u64 {
+    let s: u64 = 0
+    for i in 0..n {
+        if asked(i) % 2 == 1 { continue }
+        s += asked(i)
+    }
+    s
+}
+
+pub fn fails_after_asking(n: u64) -> u64 { asked(n) / (n - asked(3)) }

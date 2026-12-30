@@ -1,0 +1,219 @@
+namespace jit_blood
+
+/// The lowered program as the lines of a certificate.
+priv fn listing(source: str) -> str fails { SourceError } {
+    let program = lower(source)?.program
+    let lines: Vec<str> = [node_text(node) for node in program.nodes]
+    for f in program.functions { lines.push("fn ${f.name} ${f.arity} ${f.locals} ${f.body}") }
+    std.text.join(lines, "\n")
+}
+
+const HEAD: str = "fn main(d: [u8], n: u64, m: u64, a: u8, p: bool, q: bool, r: bool)"
+const TAIL: str = "\nconst LIMIT: u64 = 9\nconst NAME: str = \"ab\"\nconst DATA: [u8] = b\"ab\"\nfn one(x: u64) -> u64 { x }\nfn two(x: [u8], y: u64) -> u64 { y }\nfn note(x: u64) { }\nfn both(x: bool, y: bool) -> bool { x && y }\nfn size(s: str) -> u64 { s.len() }"
+
+/// A program with `body` from line 2, column 1 on.
+priv fn around(body: str, result: str) -> str { if result == "" { "$HEAD {\n$body\n}$TAIL" } else { "$HEAD -> $result {\n$body\n}$TAIL" } }
+
+/// The refusal of a body, whose first line is line 1 here.
+priv fn body_refusal(body: str, result: str) -> str {
+    match try lower(around(body, result)) {
+        .Ok(_) => "accepted"
+        .Err(e) => "${e.line - 1}:${e.column} ${e.message}"
+    }
+}
+
+test "operators bind by their level" {
+    let operators = [("|", 4u64), ("^", 5), ("&", 6), ("<<", 7), (">>", 7), ("+", 8), ("-", 8), ("*", 9), ("/", 9), ("%", 9)]
+    for (first, strong) in operators {
+        for (second, weak) in operators {
+            let flat = around("n $first m $second n", "u64")
+            let grouped = around(if strong >= weak { "(n $first m) $second n" } else { "n $first (m $second n)" }, "u64")
+            assert listing(flat)? == listing(grouped)?
+        }
+        for sign in ["==", "!=", "<", "<=", ">", ">="] {
+            assert listing(around("n $first m $sign n", "bool"))? == listing(around("(n $first m) $sign n", "bool"))?
+            assert listing(around("n $sign m $first n", "bool"))? == listing(around("n $sign (m $first n)", "bool"))?
+        }
+    }
+}
+
+test "logic binds weaker than comparisons and `&&` stronger than `||`" {
+    for (flat, grouped) in [("p && q || r", "(p && q) || r"), ("p || q && r", "p || (q && r)"), ("p && q && r", "(p && q) && r"), ("p || q || r", "(p || q) || r"), ("n < m && m < n", "(n < m) && (m < n)"), ("p == q || r", "(p == q) || r"), ("!p && q", "(!p) && q"), ("!p == q", "(!p) == q"), ("!n.to_u8().to_u64().to_u8().to_u64().to_u8().to_u64().to_u8().to_u64().to_u8().to_u64() == 1 || p", "x"), ("~n + m == n", "((~n) + m) == n"), ("~a.to_u64() < m", "(~(a.to_u64())) < m")] {
+        if grouped == "x" {
+            assert body_refusal(flat, "bool").ends_with("`!` needs a bool")
+        } else {
+            assert listing(around(flat, "bool"))? == listing(around(grouped, "bool"))?
+        }
+    }
+}
+
+test "layout does not change the program" {
+    let plain = "let x = n + m * 2\nif x > 3 && p { x } else { one(x) }"
+    let expected = listing(around(plain, "u64"))?
+    for body in ["let x = n +\n  m\n  * 2; if x > 3\n&& p { x } else { one(x) }", "let x = n+m*2 // sum\n// note\nif x>3&&p{x}else{one(x)}", "\tlet x = n\r\n + m * 2\r\n\r\nif (x > 3) && (p) {\nx\n}\nelse\n{\none(\nx,\n)\n}", "let x = (n + (m * 2));\nif x > 3 && p { x } else { one(x) };"] {
+        assert listing(around(body, "u64"))? == expected
+    }
+    let named = around(plain.replace("one(", "demo.one("), "u64")
+    assert listing("namespace demo\n$named")? == expected
+    assert body_refusal(plain.replace("one(", "demo.one("), "u64") == "2:28 unknown function `demo.one`"
+}
+
+test "statements that official Blood refuses are refused at their place" {
+    let cases = [
+        ("1 +", "2:1 expected an expression"), ("n m", "1:3 separate statements with a new line or `;`"), ("(n", "2:1 expected `)`"), ("n +* m", "1:4 expected an expression")
+        ("n < m < n", "1:7 comparisons cannot be chained"), ("n == m == p", "1:8 comparisons cannot be chained"), ("n + p", "1:5 operands differ: u64 and bool"), ("n + a", "1:5 operands differ: u64 and u8")
+        ("p + q", "1:1 arithmetic needs numbers, found bool"), ("d + d", "1:1 arithmetic needs numbers, found [u8]"), ("!n", "1:2 `!` needs a bool"), ("~p", "1:2 `~` needs a u64 or u8"), ("~5", "1:2 `~` needs a u64 or u8")
+        ("p && n", "1:6 `&&` and `||` need bool operands"), ("n || p", "1:1 `&&` and `||` need bool operands"), ("p", "1:1 expected u64, found bool"), ("a", "1:1 expected u64, found u8"), ("d", "1:1 expected u64, found [u8]")
+        ("", "2:1 expected u64, found ()"), ("n; note(1)", "1:4 expected u64, found ()"), ("5; n", "1:1 the previous number is unused"), ("\"ab\"; n", "1:1 the previous text is unused"), ("b\"\"; n", "1:1 the previous text is unused")
+        ("return 1; n", "1:11 this statement is unreachable"), ("return 1\nn", "2:1 this statement is unreachable"), ("return", "2:1 `return` needs a value of type u64"), ("return note(1)", "1:8 expected u64, found ()"), ("return return 1", "1:8 `return` is a keyword or an unsupported construct")
+        ("break", "1:1 this is only allowed inside a loop"), ("continue; 1", "1:1 this is only allowed inside a loop"), ("while p { break 1 }\nn", "1:17 `break` and `continue` take no values here"), ("while n { }\nn", "1:7 a condition must be a bool, found u64"), ("while p { n }\nn", "1:11 a loop body has no value")
+        ("loop { }", "1:1 a `loop` needs a `break` or `return`"), ("loop { while p { break } }", "1:1 a `loop` needs a `break` or `return`"), ("loop { return n }\nn", "2:1 this statement is unreachable"), ("loop { break }", "1:1 expected u64, found ()")
+        ("if n { 1 } else { 2 }", "1:4 a condition must be a bool, found u64"), ("if p { 1 }", "1:8 an `if` with a value needs an `else`"), ("if p { 1 } else { true }", "1:8 expected bool, found an untyped number"), ("if p { n } else { a }", "1:19 operands differ: u64 and u8"), ("if p { n } else { }", "1:19 operands differ: u64 and ()")
+        ("for i in n { }\nn", "1:12 only ranges like `a..b` and `[u8]` values can be iterated"), ("for i in \"ab\" { }\nn", "1:15 only ranges like `a..b` and `[u8]` values can be iterated"), ("for i in 0..a { }\nn", "1:13 expected u64, found u8"), ("for i in p..n { }\nn", "1:10 expected u64, found bool"), ("for i in 0..3 { i = 1 }\nn", "1:17 `i` cannot be assigned")
+        ("for i in (if p { 1 } else { 2 })..n { }\nn", "1:10 give the numbers in this `if` a type, for example 5u64"), ("for i in 0..(if p { 1 } else { 2 }) { }\nn", "1:13 give the numbers in this `if` a type, for example 5u64"), ("for let in 0..3 { }\nn", "1:5 `let` is a keyword or an unsupported construct")
+        ("n = 1\nn", "1:1 `n` cannot be assigned"), ("x = 1\nn", "1:1 unknown name `x`"), ("LIMIT = 1\nn", "1:1 unknown name `LIMIT`"), ("let x = n\nx = a\nx", "2:5 expected u64, found u8"), ("let x = p\nx += 1\nn", "2:6 expected bool, found an untyped number"), ("let x = n\nx = note(1)\nx", "2:5 expected u64, found ()")
+        ("let x = 5\nx", "1:9 give the number a type, for example `let x: u64 = 5`"), ("let x = b\"ab\"\nn", "1:9 give the text a type: `let x: [u8] = ...`"), ("let x = note(1)\nn", "1:9 a `let` needs a value"), ("let x: u32 = 5\nn", "1:8 unsupported type; use u64, u8, bool, [u8] or str"), ("let x: [u64] = d\nn", "1:9 the only supported slice type is `[u8]`"), ("let x: u8 = 256\nn", "1:13 the number 256 does not fit in u8")
+        ("let _ = 5\nn", "1:9 give the number a type, for example 5u64"), ("let _ = b\"\"\nn", "1:9 give the text a type"), ("let x n\nn", "1:7 expected `=`"), ("let 5 = n\nn", "1:5 expected a name"), ("let x: str = b\"ab\"\nn", "1:14 expected str, found an array of bytes")
+        ("x", "1:1 unknown name `x`"), ("one", "1:1 unknown name `one`"), ("n.x", "1:3 unsupported method `.x()`"), ("other(1)", "1:1 unknown function `other`"), ("std.u64.max", "1:1 unknown name `std.u64.max`"), ("std.bytes.copy(d)", "1:1 unknown or unsupported function `std.bytes.copy`"), ("main(d, n, m, a, p, q)", "1:22 expected `,`")
+        ("one()", "1:5 expected an expression"), ("one(1, 2)", "1:8 expected `)`"), ("one(a)", "1:5 expected u64, found u8"), ("one(return 1)", "1:5 `return` is a keyword or an unsupported construct"), ("two(1, d)", "1:5 expected [u8], found an untyped number"), ("size(d)", "1:6 expected str, found [u8]"), ("size(b\"ab\")", "1:6 expected str, found an array of bytes")
+        ("one(if p { return 1 } else { return 2 })", "1:5 an argument must have a value"), ("n + if p { return 1 } else { return 2 }", "1:5 an operand must have a value"), ("d[if p { return 1 } else { return 2 }].to_u64()", "1:3 an index must have a value"), ("return if p { return 1 } else { return 2 }", "1:8 `return` needs a value")
+        ("a.to_u64(1)", "1:10 expected `)`"), ("n.to_u64()", "1:1 `.to_u64()` needs a u8 value"), ("a.to_u8().to_u64()", "1:1 `.to_u8()` needs a u64 value"), ("5.to_u8().to_u64()", "1:1 `.to_u8()` needs a u64 value"), ("p.to_u64()", "1:1 `.to_u64()` needs a u8 value"), ("b\"ab\".len()", "1:1 give the bytes a type, for example `let text: [u8] = b\"...\"`")
+        ("d.push(1)", "1:3 unsupported method `.push()` of [u8]"), ("d.is_space()", "1:3 unsupported method `.is_space()` of [u8]"), ("NAME.find_byte(0, 1, 'a')", "1:6 unsupported method `.find_byte()` of str"), ("NAME[0].to_u64()", "1:5 a `str` has no index; pass it on as a `[u8]`"), ("n[0]", "1:2 unsupported expression"), ("one(1)(2)", "1:7 unsupported expression"), ("n?", "1:2 unsupported expression")
+        ("d[p].to_u64()", "1:3 expected u64, found bool"), ("d[0, 1]", "1:4 expected `]` or a range"), ("d[1..=].len()", "1:7 expected a number after `..=`"), ("d[1..n", "2:1 expected `]`"), ("d[]", "1:3 expected an expression"), ("d.next_line(n)", "1:13 write `mut` and the name of a variable"), ("d.next_line(mut n)", "1:17 `n` cannot be changed"), ("d.next_line(mut x)", "1:17 unknown name `x`"), ("let x = a\nd.next_line(mut x)", "2:17 expected u64, found u8")
+        ("n / 0", "1:5 this divisor is always zero"), ("n % (3 - 3)", "1:5 this divisor is always zero"), ("let x = n\nx /= 0\nx", "2:6 this divisor is always zero"), ("1 == 1", "1:1 give one side of the comparison a type, for example 5u64"), ("if 5 < 6 { 1 } else { 2 }", "1:4 give one side of the comparison a type, for example 5u64"), ("if p < q { 1 } else { 2 }", "1:4 cannot compare bool here"), ("if d < d { 1 } else { 2 }", "1:4 cannot compare [u8] here"), ("if b\"a\" == b\"a\" { 1 } else { 2 }", "1:4 give one of the two byte strings a type")
+        ("n\n-m", "2:1 a line that starts with `-` continues the line above only with a space after it"), ("let x = both(n < m, m > (n))\nn", "1:23 Blood reads this as type arguments; put the comparisons in parentheses"), ("d\n.len()", "2:1 expected an expression"), ("d.len\n()", "2:1 this belongs on the line above"), ("a.to_u64\n()", "2:1 this belongs on the line above"), ("{ n }", "1:1 expected an expression"), ("match n { _ => 1 }", "1:1 `match` is a keyword or an unsupported construct")
+    ]
+    let wrong: Vec<str> = []
+    for case in cases {
+        let (body, expected) = case
+        let found = body_refusal(body, "u64")
+        if found != expected { wrong.push("$body: $found") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "declarations that official Blood refuses are refused at their place" {
+    let cases = [
+        ("fn", "1:3 expected a name"), ("fn f", "1:5 expected `(`"), ("fn f(", "1:6 expected a name"), ("fn f(x) { }", "1:7 expected `:`"), ("fn f(x: u64", "1:12 expected `)`"), ("fn f(x: u64 y: u8) { }", "1:13 expected `)`"), ("fn f(,) { }", "1:6 expected a name")
+        ("fn f()", "1:7 expected `{`; needs, fails and contracts are not supported"), ("fn f() needs { } { }", "1:8 expected `{`; needs, fails and contracts are not supported"), ("fn f() -> { }", "1:11 unsupported type; use u64, u8, bool, [u8] or str"), ("fn f() -> () { }", "1:11 unsupported type; use u64, u8, bool, [u8] or str"), ("fn f() -> str { \"\" }", "1:11 functions cannot return a `str`; return a `[u8]`")
+        ("fn f() {", "1:9 missing `}`"), ("fn f() { if true { }", "1:21 missing `}`"), ("fn f() { } fn g() { }", "1:12 each declaration starts on its own line"), ("fn f() { } }", "1:12 each declaration starts on its own line"), ("fn f() { }\n}", "2:1 unsupported declaration; use fn or const")
+        ("fn let() { }", "1:4 `let` is a keyword or an unsupported construct"), ("fn _() { }", "1:4 `_` is a keyword or an unsupported construct"), ("fn f(x: u64, y: u8, x: bool) { }", "1:21 `x` is declared twice"), ("fn f(mut x: u64) { }", "1:6 `mut` is a keyword or an unsupported construct"), ("fn f(x: [u64]) { }", "1:10 the only supported slice type is `[u8]`"), ("fn f(x: [u8) { }", "1:12 expected `]`"), ("fn f(x: i64) { }", "1:9 unsupported type; use u64, u8, bool, [u8] or str")
+        ("pub\nfn f() { }", "2:1 this belongs on the line above"), ("priv\nconst A: u64 = 1", "2:1 this belongs on the line above"), ("pub priv fn f() { }", "1:5 unsupported declaration; use fn or const"), ("struct A { }", "1:1 unsupported declaration; use fn or const"), ("1", "1:1 unsupported declaration; use fn or const"), ("async fn f() { }", "1:1 unsupported declaration; use fn or const")
+        ("fn f() { }\nfn g() { }\nfn f() { }", "3:4 this function is declared twice"), ("const A: u64 = 1\nfn f() { }\nconst A: u8 = 1", "3:7 this constant is declared twice"), ("const f: u64 = 1\nfn f() { }", "2:4 a function and a constant have the same name"), ("fn f() { }\nconst f: u64 = 1", "2:7 a function and a constant have the same name")
+        ("const A = 1", "1:9 expected `:`"), ("const A: u64", "1:13 expected `=`"), ("const A: u64 = ", "1:16 a constant needs a literal value"), ("const A: u64 = true", "1:16 a constant needs a literal value"), ("const A: bool = 1", "1:17 a constant needs a literal value"), ("const A: u64 = (1)", "1:16 a constant needs a literal value"), ("const A: u64 = -1", "1:16 a constant needs a literal value")
+        ("const A: u8 = 256", "1:15 the number 256 does not fit in u8"), ("const A: u8 = 1u64", "1:15 expected u8, found u64"), ("const A: u64 = 1u8", "1:16 expected u64, found u8"), ("const A: str = b\"a\"", "1:16 a constant needs a literal value"), ("const A: u64 = 1 + 1", "1:18 a constant needs a single literal value"), ("const A: u64 = 1; const B: u64 = 2", "1:17 a constant needs a single literal value"), ("const A: i64 = 1", "1:10 unsupported type; use u64, u8, bool, [u8] or str")
+        ("namespace", "1:10 expected a name"), ("namespace std\nfn f() { }", "1:11 the namespace `std` belongs to the standard library"), ("namespace a.\nfn f() { }", "2:1 `fn` is a keyword or an unsupported construct"), ("fn f() { }\nnamespace a", "2:1 only one namespace at the start of the file is supported"), ("namespace a\nnamespace b", "2:1 only one namespace at the start of the file is supported"), ("namespace a fn f() { }", "1:13 each declaration starts on its own line")
+    ]
+    let wrong: Vec<str> = []
+    for case in cases {
+        let (source, expected) = case
+        let found = refusal(source)
+        if found != expected { wrong.push("$source: $found") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+/// Words that the JIT has to refuse as names, sorted and apart from the table in the parser.
+const RESERVED: [str; 46] = ["Self", "_", "assert", "break", "const", "continue", "defer", "else", "ensures", "enum", "errdefer", "fail", "fails", "false", "fn", "for", "if", "impl", "in", "is", "layer", "let", "loop", "match", "move", "mut", "namespace", "needs", "priv", "provide", "pub", "recur", "region", "requires", "return", "scope", "self", "service", "struct", "test", "trait", "true", "try", "type", "while", "with_timeout"]
+
+test "every keyword is refused as a name in every place" {
+    let known = [word.clone() for word in KEYWORDS]
+    known.sort()
+    assert known == [word.clone() for word in RESERVED]
+    for word in RESERVED {
+        let expected = "`$word` is a keyword or an unsupported construct"
+        assert refusal("fn $word() { }") == "1:4 $expected"
+        assert refusal("const $word: u64 = 1") == "1:7 $expected"
+        assert refusal("namespace $word\nfn f() { }") == "1:11 $expected"
+        if word != "_" {
+            assert refusal("fn f($word: u64) { }") == "1:6 $expected"
+            assert refusal("fn f() { let $word = 1u64 }") == "1:14 $expected"
+            assert refusal("fn f() { for $word in 0..3 { } }") == "1:14 $expected"
+        }
+    }
+    for word in ["Let", "if_", "u64", "str", "main", "_x", "constant", "tests"] { assert refusal("fn f($word: u64) -> u64 { $word }") == "accepted" }
+}
+
+test "programs that official Blood accepts are accepted" {
+    for body in [
+        "if p { return 1 }\n2", "if p { return 1 } else { return 2 }", "return if p { 1 } else { 2 }", "loop { return n }", "loop { if p { break } }\n1", "while true { return 1 }\n2", "while p { continue }\n1", "for _ in 0..3 { }\n1"
+        "for i in n..=m { note(i) }\n1", "for c in d { note(c.to_u64()) }\n1", "for c in b\"ab\" { }\n1", "for c in DATA { }\n1", "for c in d[1..] { }\n1", "for i in 0..(if p { 3u64 } else { 4 }) { }\n1", "let n = n + 1\nlet n = n * 2\nn", "both(n < m, (m > (n)))\nn", "both(n < m, m > n)\nn", "let LIMIT = p\nif LIMIT { 1 } else { 2 }"
+        "let _ = n\nlet _ = p\nlet _ = d\n1", "let x: u64 = if p { 1 } else { 2 }\nx", "let x = if p { 1u64 } else { 2 }\nx", "if p { note(1) }\n1", "if p { } else { }\n1", "if p { } else if q { } else { }\n1", "n; m; n + m", "(((n)))", "let x = 'a'.to_u64()\nn"
+        "size(NAME) + size(\"abc\")", "two(NAME, 1) + two(\"ab\", 2) + two(b\"ab\", 3) + two(DATA, 4)", "NAME.len() + DATA.len() + d.len()", "if NAME.contains(\"a\") { 1 } else { 2 }", "let s: [u8] = NAME\ns = d\ns.len()", "let s = \"ab\"\ns.len()", "n +\n1", "n\n+ 1", "n\n- 1", "n\n* m", "p; n"
+    ] {
+        if body == "let x = 'a'.to_u64()\nn" { assert body_refusal(body, "u64") == "1:9 `.to_u64()` needs a u8 value" } else { assert body_refusal(body, "u64") == "accepted" }
+    }
+}
+
+priv fn nested(open: str, count: u64, close: str) -> str {
+    let before = open.repeat(count)
+    let behind = close.repeat(count)
+    "fn f(x: u64) -> u64 { ${before}x$behind }"
+}
+
+priv fn with_parameters(count: u64) -> str {
+    let names = std.text.join(["x$i: u8" for i in 0..count], ", ")
+    "fn f($names) { }"
+}
+
+priv fn with_parts(count: u64) -> str {
+    let name = std.text.join(["x$i" for i in 0..count], ".")
+    "namespace $name\nfn f() { }"
+}
+
+test "a limit accepts its last value and refuses the next" {
+    assert refusal(nested("(", 62, ")")) == "accepted" && refusal(nested("(", 63, ")")).ends_with("the code is nested too deeply")
+    assert refusal(nested("~", 125, "")) == "accepted" && refusal(nested("~", 126, "")).ends_with("the code is nested too deeply")
+    assert refusal(with_parameters(PARAMETER_LIMIT)) == "accepted" && refusal(with_parameters(PARAMETER_LIMIT + 1)).ends_with("a function takes at most 64 parameters")
+    assert refusal(with_parts(NAME_PARTS_LIMIT)) == "accepted" && refusal(with_parts(NAME_PARTS_LIMIT + 1)).ends_with("this name has too many parts")
+    assert refusal(" ".repeat(SOURCE_LIMIT)) == "accepted" && refusal(" ".repeat(SOURCE_LIMIT + 1)) == "1:1 the source exceeds 1 MiB"
+}
+
+test "a source file is decoded or refused at the broken byte" {
+    let good = std.bytes.Bytes.new()
+    good.push_str("// é\n")
+    assert decode(good)? == "// é\n"
+    for case in [("", "1:1"), ("ab\nc", "2:2"), ("é", "1:3"), ("\n\n", "3:1")] {
+        let (before, place) = case
+        for bad in [0x80u8, 0xC0, 0xF8, 0xFF] {
+            let bytes = std.bytes.Bytes.new()
+            bytes.push_str(before)
+            bytes.push_byte(bad)
+            let found = try {
+                let _ = decode(bytes)?
+                "accepted"
+            } catch { SourceError { line, column, message } => "$line:$column $message" }
+            assert found == "$place the source is not valid UTF-8"
+        }
+    }
+    let largest: Option<()> = try check_length(SOURCE_LIMIT)
+    let larger_one: Option<()> = try check_length(SOURCE_LIMIT + 1)
+    assert largest is .Some(_) && larger_one is .None
+}
+
+test "a module lists its functions for another program" {
+    let module = lower("fn b(x: u8, d: [u8]) -> bool { true }\nconst A: u64 = 1\npriv fn a(s: str) { }\npub fn c() -> [u8] { \"c\" }")?
+    let functions = module.host_functions()
+    assert functions.len() == 3
+    assert functions[0].name == "b" && functions[0].parameters == [Type.U8, .Bytes] && functions[0].result == .Bool
+    assert functions[1].name == "a" && functions[1].parameters == [Type.Text] && functions[1].result == .Unit
+    assert functions[2].name == "c" && functions[2].parameters.is_empty() && functions[2].result == .Bytes
+    assert host_refusal("fn main(d: [u8]) -> [u8] { if b(1, d) { a(\"x\") }; c() }", functions) == "accepted"
+}
+
+test "the name of a type is the way to write it" {
+    for case in [(Type.U64, "u64"), (.U8, "u8"), (.Bool, "bool"), (.Bytes, "[u8]"), (.Text, "str")] {
+        let (ty, name) = case
+        assert ty.name() == name
+        assert lower("fn f(x: $name) { }")?.parameters[0] == [ty]
+        assert ty.is_text() == (ty == .Bytes || ty == .Text)
+    }
+    for ty in [Type.Unit, .Literal, .Choice, .Array, .Mixed, .Never] { assert !ty.is_text() }
+}
+
+test "only the texts that programs use are kept" {
+    let module = lower("const A: str = \"abc\"\nconst B: [u8] = b\"\"\nfn main(d: [u8]) -> u64 { d.len() }")?
+    assert module.texts.to_str()? == "abc" && module.program.functions.len() == 1
+    assert lower("fn main(d: [u8]) -> u64 { let s: [u8] = \"abc\"; s[0].to_u64() }")?.program.functions.len() == 2
+    assert lower("fn main() -> u64 { \"abc\".len() }")?.program.functions.len() == 1
+}

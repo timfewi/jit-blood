@@ -1,0 +1,155 @@
+namespace jit_blood_cli
+
+/// What a command writes to both outputs, and its exit code.
+priv struct Finished { status: u8, out: str, err: str }
+
+/// Runs a command line on `main.blood` with a host file and a context.
+priv fn finished(program: str, host: str, context: [u8], line: str) -> Finished needs { std.Unsafe, jit_blood.Memory, jit_blood.Code } fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.write("main.blood", std.bytes.of_str(program))?
+        std.sys.Fs.write("host.blood", std.bytes.of_str(host))?
+        std.sys.Fs.write("context.bin", [b for b in context])?
+        let status = respond([word.clone() for word in line.split(" ")])
+        Finished { status, out: std.sys.Stdio.Capture.stdout_text()?, err: std.sys.Stdio.Capture.stderr_text()? }
+    }
+}
+
+test "a result is written in the form of its type" {
+    provide { std.Unsafe } {
+        provide { jit_blood.Memory, jit_blood.Code } {
+            for case in [
+                ("fn main() -> u64 { 18446744073709551615 }", "18446744073709551615\n"), ("fn main() -> u8 { 255 }", "255\n"), ("fn main() -> bool { true }", "true\n"), ("fn main() -> bool { false }", "false\n"), ("fn main() { }", "")
+                ("fn main() -> [u8] { \"a\\nb\" }", "a\nb\n"), ("fn main(d: [u8]) -> [u8] { d[3..] }", "\n"), ("fn main(d: [u8]) -> [u8] { d[1..] }", "bc\n"), ("fn main(d: str) -> u64 { d.len() }", "3\n")
+            ] {
+                let (program, out) = case
+                let end = finished(program, "", "abc", "run main.blood --context context.bin")?
+                assert end.status == 0 && end.out == out && end.err == ""
+            }
+        }
+    }
+}
+
+test "a trap is named and gives its own exit code" {
+    provide { std.Unsafe } {
+        provide { jit_blood.Memory, jit_blood.Code } {
+            for case in [
+                ("n + 18446744073709551615", "integer_overflow"), ("1 / (n - 1)", "division_by_zero"), ("1 << (n + 63)", "shift_out_of_bounds"), ("d[n].to_u64()", "bounds_check"), ("main(d, n)", "call_depth_exceeded"), ("d.find_byte(n, 0, 'a')", "requires_violation"), ("if n > 0 { while true { } }\n1", "fuel_exhausted")
+            ] {
+                let (body, name) = case
+                let end = finished("fn main(d: [u8], n: u64) -> u64 {\n$body\n}", "", "", "run main.blood 1 --depth 5 --fuel 100")?
+                assert end.status == TRAPPED && end.out == "" && end.err == "trap: $name\n"
+            }
+        }
+    }
+}
+
+test "a refusal names the file and the place" {
+    provide { std.Unsafe } {
+        provide { jit_blood.Memory, jit_blood.Code } {
+            let good = "fn main() -> u64 { 1 }"
+            for case in [
+                ("fn main() -> u64 {\n    true\n}", "", "run main.blood", "main.blood:2:5: expected u64, found bool"), (good.clone(), "fn f() -> u64 { x }", "run main.blood --host host.blood", "host.blood:1:17: unknown name `x`")
+                (good.clone(), "", "run main.blood --entry other", "main.blood has no function `other`"), (good.clone(), "", "run main.blood 1", "expected 0 arguments, got 1"), (good.clone(), "", "run main.blood --depth 1000000000", "the call depth needs more stack memory than allowed")
+                ("fn main(a: u8) { }", "", "run main.blood 256", "argument 1 is not a u8"), ("fn main(s: str) { }", "", "run main.blood --context context.bin", "the context is not valid UTF-8"), (good.clone(), "", "run main.blood --stack 0", "the call depth needs more stack memory than allowed")
+                (good.clone(), "", "run none.blood", "cannot read none.blood, its context up to 1 GiB or its host file as regular files"), (good.clone(), "", "run main.blood --context none", "cannot read main.blood, its context up to 1 GiB or its host file as regular files"), (good.clone(), "", "run main.blood --host none", "cannot read main.blood, its context up to 1 GiB or its host file as regular files")
+                ("fn main(a: [u8], b: [u8]) { }", "", "certificate main.blood", "an entry function takes at most one `[u8]` or `str`"), ("fn ask() { }\nfn main() { }", "fn ask() { }", "run main.blood --host host.blood", "main.blood:1:4: `ask` is also a function of the host")
+            ] {
+                let (program, host, line, reason) = case
+                let end = finished(program, host, [0xFF], line)?
+                assert end.err == "jit-blood: $reason\n"
+                assert end.status == REFUSED && end.out == ""
+            }
+            let broken = finished(good, "", "", "run main.blood --fuel")?
+            assert broken.status == REFUSED && broken.err == "jit-blood: `--fuel` needs a value\n\n$USAGE\n"
+        }
+    }
+}
+
+test "the measured time goes to the messages" {
+    provide { std.Unsafe } {
+        provide { jit_blood.Memory, jit_blood.Code } {
+            let end = finished("fn main(n: u64) -> u64 { let s: u64 = 0; for i in 0..n { s += ask(i) }; s }", "fn ask(n: u64) -> u64 { n }", "", "run main.blood 5 --host host.blood --time --fuel 1000")?
+            assert end.status == 0 && end.out == "10\n"
+            assert end.err.starts_with("compile ") && end.err.contains(" ns, load ") && end.err.ends_with(" bytes, fuel 11, host calls 5\n")
+        }
+    }
+}
+
+test "the given fuel limits the program and not its host" {
+    provide { std.Unsafe } {
+        provide { jit_blood.Memory, jit_blood.Code } {
+            let program = "fn main(n: u64) -> u64 { let s: u64 = 0; for i in 0..n { s += spin(10) }; s }"
+            let host = "fn spin(n: u64) -> u64 { let s: u64 = 0; for i in 0..n { s += 1 }; s }"
+            assert finished(program, host, "", "run main.blood 10 --host host.blood --fuel 21")?.out == "100\n"
+            let end = finished(program, host, "", "run main.blood 10 --host host.blood --fuel 20")?
+            assert end.status == TRAPPED && end.err == "trap: fuel_exhausted\n"
+        }
+    }
+}
+
+/// The line of a certificate where the recorded run starts.
+priv fn first_run(lines: [str]) -> Option<u64> {
+    for i in 0..lines.len() { if lines[i].starts_with("run ") { return .Some(i) } }
+    .None
+}
+
+test "a certificate records at most 4096 calls" {
+    provide { std.Unsafe } {
+        provide { jit_blood.Memory, jit_blood.Code } {
+            let program = "fn main(n: u64) -> u64 { let s: u64 = 0; for i in 0..n { s += ask() }; s }"
+            let host = "fn ask() -> u64 { 1 }"
+            let full = finished(program, host, "", "certificate main.blood 4096 --host host.blood --observe")?
+            assert full.status == 0
+            let lines = full.out.lines()
+            let .Some(start) = first_run(lines) else {
+                assert false
+                return
+            }
+            let parts = lines[start].split(" ")
+            let fuel = std.num.parse_u64(parts[1])?
+            assert lines[start] == "run $fuel 10000 - 4096" && lines.len() == start + 2 * 4096 + 2
+            for i in 0..4096 {
+                assert lines[start + 1 + 2 * i] == "ask ${fuel - 2 * (i + 1)} 0"
+                assert lines[start + 2 + 2 * i] == "answer 1"
+            }
+            assert lines[start + 1 + 2 * 4096] == "end 0 4096 ${fuel - 2 * 4096 - 1}"
+            let more = finished(program, host, "", "certificate main.blood 4097 --host host.blood --observe")?
+            assert more.status == FAILED && more.out == "" && more.err == "jit-blood: $TOO_MANY_REQUESTS\n"
+            assert finished(program, host, "", "run main.blood 4097 --host host.blood")?.out == "4097\n"
+            let bytes = finished("fn main(n: u64) -> u64 { let t = give(); let s: u64 = 0; for i in 0..n { s += t[0].to_u64() }; s }", "fn give() -> [u8] { \"a\" }", "", "certificate main.blood 4096 --host host.blood --observe")?
+            assert bytes.status == FAILED && bytes.err == "jit-blood: $TOO_MANY_REQUESTS\n"
+        }
+    }
+}
+
+test "a certificate without an observed run needs no arguments" {
+    provide { std.Unsafe } {
+        provide { jit_blood.Memory, jit_blood.Code } {
+            let end = finished("fn main(a: u64) -> u64 { a }\nfn two() -> u64 { 2 }", "", "", "certificate main.blood --entry two")?
+            assert end.status == 0 && end.err == "" && end.out.starts_with("jit-blood 3\nentry 1\nvar 0\nlit 2\nfn 1 1 0\nfn 0 0 1\ncode ")
+            assert end.out.lines().len() == 7
+            let other = finished("fn main(a: u64) -> u64 { a }\nfn two() -> u64 { 2 }", "", "", "certificate main.blood")?
+            assert other.status == 0 && other.err == "" && other.out.starts_with("jit-blood 3\nentry 0\nvar 0\nlit 2\nfn 1 1 0\nfn 0 0 1\ncode ")
+            assert other.out.lines().len() == 7
+        }
+    }
+}
+
+test "the default fuel follows the size of the code" {
+    provide { std.Unsafe } {
+        provide { jit_blood.Memory, jit_blood.Code } {
+            let known: Vec<u64> = []
+            for program in ["fn main() -> u64 { 1 }", "fn main() -> u64 { 1 + 2 * 3 - 4 }", "fn main() -> u64 { let s: u64 = 0; for i in 0..9 { s += i * i % 7 }; s }"] {
+                let image = jit_blood.lower(program)?.image("main")?
+                let .Some(fuel) = image.fuel_for(WORK_LIMIT) else {
+                    assert false
+                    return
+                }
+                assert !known.contains(fuel)
+                known.push(fuel)
+                let end = finished(program, "", "", "certificate main.blood --observe")?
+                assert end.status == 0 && end.out.contains("\nrun $fuel 10000 -\nend 0 ")
+            }
+        }
+    }
+}

@@ -17,6 +17,10 @@ def audited : List Name :=
   [``BloodJit.jit_correct, ``BloodJit.jit_resumes, ``BloodJit.host_call_exists, ``BloodJit.requests_bounded,
     ``BloodJit.jit_reports_exactly, ``BloodJit.accepted_correct,
     ``BloodJit.assembleFast_eq, ``BloodJit.wfFast_eq, ``BloodJit.runFast_sound,
+    ``BloodJit.CrossCheck.alu_agrees, ``BloodJit.CrossCheck.test_agrees, ``BloodJit.CrossCheck.addImm_agrees,
+    ``BloodJit.CrossCheck.subImm_agrees, ``BloodJit.CrossCheck.mul_agrees, ``BloodJit.CrossCheck.div_agrees,
+    ``BloodJit.CrossCheck.div_flags, ``BloodJit.CrossCheck.shl_agrees, ``BloodJit.CrossCheck.shr_agrees,
+    ``BloodJit.CrossCheck.cond_agrees,
     ``BloodJit.encodeAll_loop, ``BloodJit.zeros_loop, ``BloodJit.fnsCode_loop,
     ``Certificate.parse, ``Certificate.check, ``main]
 

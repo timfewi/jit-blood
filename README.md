@@ -33,6 +33,7 @@ proof/.lake/build/bin/certify build/primes.cert
 blood build jit_blood_cli.fuzz.main -o build/fuzz
 scripts/differential.sh
 scripts/limits.sh
+scripts/acceptance.sh
 ```
 
 `run` takes the arguments of the entry function. `--entry NAME` selects another function
@@ -244,20 +245,28 @@ whose calls nest too deeply is rejected. `run` does not call the checker.
 
 ## What is not proven
 
-- **Front end.** Lexer, parser, type checks and lowering are tested against the
-  official compiler with random programs, not proven. The certificate starts at the
-  lowered program. This includes texts: the proof covers the machine code for slices,
-  strings and the functions of `std.bytes`, not that they do the same as in Blood.
+- **Front end.** Lexer, parser, type checks and lowering are tested against the official
+  compiler with random programs, not proven. [Programs](tests/refused/programs.txt) that
+  official Blood refuses check that the JIT refuses them as well. The certificate starts
+  at the lowered program. This includes texts: the proof covers the machine code for
+  slices, strings and the functions of `std.bytes`, not that they do the same as in Blood.
 - **Processor model.** [X86.lean](proof/BloodJit/X86.lean) models the instructions used
   here. It is trusted, as are Lean, the CPU, the kernel and the Blood compiler.
+  [CrossCheck.lean](proof/BloodJit/CrossCheck.lean) compares a part of it with
+  definitions copied from the x86-64 model in Anthropic's
+  [Rattle](https://github.com/anthropics/rattle) repository. It proves that the results of
+  `add`, `sub`, `and`, `or`, `xor`, `mul`, `div`, `shl` and `shr` and the divide errors agree.
+  The carry and zero flags of these instructions, `cmp` and `test` and the conditions agree
+  wherever our model defines them. All other instructions, decoding, memory accesses and
+  jumps are not compared.
 - **Host side.** Mapping memory, filling the control block, the indirect call and the loop
   that answers requests are tested. Fresh mappings keep code, stack and context apart. The
   model has no signals: a handler that interrupts the code writes below the stack pointer,
   where the generated code keeps no live data. Below the proven stack region lie 64 KiB
   for such handlers and a guard page.
 - **Time.** The work per fuel unit is bounded by the longest way through a function.
-  `fuel_for` relies on this argument, which has no machine-checked proof. Side channels
-  are not covered.
+  `fuel_for` relies on this argument, which has no machine-checked proof. Random programs
+  test it. Side channels are not covered.
 - **Shadow stacks.** The runtime refuses threads with user-mode shadow stacks, because a
   trap or a request leaves nested calls without returning from them. Indirect branch
   tracking needs no refusal: the runtime enters through small stubs that start with
@@ -265,12 +274,12 @@ whose calls nest too deeply is rejected. `run` does not call the checker.
 
 The order of evaluation is tested as well. Random programs contain operands that trap,
 assign variables, return or leave a loop, and [fixed cases](tests/order/cases.blood) let
-two operands compete. [Others](tests/texts/cases.blood) cover texts. All of them also call
-functions of a host file, which the official compiler compiles as a part of the program. A
-second official build traces these calls, and their order and arguments have to match the
-requests of the JIT. The JIT has matched the official compiler in all of them. For
-example, Blood reads a left operand `ctx[i]` after the right operand, which the lowering
-reproduces.
+two operands compete. Others cover [texts](tests/texts/cases.blood) and
+[numbers](tests/numbers/cases.blood). All of them also call functions of a host file,
+which the official compiler compiles as a part of the program. A second official build
+traces these calls, and their order and arguments have to match the requests of the JIT.
+The JIT has matched the official compiler in all of them. For example, Blood reads a left
+operand `ctx[i]` after the right operand, which the lowering reproduces.
 
 ## Layout
 
@@ -283,6 +292,7 @@ reproduces.
 | [proof](proof)                                     | Lean model, compiler, proof and certificate checker |
 | [scripts/differential.sh](scripts/differential.sh) | Comparison with the official compiler               |
 | [scripts/limits.sh](scripts/limits.sh)             | Certificates at the limits of the JIT               |
+| [scripts/acceptance.sh](scripts/acceptance.sh)     | Programs that both compilers have to refuse         |
 
 A change to the generated code belongs in
 [Compile.lean](proof/BloodJit/Compile.lean) and
@@ -290,4 +300,7 @@ A change to the generated code belongs in
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The definitions in the section `Rattle` of
+[CrossCheck.lean](proof/BloodJit/CrossCheck.lean) are changed copies under the
+[Apache License 2.0](proof/licenses/rattle-LICENSE.txt), with their
+[notice](proof/licenses/rattle-NOTICE.txt).

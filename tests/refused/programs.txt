@@ -1,0 +1,2981 @@
+=== u64
+if p { 1 } else if q { 2 }
+=== u64
+if p { 1 }
+=== u64
+if p { } else { 2 }
+=== u64
+if p { 1 } else { }
+=== u64
+if p { n } else { m } == 3
+=== u64
+if p { return 1 } 2
+=== u64
+return
+n
+=== u64
+return
+=== u64
+if p { u(1) } else { 2 }
+3
+=== u64
+if n { 1 } else { 2 }
+=== u64
+if 1 { 1 } else { 2 }
+=== u64
+if p { 1 } else { a }
+=== u64
+if p { 1 } else { true }
+=== u64
+if p { 1 /* c */ } else { 2 }
+=== u64
+if let x = n { 1 } else { 2 }
+=== u64
+if p => 1 else 2
+=== u64
+if p then 1 else 2
+=== u64
+p ? 1 : 2
+=== u64
+if p { n = 1 }
+1
+=== u64
+while true { }
+=== u64
+while true { return 1 }
+=== u64
+while true { break }
+=== u64
+loop { break }
+=== u64
+loop { }
+1
+=== u64
+loop { for i in 0..3 { break } }
+=== u64
+loop { u(1) }
+=== u64
+loop { continue }
+=== u64
+break
+=== u64
+continue
+=== u64
+if p { break }
+1
+=== u64
+for x in NAME { }
+1
+=== u64
+for x in "ab" { }
+1
+=== u64
+for x in n { }
+1
+=== u64
+for x in p { }
+1
+=== u64
+for x in 5 { }
+1
+=== u64
+for i in 0..3 { }
+i
+=== u64
+for i in 0..i { }
+1
+=== u64
+for i, x in d { }
+1
+=== u64
+for i in 0..3 { return i }
+=== u64
+for i in 0..3 { 1 }
+1
+=== u64
+while p { 1 }
+1
+=== u64
+for i in ..3 { }
+1
+=== u64
+for i in 0.. { break }
+1
+=== u64
+for i in 0..if p { 3 } else { 4 } { }
+1
+=== u64
+for i in 0..(if p { 3 } else { 4 }) { }
+1
+=== u64
+while n { }
+1
+=== u64
+for i in 0..(if p { return 1 } else { 3 }) { }
+1
+=== u64
+let x: u64 = 1, y: u64 = 2
+x
+=== u64
+let x: u64
+x
+=== u64
+let mut x = n
+x
+=== u64
+let x = n
+x = a
+x
+=== u64
+let x = n
+x = true
+x
+=== u64
+n = 1
+n
+=== u64
+d = d
+1
+=== u64
+LIMIT = 1
+1
+=== u64
+g = 1
+1
+=== u64
+y = 1
+1
+=== u64
+let x = n
+x += a
+x
+=== u64
+let x = a
+x += 256
+x.to_u64()
+=== u64
+let x = a
+x += n
+x.to_u64()
+=== u64
+let x = p
+x |= q
+1
+=== u64
+let x = p
+x &= q
+1
+=== u64
+let x = p
+x += 1
+1
+=== u64
+1 + 1
+1
+=== u64
+1
+1
+=== u64
+(1)
+1
+=== u64
+u(1) 1
+=== u64
+let g: u64 = 1
+g(g)
+=== u64
+let x = 'a'
+1
+=== u64
+let _ = 1
+1
+=== u64
+let _ = 'a'
+1
+=== u64
+let _ = 1 + 1
+1
+=== u64
+let _ = (1)
+1
+=== u64
+let _ = if p { 1 } else { 2 }
+1
+=== u64
+if p { let x = n }
+x
+=== u64
+let x = x
+1
+=== u64
+let x: u64 = x
+1
+=== u64
+let x: bool = 1
+1
+=== u64
+let x: u64 = true
+1
+=== u64
+let x: u64 = a
+1
+=== u64
+let x: u8 = n
+1
+=== u64
+let x: u8 = 256
+1
+=== u64
+let x: str = b"ab"
+1
+=== u64
+let x = d
+x = NAME
+x.len()
+=== u64
+let x = d
+x = "ab"
+x.len()
+=== u64
+let x = d
+x = ""
+x.len()
+=== u64
+g
+(1)
+=== u64
+g()
+=== u64
+g(1, 2)
+=== u64
+g(1 2)
+=== u64
+g(true)
+=== u64
+g(a)
+=== u64
+g(x: 1)
+=== u64
+g(mut n)
+=== u64
+g(move n)
+=== u64
+g(g)
+=== u64
+g
+=== u64
+<NAME>.g
+(1)
+=== u64
+p.g(1)
+=== u64
+z(,)
+=== u64
+z(1)
+=== u64
+w(1, d)
+=== u64
+w(if p { b"a" } else { d }, 1)
+=== u64
+s(d)
+=== u64
+s(b"ab")
+=== u64
+s(DATA)
+=== u64
+d.w(1)
+=== u64
+n.g()
+=== u64
+main(d, n, m, a, p)
+=== u64
+std.g(1)
+=== u64
+h(1)
+=== u64
+g(1)(2)
+=== u64
+g(1)[2]
+=== u64
+g[1]
+=== u64
+g(1) g(2)
+=== u64
+u(1)
+=== u64
+return u(1)
+=== u64
+u(u(1))
+=== u64
+g(u(1))
+=== ()
+return 1
+=== ()
+1
+=== ()
+n
+=== ()
+p
+=== ()
+;
+=== ()
+d.len()
+=== ()
+g(1)
+=== ()
+return g(1)
+=== ()
+return let x = n
+=== u64
+n
+-m
+=== bool
+p & q
+=== bool
+p | q
+=== bool
+p ^ q
+=== bool
+~p
+=== u64
+-n
+=== u64
++n
+=== u64
+n - -m
+=== u64
+n--m
+=== u64
+n++m
+=== u64
+n + + m
+=== u64
+n ~ m
+=== u64
+n<m
+=== u64
+(n,)
+=== u64
+()
+=== u64
+(n; m)
+=== u64
+n;;
+=== u64
+;n
+=== u64
+n m
+=== u64
+n, m
+=== ()
+let x = 0
+=== ()
+let x = 00
+=== ()
+let x = 007
+=== u8
+1_000
+=== ()
+let x = 1_000
+=== file
+const X: u8 = 1_000
+fn main() -> u8 { X }
+=== ()
+let x = 1__0
+=== u64
+1_
+=== u8
+1_
+=== u64
+let x: u64 = 1_
+x
+=== ()
+let x = 1_
+=== file
+const X: u64 = 1_
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1_
+fn main() -> u8 { X }
+=== u64
+_1
+=== u8
+_1
+=== u64
+let x: u64 = _1
+x
+=== ()
+let x = _1
+=== file
+const X: u64 = _1
+fn main() -> u64 { X }
+=== file
+const X: u8 = _1
+fn main() -> u8 { X }
+=== ()
+let x = 0x10
+=== ()
+let x = 0xFF
+=== ()
+let x = 0xff
+=== ()
+let x = 0xFf
+=== ()
+let x = 0X10
+=== u64
+0x
+=== u8
+0x
+=== u64
+let x: u64 = 0x
+x
+=== ()
+let x = 0x
+=== file
+const X: u64 = 0x
+fn main() -> u64 { X }
+=== file
+const X: u8 = 0x
+fn main() -> u8 { X }
+=== u64
+0xg
+=== u8
+0xg
+=== u64
+let x: u64 = 0xg
+x
+=== ()
+let x = 0xg
+=== file
+const X: u64 = 0xg
+fn main() -> u64 { X }
+=== file
+const X: u8 = 0xg
+fn main() -> u8 { X }
+=== u64
+0x_1
+=== u8
+0x_1
+=== u64
+let x: u64 = 0x_1
+x
+=== ()
+let x = 0x_1
+=== file
+const X: u64 = 0x_1
+fn main() -> u64 { X }
+=== file
+const X: u8 = 0x_1
+fn main() -> u8 { X }
+=== u64
+0x1_
+=== u8
+0x1_
+=== u64
+let x: u64 = 0x1_
+x
+=== ()
+let x = 0x1_
+=== file
+const X: u64 = 0x1_
+fn main() -> u64 { X }
+=== file
+const X: u8 = 0x1_
+fn main() -> u8 { X }
+=== ()
+let x = 0x1_0
+=== ()
+let x = 0b101
+=== u64
+0b2
+=== u8
+0b2
+=== u64
+let x: u64 = 0b2
+x
+=== ()
+let x = 0b2
+=== file
+const X: u64 = 0b2
+fn main() -> u64 { X }
+=== file
+const X: u8 = 0b2
+fn main() -> u8 { X }
+=== u64
+0b
+=== u8
+0b
+=== u64
+let x: u64 = 0b
+x
+=== ()
+let x = 0b
+=== file
+const X: u64 = 0b
+fn main() -> u64 { X }
+=== file
+const X: u8 = 0b
+fn main() -> u8 { X }
+=== ()
+let x = 0B1
+=== ()
+let x = 0b1_0
+=== u64
+0b_1
+=== u8
+0b_1
+=== u64
+let x: u64 = 0b_1
+x
+=== ()
+let x = 0b_1
+=== file
+const X: u64 = 0b_1
+fn main() -> u64 { X }
+=== file
+const X: u8 = 0b_1
+fn main() -> u8 { X }
+=== ()
+let x = 0o17
+=== u64
+0o8
+=== u8
+0o8
+=== u64
+let x: u64 = 0o8
+x
+=== ()
+let x = 0o8
+=== file
+const X: u64 = 0o8
+fn main() -> u64 { X }
+=== file
+const X: u8 = 0o8
+fn main() -> u8 { X }
+=== u64
+1e3
+=== u8
+1e3
+=== u64
+let x: u64 = 1e3
+x
+=== ()
+let x = 1e3
+=== file
+const X: u64 = 1e3
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1e3
+fn main() -> u8 { X }
+=== u64
+1.0
+=== u8
+1.0
+=== u64
+let x: u64 = 1.0
+x
+=== ()
+let x = 1.0
+=== file
+const X: u64 = 1.0
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1.0
+fn main() -> u8 { X }
+=== u64
+1.
+=== u8
+1.
+=== u64
+let x: u64 = 1.
+x
+=== ()
+let x = 1.
+=== file
+const X: u64 = 1.
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1.
+fn main() -> u8 { X }
+=== u64
+1.5
+=== u8
+1.5
+=== u64
+let x: u64 = 1.5
+x
+=== ()
+let x = 1.5
+=== file
+const X: u64 = 1.5
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1.5
+fn main() -> u8 { X }
+=== u64
+.5
+=== u8
+.5
+=== u64
+let x: u64 = .5
+x
+=== ()
+let x = .5
+=== file
+const X: u64 = .5
+fn main() -> u64 { X }
+=== file
+const X: u8 = .5
+fn main() -> u8 { X }
+=== u8
+1u64
+=== file
+const X: u8 = 1u64
+fn main() -> u8 { X }
+=== u64
+1u8
+=== u64
+let x: u64 = 1u8
+x
+=== file
+const X: u64 = 1u8
+fn main() -> u64 { X }
+=== u64
+1u32
+=== u8
+1u32
+=== u64
+let x: u64 = 1u32
+x
+=== file
+const X: u64 = 1u32
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1u32
+fn main() -> u8 { X }
+=== u64
+1i64
+=== u8
+1i64
+=== u64
+let x: u64 = 1i64
+x
+=== file
+const X: u64 = 1i64
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1i64
+fn main() -> u8 { X }
+=== u64
+1f64
+=== u8
+1f64
+=== u64
+let x: u64 = 1f64
+x
+=== file
+const X: u64 = 1f64
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1f64
+fn main() -> u8 { X }
+=== u64
+1_u64
+=== u8
+1_u64
+=== u64
+let x: u64 = 1_u64
+x
+=== ()
+let x = 1_u64
+=== file
+const X: u64 = 1_u64
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1_u64
+fn main() -> u8 { X }
+=== u64
+1U64
+=== u8
+1U64
+=== u64
+let x: u64 = 1U64
+x
+=== ()
+let x = 1U64
+=== file
+const X: u64 = 1U64
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1U64
+fn main() -> u8 { X }
+=== u8
+0x1u64
+=== file
+const X: u8 = 0x1u64
+fn main() -> u8 { X }
+=== u64
+0xFu8
+=== u64
+let x: u64 = 0xFu8
+x
+=== file
+const X: u64 = 0xFu8
+fn main() -> u64 { X }
+=== u64
+0xFFu8
+=== u64
+let x: u64 = 0xFFu8
+x
+=== file
+const X: u64 = 0xFFu8
+fn main() -> u64 { X }
+=== u64
+0b1u8
+=== u64
+let x: u64 = 0b1u8
+x
+=== file
+const X: u64 = 0b1u8
+fn main() -> u64 { X }
+=== u8
+0b11u64
+=== file
+const X: u8 = 0b11u64
+fn main() -> u8 { X }
+=== u64
+256u8
+=== u8
+256u8
+=== u64
+let x: u64 = 256u8
+x
+=== ()
+let x = 256u8
+=== file
+const X: u64 = 256u8
+fn main() -> u64 { X }
+=== file
+const X: u8 = 256u8
+fn main() -> u8 { X }
+=== u64
+255u8
+=== u64
+let x: u64 = 255u8
+x
+=== file
+const X: u64 = 255u8
+fn main() -> u64 { X }
+=== u8
+18446744073709551615
+=== ()
+let x = 18446744073709551615
+=== file
+const X: u8 = 18446744073709551615
+fn main() -> u8 { X }
+=== u64
+18446744073709551616
+=== u8
+18446744073709551616
+=== u64
+let x: u64 = 18446744073709551616
+x
+=== ()
+let x = 18446744073709551616
+=== file
+const X: u64 = 18446744073709551616
+fn main() -> u64 { X }
+=== file
+const X: u8 = 18446744073709551616
+fn main() -> u8 { X }
+=== u8
+0xFFFFFFFFFFFFFFFF
+=== ()
+let x = 0xFFFFFFFFFFFFFFFF
+=== file
+const X: u8 = 0xFFFFFFFFFFFFFFFF
+fn main() -> u8 { X }
+=== u64
+0x1FFFFFFFFFFFFFFFF
+=== u8
+0x1FFFFFFFFFFFFFFFF
+=== u64
+let x: u64 = 0x1FFFFFFFFFFFFFFFF
+x
+=== ()
+let x = 0x1FFFFFFFFFFFFFFFF
+=== file
+const X: u64 = 0x1FFFFFFFFFFFFFFFF
+fn main() -> u64 { X }
+=== file
+const X: u8 = 0x1FFFFFFFFFFFFFFFF
+fn main() -> u8 { X }
+=== u8
+18446744073709551615u64
+=== file
+const X: u8 = 18446744073709551615u64
+fn main() -> u8 { X }
+=== u64
+1u64u64
+=== u8
+1u64u64
+=== u64
+let x: u64 = 1u64u64
+x
+=== ()
+let x = 1u64u64
+=== file
+const X: u64 = 1u64u64
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1u64u64
+fn main() -> u8 { X }
+=== u64
+1abc
+=== u8
+1abc
+=== u64
+let x: u64 = 1abc
+x
+=== ()
+let x = 1abc
+=== file
+const X: u64 = 1abc
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1abc
+fn main() -> u8 { X }
+=== u64
+1.to_u64()
+=== u8
+1.to_u64()
+=== u64
+let x: u64 = 1.to_u64()
+x
+=== ()
+let x = 1.to_u64()
+=== file
+const X: u64 = 1.to_u64()
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1.to_u64()
+fn main() -> u8 { X }
+=== u8
+1u8.to_u64()
+=== file
+const X: u8 = 1u8.to_u64()
+fn main() -> u8 { X }
+=== u64
+1u64.to_u8()
+=== u64
+let x: u64 = 1u64.to_u8()
+x
+=== file
+const X: u64 = 1u64.to_u8()
+fn main() -> u64 { X }
+=== ()
+let x = 1
+=== u64
+.to_u64()
+=== u8
+.to_u64()
+=== u64
+let x: u64 = .to_u64()
+x
+=== ()
+let x = .to_u64()
+=== file
+const X: u64 = .to_u64()
+fn main() -> u64 { X }
+=== file
+const X: u8 = .to_u64()
+fn main() -> u8 { X }
+=== u64
+1..2
+=== u8
+1..2
+=== u64
+let x: u64 = 1..2
+x
+=== file
+const X: u64 = 1..2
+fn main() -> u64 { X }
+=== file
+const X: u8 = 1..2
+fn main() -> u8 { X }
+=== ()
+let x = 'a'
+=== u64
+'ab'
+=== u8
+'ab'
+=== u64
+let x: u64 = 'ab'
+x
+=== ()
+let x = 'ab'
+=== file
+const X: u64 = 'ab'
+fn main() -> u64 { X }
+=== file
+const X: u8 = 'ab'
+fn main() -> u8 { X }
+=== u64
+''
+=== u8
+''
+=== u64
+let x: u64 = ''
+x
+=== ()
+let x = ''
+=== file
+const X: u64 = ''
+fn main() -> u64 { X }
+=== file
+const X: u8 = ''
+fn main() -> u8 { X }
+=== u64
+'''
+=== u8
+'''
+=== u64
+let x: u64 = '''
+x
+=== ()
+let x = '''
+=== file
+const X: u64 = '''
+fn main() -> u64 { X }
+=== file
+const X: u8 = '''
+fn main() -> u8 { X }
+=== ()
+let x = '\''
+=== ()
+let x = '\\'
+=== ()
+let x = '\n'
+=== ()
+let x = '\r'
+=== ()
+let x = '\t'
+=== ()
+let x = '\0'
+=== ()
+let x = '\x41'
+=== ()
+let x = '\u{41}'
+=== u64
+'\a'
+=== u8
+'\a'
+=== u64
+let x: u64 = '\a'
+x
+=== ()
+let x = '\a'
+=== file
+const X: u64 = '\a'
+fn main() -> u64 { X }
+=== file
+const X: u8 = '\a'
+fn main() -> u8 { X }
+=== ()
+let x = '"'
+=== ()
+let x = '\"'
+=== u64
+'
+=== u8
+'
+=== u64
+let x: u64 = '
+x
+=== ()
+let x = '
+=== file
+const X: u64 = '
+fn main() -> u64 { X }
+=== file
+const X: u8 = '
+fn main() -> u8 { X }
+=== u64
+'\e'
+=== u8
+'\e'
+=== u64
+let x: u64 = '\e'
+x
+=== ()
+let x = '\e'
+=== file
+const X: u64 = '\e'
+fn main() -> u64 { X }
+=== file
+const X: u8 = '\e'
+fn main() -> u8 { X }
+=== ()
+let x = '$'
+=== ()
+let x = '{'
+=== ()
+let x = '~'
+=== ()
+let x = '\x7f'
+=== u64
+LIMIT / 0
+=== u64
+n / 0
+=== u64
+n % 0
+=== u64
+n / (1 - 1)
+=== u64
+n / 0u64
+=== u64
+0 / 0
+=== u64
+0u64 / 0
+=== u64
+n / 00
+=== u64
+n / 0x0
+=== u64
+n / '\0'
+=== u64
+n / (0)
+=== u64
+n / (0 + 0)
+=== u64
+n / (3 & 4)
+=== u64
+n / (0 << 3)
+=== u64
+n / (1 >> 1)
+=== u64
+n / (5 % 5)
+=== u64
+n / (5 ^ 5)
+=== u64
+n / (0 | 0)
+=== u64
+n / (1u64 - 1)
+=== u64
+n / (1 - 1u64)
+=== u64
+n / ~18446744073709551615u64
+=== u64
+n / { 0 }
+=== u64
+n % (2 - 2)
+=== u64
+(n / 0) + 1
+=== u64
+g(n / 0)
+=== u64
+if p { n / 0 } else { 1 }
+=== u8
+a + 256
+=== u8
+a << 256
+=== u8
+a / 0
+=== u8
+a % 0
+=== u8
+a / (1 - 1)
+=== u8
+a / (128 << 1)
+=== u8
+a / 256
+=== u8
+a & 256
+=== u8
+a | 0x100
+=== u8
+a / (0u8)
+=== u8
+1 / 0
+=== u8
+a / (~255u8)
+=== u8
+300.to_u8()
+=== u8
+LIMIT
+=== u64
+n<CR>-1
+=== u64
+return<CR>n
+=== u64
+g<CR>(n)
+=== u64
+d<CR>[0].to_u64()
+=== u64
+d.len<CR>()
+=== file
+pub<CR>fn main() { }
+=== file
+/// c<CR><CR>
+fn main() { }
+=== file
+/// c
+<CR>fn main() { }
+=== file
+/// c
+<CR>
+fn main() { }
+=== file
+/// c
+// d<CR><CR>fn main() { }
+=== file
+fn main() { } // c<CR>fn main() { }
+=== u64
+n<CR><CR>-1
+=== u64
+return<CR><CR>n
+=== u64
+g<CR><CR>(n)
+=== u64
+d<CR><CR>[0].to_u64()
+=== u64
+d.len<CR><CR>()
+=== file
+pub<CR><CR>fn main() { }
+=== file
+/// c<CR><CR>fn main() { }
+=== file
+/// c<CR><CR><CR><CR>
+fn main() { }
+=== file
+/// c
+<CR><CR>fn main() { }
+=== file
+/// c
+<CR><CR>
+fn main() { }
+=== file
+/// c
+// d<CR><CR>
+fn main() { }
+=== file
+/// c
+// d<CR><CR><CR><CR>fn main() { }
+=== file
+/// c
+// d<CR><CR>// e
+fn main() { }
+=== file
+fn main() { } // c<CR><CR>fn main() { }
+=== u64
+n <CR> -1
+=== u64
+return <CR> n
+=== u64
+g <CR> (n)
+=== u64
+d <CR> [0].to_u64()
+=== u64
+d.len <CR> ()
+=== file
+pub <CR> fn main() { }
+=== file
+/// c
+ <CR> fn main() { }
+=== file
+/// c
+// d <CR>  <CR> fn main() { }
+=== file
+fn main() { } // c <CR> fn main() { }
+=== u64
+n<CR>	-1
+=== u64
+return<CR>	n
+=== u64
+g<CR>	(n)
+=== u64
+d<CR>	[0].to_u64()
+=== u64
+d.len<CR>	()
+=== file
+pub<CR>	fn main() { }
+=== file
+/// c
+<CR>	fn main() { }
+=== file
+/// c
+// d<CR>	<CR>	fn main() { }
+=== file
+fn main() { } // c<CR>	fn main() { }
+=== file
+pub priv fn main() { }
+=== file
+priv pub fn main() { }
+=== file
+pub
+fn main() { }
+=== file
+fn main() { };
+=== file
+fn main() { }; fn f() { }
+=== file
+fn main(x: u64 y: u8) { }
+=== file
+fn main(x) { }
+=== file
+fn main(x: mut u64) { }
+=== file
+@nonsense
+fn main() { }
+=== file
+async fn main() { }
+=== file
+const fn main() { }
+=== file
+extern fn main() { }
+=== file
+fn main();
+=== file
+fn main()
+=== file
+fn
+=== file
+const
+=== file
+pub
+=== file
+let x = 1
+=== file
+1
+=== file
+fn main() { } 1
+=== file
+fn f(x: u64) { }
+fn f(x: u8) { }
+=== file
+fn f() { }
+fn f() { }
+=== file
+fn f(x: u64, x: u64) { }
+=== file
+fn f(f: u64) -> u64 { f(1) }
+=== file
+const A = 1
+fn main() -> u64 { 1 }
+=== file
+const A: u64 = 1 const B: u64 = 2
+fn main() -> u64 { 1 }
+=== file
+const A: u64 = -1
+fn main() -> u64 { 1 }
+=== file
+const A: u64 = true
+fn main() -> u64 { 1 }
+=== file
+const A: bool = 1
+fn main() -> u64 { 1 }
+=== file
+const A: u8 = 256
+fn main() -> u64 { 1 }
+=== file
+const A: u8 = 1u64
+fn main() -> u64 { 1 }
+=== file
+const A: u64 = 1u8
+fn main() -> u64 { 1 }
+=== file
+const A: str = b"a"
+fn main() -> u64 { 1 }
+=== file
+const A: u64 = 1
+const A: u64 = 1
+fn main() -> u64 { 1 }
+=== file
+const A: u64 = 1
+fn A() { }
+=== file
+const main: u64 = 1
+fn main() -> u64 { 1 }
+=== file
+const A: u64 = 1
+fn g(<NAME>: u64) -> u64 { <NAME>.A }
+=== file
+const A: u64 = 1
+fn g() -> u64 { A() }
+=== file
+const A: u64 = 1
+fn g() -> u64 { A.B }
+=== file
+const A: u64 = 1 /// c
+fn main() -> u64 { 1 }
+=== file
+@test
+const A: u64 = 1
+fn main() -> u64 { 1 }
+=== file
+namespace <NAME>.x
+const A: u64 = 1
+fn main() -> u64 { x.A }
+=== file
+namespace <NAME>.x
+fn f() { }
+fn main() { <NAME>.f() }
+=== file
+namespace <NAME> fn main() { }
+=== file
+pub namespace <NAME>
+fn main() { }
+=== file
+/// cfn main() -> u64 { 1 }
+=== file
+fn main() -> u64 {
+    /// c
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+/// c
+=== file
+fn main() -> u64 { 1 } /// c
+=== file
+fn main(
+/// c
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+/// c
+    1 }
+=== file
+fn main() -> u64 {
+    /// c
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+/// c
+
+=== file
+fn main() -> u64 { 1 } /// c
+
+=== file
+fn main(
+/// c
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+/// c
+
+    1 }
+=== file
+/// c
+
+fn main() -> u64 { 1 }
+=== file
+fn main() -> u64 {
+    /// c
+
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+/// c
+
+
+=== file
+fn main() -> u64 { 1 } /// c
+
+
+=== file
+fn main(
+/// c
+
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+/// c
+
+
+    1 }
+=== file
+fn main() -> u64 {
+    /// c
+// d
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+/// c
+// d
+
+=== file
+fn main() -> u64 { 1 } /// c
+// d
+
+=== file
+fn main(
+/// c
+// d
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+/// c
+// d
+
+    1 }
+=== file
+fn main() -> u64 {
+    // d
+/// c
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+// d
+/// c
+
+=== file
+fn main() -> u64 { 1 } // d
+/// c
+
+=== file
+fn main(
+// d
+/// c
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+// d
+/// c
+
+    1 }
+=== file
+fn main() -> u64 {
+    /// c
+/// d
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+/// c
+/// d
+
+=== file
+fn main() -> u64 { 1 } /// c
+/// d
+
+=== file
+fn main(
+/// c
+/// d
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+/// c
+/// d
+
+    1 }
+=== file
+/// c
+
+/// d
+fn main() -> u64 { 1 }
+=== file
+fn main() -> u64 {
+    /// c
+
+/// d
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+/// c
+
+/// d
+
+=== file
+fn main() -> u64 { 1 } /// c
+
+/// d
+
+=== file
+fn main(
+/// c
+
+/// d
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+/// c
+
+/// d
+
+    1 }
+=== file
+fn main() -> u64 {
+    //// c
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+//// c
+
+=== file
+fn main() -> u64 { 1 } //// c
+
+=== file
+fn main(
+//// c
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+//// c
+
+    1 }
+=== file
+//// c
+
+fn main() -> u64 { 1 }
+=== file
+fn main() -> u64 {
+    //// c
+
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+//// c
+
+
+=== file
+fn main() -> u64 { 1 } //// c
+
+
+=== file
+fn main(
+//// c
+
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+//// c
+
+
+    1 }
+=== file
+fn main() -> u64 {
+    ///
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+///
+
+=== file
+fn main() -> u64 { 1 } ///
+
+=== file
+fn main(
+///
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+///
+
+    1 }
+=== file
+fn main() -> u64 {
+    ///c
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+///c
+
+=== file
+fn main() -> u64 { 1 } ///c
+
+=== file
+fn main(
+///c
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+///c
+
+    1 }
+=== file
+/* c */fn main() -> u64 { 1 }
+=== file
+fn main() -> u64 {
+    /* c */
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+/* c */
+=== file
+fn main() -> u64 { 1 } /* c */
+=== file
+fn main(
+/* c */
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+/* c */
+    1 }
+=== file
+# c
+fn main() -> u64 { 1 }
+=== file
+fn main() -> u64 {
+    # c
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+# c
+
+=== file
+fn main() -> u64 { 1 } # c
+
+=== file
+fn main(
+# c
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+# c
+
+    1 }
+=== file
+-- c
+fn main() -> u64 { 1 }
+=== file
+fn main() -> u64 {
+    -- c
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+-- c
+
+=== file
+fn main() -> u64 { 1 } -- c
+
+=== file
+fn main(
+-- c
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+-- c
+
+    1 }
+=== file
+// <CR> x
+fn main() -> u64 { 1 }
+=== file
+fn main() -> u64 {
+    // <CR> x
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+// <CR> x
+
+=== file
+fn main() -> u64 { 1 } // <CR> x
+
+=== file
+fn main(
+// <CR> x
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+// <CR> x
+
+    1 }
+=== file
+fn main() -> u64 {
+    /// a<CR>
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+/// a<CR>
+
+=== file
+fn main() -> u64 { 1 } /// a<CR>
+
+=== file
+fn main(
+/// a<CR>
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+/// a<CR>
+
+    1 }
+=== file
+/// a<CR>
+<CR>
+fn main() -> u64 { 1 }
+=== file
+fn main() -> u64 {
+    /// a<CR>
+<CR>
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+/// a<CR>
+<CR>
+
+=== file
+fn main() -> u64 { 1 } /// a<CR>
+<CR>
+
+=== file
+fn main(
+/// a<CR>
+<CR>
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+/// a<CR>
+<CR>
+
+    1 }
+=== file
+/// a <CR> x
+fn main() -> u64 { 1 }
+=== file
+fn main() -> u64 {
+    /// a <CR> x
+
+    1
+}
+=== file
+fn main() -> u64 { 1 }
+/// a <CR> x
+
+=== file
+fn main() -> u64 { 1 } /// a <CR> x
+
+=== file
+fn main(
+/// a <CR> x
+
+    x: u64) -> u64 { 1 }
+=== file
+fn main() -> u64 { 1 +
+/// a <CR> x
+
+    1 }
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(d[1..]) == (("ab"))
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+("ab") == (z)
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+for c in ("") { if c > a { return 1 } }
+2
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+for c in (b"") { if c > a { return 1 } }
+2
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(b"") == (t(d))
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(NAME) == (d)
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(DATA) != NAME
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+((d)) == ("")
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(("ab")) == ((d))
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+for c in y { if c > a { return 1 } }
+2
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+s(z)
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(if p { d } else { t(d) }) == (y)
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let _ = if p { d } else { "b" }
+1
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(if p { d } else { "b" }) != NAME
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(if p { b"a" } else { b"b" }) != b"ab"
+=== [u8]
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let r: [u8] = if p { y } else { "b" }
+r
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(if p { y } else { "b" }) == (z)
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(if p { NAME } else { "b" }) == ((d))
+=== [u8]
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let r: [u8] = if p { if p { NAME } else { DATA } } else { d }
+r
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(if p { NAME } else { DATA }) == (z)
+=== [u8]
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+if p { t(NAME) } else { d }
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(t(y)) == ("ab")
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(std.bytes.trim_ascii(y)) == (NAME)
+=== bool
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+(x.trim_ascii()) != "ab"
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.len(y)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.len(at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.len(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.len(d, mut n)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.is_empty(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.is_empty(DATA)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.is_empty(d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.starts_with(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.starts_with(0, 1, d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.starts_with(mut at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.ends_with(0, 1, a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.ends_with(1)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.ends_with(at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.contains('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.contains(d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.contains(0, 1)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.contains(d, at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.eq(DATA)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.eq(97)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.eq(d, at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.find()
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.find(0, 1, a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.find(DATA)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.find(d, 'a',)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.find_byte(a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.find_byte(y)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.find_byte(0, 1)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.count_byte(NAME)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.count_byte(b"a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.count_byte(0, 1)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.count_byte()
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.trim_ascii(NAME)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.trim_ascii(0, 1)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.trim_ascii(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.trim_ascii_start(b"a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.trim_ascii_start(0, 1, d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.trim_ascii_start('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.trim_ascii_start(d, b"a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.trim_ascii_end(0, 1, "a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.trim_ascii_end(y)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.trim_ascii_end(mut at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.trim_ascii_end('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.next_line()
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.next_line(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.next_line(NAME)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.next_line(d,)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.is_space('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.is_space()
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.is_space(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.rfind(97)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.rfind('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.rfind()
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.rfind(d, mut at,)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.split(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.split('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.split(d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.to_str(NAME)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.to_str(at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.to_str(a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.to_str(d, "a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.first('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.first()
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.first(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.first(d, d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.last(a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.last(b"a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.last(0, 1, d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.last(d, a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.get(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.get(y)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.get(mut at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.get(d, 0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.slice(0, 1, d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.slice(DATA)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.slice(0, 1)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.slice(d, at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.clone(at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.clone(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.clone(DATA)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.clone("a", "a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.cmp(0, 1, d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.cmp(mut at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.cmp(y, mut at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.hash('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.hash(b"a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.hash(1)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.trim("a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.trim(0, 1, d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.trim('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.trim(d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.lines(NAME)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.lines(0, 1)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.lines(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.lines(d, d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.byte(a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.byte(DATA)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.byte(d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.byte(n)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.chars(b"a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.chars(0, 1, d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.chars('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.chars(y, mut at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.push('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.push()
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.push(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.push(d, mut n)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.to_vec(0, 1, "a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.to_vec(y)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.to_vec(at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.view_of(d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.view_of(1)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.view_of('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.view_of(d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.iter(NAME)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.iter(at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.iter(a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.iter(d, "a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.concat('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.concat(d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.concat(0, 1)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.concat(d, at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.repeat(mut at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.repeat(0, 1, a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.repeat(a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.repeat(d, 'a',)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.replace('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.replace()
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.replace(0, 1, 'a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.replace(d, mut n)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.parse_u64(a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.parse_u64(b"a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.parse_u64(0, 1, d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.rfind_byte()
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.rfind_byte(mut at)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = NAME.rfind_byte(0, 1, a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.rfind_byte('a')
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = d.find_from(0, 1)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.find_from(0, 1, "a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.find_from(d)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.find_from(n)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = y.contains_byte("a")
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = z.contains_byte(0, 1, a)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = DATA.contains_byte(NAME)
+at
+=== u64
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+let at: u64 = 0
+let _ = std.bytes.contains_byte()
+at
+=== u8
+let x = d
+let y = "cd"
+let z: [u8] = "ef"
+z[if p { return d } else { 1u64 }]
+=== [u8]
+d[..=]
+=== [u8]
+d[1..=]
+=== [u8]
+d[]
+=== [u8]
+d[1,2]
+=== [u8]
+d[1:2]
+=== [u8]
+d
+[1..2]
+=== [u8]
+d[1..2]
+[0..1]
+=== [u8]
+d[1...3]
+=== [u8]
+d[-1..]
+=== [u8]
+d[(1..2)]
+=== [u8]
+d[1..2;]
+=== [u8]
+d.[1..2]
+=== file
+fn main() -> [u8] { empty()[0..] }
+fn empty() -> [u8] { "" }
+=== file
+fn main() -> [u8] {
+    let s = empty()
+    s[..0]
+}
+fn empty() -> [u8] { let s: [u8] = ""; s }
+=== file
+fn main(p: bool) -> [u8] { empty(p)[0..] }
+fn empty(p: bool) -> [u8] { if p { "" } else { b"" } }

@@ -1,0 +1,589 @@
+namespace jit_blood
+
+priv fn hexadecimal(bytes: std.bytes.Bytes) -> str {
+    let out = std.bytes.Bytes.new()
+    push_hex(mut out, bytes.view_of())
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+/// The bytes that `write` emits, as hexadecimal digits.
+priv fn emitted(write: (mut std.bytes.Bytes) -> ()) -> str {
+    let out = std.bytes.Bytes.new()
+    write(mut out)
+    hexadecimal(out)
+}
+
+test "instructions have the encoding of the GNU assembler" {
+    assert emitted() { out => move_immediate(mut out, RAX, 0x1122_3344_5566_7788) } == "48b88877665544332211"
+    assert emitted() { out => move_immediate(mut out, RCX, std.u64.MAX) } == "48b9ffffffffffffffff"
+    assert emitted() { out => move_immediate(mut out, R15, 1) } == "49bf0100000000000000"
+    assert emitted() { out => registers(mut out, OP_ADD, RAX, RCX) } == "4801c8"
+    assert emitted() { out => registers(mut out, OP_SUB, RAX, RCX) } == "4829c8"
+    assert emitted() { out => registers(mut out, OP_AND, RAX, RCX) } == "4821c8"
+    assert emitted() { out => registers(mut out, OP_OR, RAX, RCX) } == "4809c8"
+    assert emitted() { out => registers(mut out, OP_XOR, RDX, RDX) } == "4831d2"
+    assert emitted() { out => registers(mut out, OP_CMP, RAX, R13) } == "4c39e8"
+    assert emitted() { out => registers(mut out, OP_TEST, R14, R14) } == "4d85f6"
+    assert emitted() { out => registers(mut out, OP_MOV, RBP, RSP) } == "4889e5"
+    assert emitted() { out => registers(mut out, OP_MOV, R15, RDI) } == "4989ff"
+    assert emitted() { out => memory(mut out, OP_LOAD, RCX, RBP, 2) } == "488b8d10000000"
+    assert emitted() { out => memory(mut out, OP_MOV, RAX, RBP, -1) } == "488985f8ffffff"
+    assert emitted() { out => memory(mut out, OP_LOAD, R12, RDI, 7) } == "4c8ba738000000"
+    assert emitted() { out => memory(mut out, OP_MOV, R14, R15, 10) } == "4d89b750000000"
+    assert emitted() { out => memory(mut out, OP_LEA, RSP, RBP, -3) } == "488da5e8ffffff"
+    assert emitted() { out => step_register(mut out, 5, RBX) } == "4881eb01000000"
+    assert emitted() { out => step_register(mut out, 0, R14) } == "4981c601000000"
+    assert emitted() { out => wide(mut out, 4, RCX) } == "48f7e1"
+    assert emitted() { out => wide(mut out, 6, RCX) } == "48f7f1"
+    assert emitted() { out => push_register(mut out, RAX) } == "4050"
+    assert emitted() { out => push_register(mut out, R12) } == "4154"
+    assert emitted() { out => pop_register(mut out, RBP) } == "405d"
+    assert emitted() { out => pop_register(mut out, R15) } == "415f"
+}
+
+test "jumps count from the end of the instruction" {
+    assert emitted() { out => jump(mut out, 5) } == "e900000000"
+    assert emitted() { out => jump(mut out, 0) } == "e9fbffffff"
+    assert emitted() { out => call(mut out, 0x105) } == "e800010000"
+    assert emitted() { out => jump_if(mut out, BELOW, 6) } == "0f8200000000"
+    assert emitted() { out => jump_if(mut out, ABOVE_OR_EQUAL, 7) } == "0f8301000000"
+    assert emitted() { out => jump_if(mut out, EQUAL, 0) } == "0f84faffffff"
+    assert emitted() { out => jump_if(mut out, NOT_EQUAL, 0) } == "0f85faffffff"
+    assert emitted() { out => jump_if(mut out, BELOW_OR_EQUAL, 0) } == "0f86faffffff"
+    assert emitted() { out => jump_if(mut out, ABOVE, 0) } == "0f87faffffff"
+    let out = std.bytes.Bytes.new()
+    for _ in 0..3 { jump(mut out, 7) }
+    assert hexadecimal(out) == "e902000000e9fdffffffe9f8ffffff"
+}
+
+test "operators emit as many bytes as their size says" {
+    for op in OPERATORS {
+        let out = std.bytes.Bytes.new()
+        for _ in 0..300 { out.push_byte(0) }
+        emit_operator(mut out, op)
+        assert out.len() == 300 + operator_size(op)
+    }
+}
+
+test "conditions and their negations are complements" {
+    let comparisons: [Cmp; 6] = [.Equal, .NotEqual, .Less, .LessEqual, .Greater, .GreaterEqual]
+    for c in comparisons {
+        assert negated(condition(c)) == condition(opposite(c))
+        assert opposite(opposite(c)) == c && opposite(c) != c
+    }
+}
+
+test "parameters lie above the frame pointer and variables below" {
+    for arity in 0..5 {
+        for slot in 0..10 {
+            let offset = slot_offset(arity, slot)
+            if slot < arity { assert offset >= 2 && offset <= arity.to_i64() + 1 } else { assert offset == arity.to_i64() - slot.to_i64() - 1 }
+            for other in 0..slot { assert slot_offset(arity, other) == offset + (slot - other).to_i64() + if other < arity && slot >= arity { 2 } else { 0 } }
+        }
+    }
+}
+
+test "every trap has a code of its own" {
+    let traps: [Trap; 7] = [.Overflow, .DivisionByZero, .Shift, .Bounds, .Fuel, .Depth, .Contract]
+    let names = ["integer_overflow", "division_by_zero", "shift_out_of_bounds", "bounds_check", "fuel_exhausted", "call_depth_exceeded", "requires_violation"]
+    for i in 0..7 {
+        assert traps[i].code() == i + 1
+        assert traps[i].name() == names[i]
+        assert Trap.of_code(i + 1) == .Some(traps[i])
+        assert trap_position(traps[i]) == TRAPS + 15 * i
+    }
+    for code in [0u64, ASKS, 9, 255, std.u64.MAX] { assert Trap.of_code(code) is .None }
+}
+
+test "an image has the wrapper and the size of its functions" (seed: u64) {
+    let choice = Chooser { state: 77 + seed }
+    for _ in 0..40 {
+        let p = choice.program()
+        assert p.is_well_formed()
+        let sum: u64 = 0
+        for i in 0..p.functions.len() { sum += p.function_size(i) }
+        let first = assemble(p, 0)?
+        for i in 0..p.functions.len() {
+            let code = assemble(p, i)?
+            assert code.len() == FUNCTIONS + sum
+            assert code.view_range(TRAPS, code.len()) == first.view_range(TRAPS, first.len())
+        }
+    }
+}
+
+test "the parts of the wrapper lie where the jumps expect them" {
+    let p = with_body(.Lit(7))
+    let code = hexadecimal(assemble(p, 0)?)
+    let traps: [Trap; 7] = [.Overflow, .DivisionByZero, .Shift, .Bounds, .Fuel, .Depth, .Contract]
+    for t in traps {
+        let at = 2 * trap_position(t)
+        assert code[at..at + 20] == "48b80${t.code()}00000000000000"
+        assert code[at + 20..at + 22] == "e9"
+    }
+    assert code[2 * SUSPEND..2 * SUSPEND + 14] == "49898760000000"
+    assert code[2 * RESUME..2 * RESUME + 14] == "4889a700000000"
+    assert code[2 * EXIT..2 * EXIT + 14] == "49898758000000"
+    assert code[2 * FUNCTIONS..2 * FUNCTIONS + 10] == "40554889e5"
+    assert code.ends_with("4889ec405dc3")
+    assert code[2 * RESUME - 10..2 * RESUME - 8] == "e9" && code[2 * FUNCTIONS - 2..2 * FUNCTIONS] == "c3"
+}
+
+test "the code generator names the limit it refuses" {
+    let malformed = with_body(.Lit(1))
+    malformed.sizes[3] = 1
+    assert reason(malformed, 0) == "the program is malformed"
+    assert reason(with_body(.Lit(1)), 1) == "the entry function does not exist"
+    let deep = with_body(.Lit(1))
+    let last: u64 = 0
+    for _ in 1..DEPTH_LIMIT { last = deep.add(.CtxAt(last)) }
+    deep.functions[0].body = last
+    assert reason(deep, 0) == "none"
+    deep.functions[0].body = deep.add(.CtxAt(last))
+    assert reason(deep, 0) == "an expression is nested too deeply"
+    let frame = with_body(.Lit(1))
+    frame.functions[0].locals = FRAME_LIMIT - 2
+    assert reason(frame, 0) == "none"
+    frame.functions[0].locals = FRAME_LIMIT - 1
+    assert reason(frame, 0) == "a stack frame exceeds the 32-bit displacement limit"
+    frame.functions[0].locals = FRAME_LIMIT
+    frame.functions[0].arity = FRAME_LIMIT
+    assert reason(frame, 0) == "a stack frame exceeds the 32-bit displacement limit"
+    let large = with_body(.Lit(1))
+    let body: u64 = 3
+    for _ in 0..28 { body = large.add(.Seq(body, body)) }
+    large.functions[0].body = body
+    assert reason(large, 0) == "the code exceeds the 32-bit branch limit"
+}
+
+priv fn reason(p: Program, main: u64) -> str {
+    match try assemble(p, main) {
+        .Ok(_) => "none"
+        .Err(e) => e.reason.clone()
+    }
+}
+
+/// What ends the evaluation of all enclosing operators in the reference.
+@derive(Copy)
+priv enum Exit { Return(u64), Break, Continue, Halt(Trap) }
+
+/// The core language as `proof/BloodJit/Core.lean` defines it, written from that definition and
+/// apart from the code generator. `bytes` counts the machine code that a run passes through.
+priv struct Reference {
+    program: Program
+    context: Vec<u8>
+    slots: Vec<u64>
+    fuel: u64
+    depth: u64
+    bytes: u64
+    log: Vec<str>
+}
+
+/// Code behind the first branch of a condition and behind the body of a loop.
+const JUMP: u64 = 5
+/// Code in front of the condition of a loop, which every pass runs through.
+const LOOP_START: u64 = 23
+/// The part of it up to the branch that leaves without fuel.
+const LOOP_CHECK: u64 = 16
+/// Code behind a loop.
+const LOOP_END: u64 = 17
+
+/// The answer of the host in these tests.
+priv fn reply(function: u64, arguments: [u64]) -> u64 {
+    let n = function + 3
+    for a in arguments { n = (n * 31 + a % 1000) % 300 }
+    n
+}
+
+priv fn compared(c: Cmp, x: u64, y: u64) -> bool {
+    match c {
+        .Equal => x == y
+        .NotEqual => x != y
+        .Less => x < y
+        .LessEqual => x <= y
+        .Greater => x > y
+        .GreaterEqual => x >= y
+    }
+}
+
+priv fn calculated(op: BinOp, x: u64, y: u64) -> u64 fails { Exit } {
+    let trap: Option<Trap> = match op {
+        .Add => if x > std.u64.MAX - y { .Some(.Overflow) } else { .None }
+        .Sub => if y > x { .Some(.Overflow) } else { .None }
+        .Mul => if x != 0 && y > std.u64.MAX / x { .Some(.Overflow) } else { .None }
+        .Div | .Rem => if y == 0 { .Some(.DivisionByZero) } else { .None }
+        .Shl | .Shr => if y >= 64 { .Some(.Shift) } else { .None }
+        _ => .None
+    }
+    if trap is .Some(t) { fail Exit.Halt(t) }
+    match op {
+        .Add => x + y
+        .Sub => x - y
+        .Mul => x * y
+        .Div => x / y
+        .Rem => x % y
+        .And => x & y
+        .Or => x | y
+        .Xor => x ^ y
+        .Shl => x << y
+        .Shr => x >> y
+        .Compare(c) => if compared(c, x, y) { 1 } else { 0 }
+    }
+}
+
+/// Machine code of a node without that of its operands. Branches and loops count their own code
+/// where a run passes through it.
+priv fn Reference.pass(mut r: Reference, node: u64) {
+    if r.program.nodes[node] is .Ite(_, _, _) | .Loop(_, _) { return }
+    let own = r.program.sizes[node]
+    for child in children(r.program.nodes[node]) {
+        if child is .Some(c) { own -= r.program.sizes[c] }
+    }
+    r.bytes += own
+}
+
+priv fn Reference.pay(mut r: Reference) fails { Exit } {
+    if r.fuel == 0 { fail Exit.Halt(.Fuel) }
+    r.fuel -= 1
+}
+
+priv fn Reference.term(mut r: Reference, node: u64) -> u64 fails { Exit } {
+    r.pass(node)
+    match r.program.nodes[node] {
+        .Lit(value) => value
+        .Var(slot) => r.slots[slot]
+        .CtxLen => r.context.len()
+        .CtxAt(index) => {
+            let i = r.term(index)?
+            if i >= r.context.len() { fail Exit.Halt(.Bounds) }
+            r.context[i].to_u64()
+        }
+        .Bin(op, x, y) => {
+            let a = r.term(x)?
+            let b = r.term(y)?
+            calculated(op, a, b)?
+        }
+        .Set(slot, value) => {
+            let v = r.term(value)?
+            r.slots[slot] = v
+            v
+        }
+        .Seq(x, y) => {
+            let _ = r.term(x)?
+            r.term(y)?
+        }
+        .Ite(c, x, y) => if r.holds(c)? {
+            let v = r.term(x)?
+            r.bytes += JUMP
+            v
+        } else { r.term(y)? }
+        .Loop(c, body) => r.repeat(c, body)?
+        .Ret(value) => {
+            let v = r.term(value)?
+            fail Exit.Return(v)
+        }
+        .Brk => fail Exit.Break
+        .Cont => fail Exit.Continue
+        .Stop(trap) => fail Exit.Halt(trap)
+        .Call(function, arguments) => {
+            let values = r.arguments(arguments)?
+            if r.depth == 0 { fail Exit.Halt(.Depth) }
+            r.pay()?
+            r.depth -= 1
+            let kept = r.slots.clone()
+            let v = r.enter(function, values)?
+            r.slots = move kept
+            r.depth += 1
+            v
+        }
+        .Host(function, arguments) => {
+            let values = r.arguments(arguments)?
+            r.pay()?
+            r.bytes += SWITCH_BYTES
+            r.log.push("$function $values ${r.fuel}")
+            reply(function, values)
+        }
+        _ => {
+            assert false
+            0
+        }
+    }
+}
+
+priv fn Reference.repeat(mut r: Reference, c: u64, body: u64) -> u64 fails { Exit } {
+    loop {
+        r.bytes += LOOP_CHECK
+        r.pay()?
+        r.bytes += LOOP_START - LOOP_CHECK
+        let goes_on = try {
+            if r.holds(c)? {
+                let _ = r.term(body)?
+                r.bytes += JUMP
+                true
+            } else { false }
+        } catch {
+            Exit.Break => false
+            Exit.Continue => true
+            _ => ?
+        }
+        if !goes_on {
+            r.bytes += LOOP_END
+            return 0
+        }
+    }
+}
+
+priv fn Reference.holds(mut r: Reference, node: u64) -> bool fails { Exit } {
+    r.pass(node)
+    match r.program.nodes[node] {
+        .CndTerm(e) => r.term(e)? != 0
+        .CndCompare(c, x, y) => {
+            let a = r.term(x)?
+            let b = r.term(y)?
+            compared(c, a, b)
+        }
+        .CndAnd(a, b) => r.holds(a)? && r.holds(b)?
+        _ => {
+            assert false
+            false
+        }
+    }
+}
+
+priv fn Reference.arguments(mut r: Reference, node: u64) -> Vec<u64> fails { Exit } {
+    let values: Vec<u64> = []
+    let list = node
+    r.pass(list)
+    while r.program.nodes[list] is .ArgCons(value, rest) {
+        values.push(r.term(value)?)
+        list = rest
+        r.pass(list)
+    }
+    values
+}
+
+/// Runs a function in the slots of its own. Only a trap leaves it early.
+priv fn Reference.enter(mut r: Reference, function: u64, arguments: [u64]) -> u64 fails { Exit } {
+    let body = r.program.functions[function].body
+    r.bytes += r.program.function_size(function) - r.program.sizes[body]
+    r.slots = [if i < arguments.len() { arguments[i] } else { 0 } for i in 0..r.program.functions[function].locals]
+    r.term(body) catch {
+        Exit.Return(value) => value
+        Exit.Break | Exit.Continue => 0
+        _ => ?
+    }
+}
+
+/// Deterministic choices for random programs.
+@derive(Copy)
+priv struct Chooser { state: u64 }
+
+/// A number below `n`.
+priv fn draw(mut c: Chooser, n: u64) -> u64 {
+    c.state ^= c.state << 13
+    c.state ^= c.state >> 7
+    c.state ^= c.state << 17
+    (c.state >> 11) % n
+}
+
+/// One of `nodes`, more often a late one, so that programs grow deep.
+priv fn Chooser.one(mut c: Chooser, nodes: [u64]) -> u64 {
+    let n = nodes.len()
+    if draw(mut c, 3) == 0 { nodes[draw(mut c, n)] } else { nodes[n - 1 - draw(mut c, larger(1, n / 3))] }
+}
+
+const HOST_ARITIES: [u64; 2] = [1, 2]
+/// Largest number of nodes that one pass over a random function visits.
+const PASS_LIMIT: u64 = 1500
+
+/// A program of three functions with every kind of node in random order. Unlike programs of the
+/// front end it leaves loops from operands, arguments and conditions.
+priv fn Chooser.program(mut c: Chooser) -> Program {
+    let p = Program.new([1, 2])
+    let arities: [u64; 3] = [2, draw(mut c, 4), 1 + draw(mut c, 2)]
+    let visits: Vec<u64> = []
+    for arity in arities {
+        let locals = arity + draw(mut c, 4)
+        let terms: Vec<u64> = []
+        let conditions: Vec<u64> = []
+        for value in [draw(mut c, 4), 4 + draw(mut c, 6), NUMBERS[draw(mut c, NUMBERS.len())]] { terms.push(p.add(.Lit(value))) }
+        for slot in 0..locals { terms.push(p.add(.Var(slot))) }
+        terms.push(p.add(.CtxLen))
+        let first = c.one(terms)
+        conditions.push(p.add(.CndTerm(first)))
+        for _ in 0..45 {
+            let x = c.one(terms)
+            let y = c.one(terms)
+            let z = c.one(conditions)
+            let kind = draw(mut c, 24)
+            let is_condition = kind >= 14 && kind <= 17
+            let node: Node = match kind {
+                0 | 1 => .Bin(OPERATORS[draw(mut c, 16)], x, y)
+                2 => .Bin(.And, x, y)
+                3 => .Bin(.Xor, x, y)
+                4 => .Bin(.Shr, x, y)
+                5 | 6 => .Seq(x, y)
+                7 | 8 => .Ite(z, x, y)
+                9 | 10 => .Loop(z, x)
+                11 => .CtxAt(x)
+                12 | 13 => if locals == 0 { .Seq(y, x) } else { .Set(draw(mut c, locals), x) }
+                14 | 15 => .CndCompare(if OPERATORS[10 + draw(mut c, 6)] is .Compare(sign) { sign } else { .Equal }, x, y)
+                16 => .CndTerm(x)
+                17 => .CndAnd(z, c.one(conditions))
+                18 => .Ret(x)
+                19 => .Brk
+                20 => .Cont
+                21 => if draw(mut c, 4) == 0 { .Stop(.Contract) } else { .Lit(draw(mut c, 300)) }
+                _ => {
+                    let is_call = kind == 22
+                    let target = draw(mut c, if is_call { 3 } else { 2 })
+                    let list = p.add(.ArgNil)
+                    for _ in 0..if is_call { arities[target] } else { HOST_ARITIES[target] } {
+                        let argument = c.one(terms)
+                        list = p.add(.ArgCons(argument, list))
+                    }
+                    if is_call { .Call(target, list) } else { .Host(target, list) }
+                }
+            }
+            let index = p.add(node)
+            while visits.len() <= index {
+                let count: u64 = 1
+                for child in children(p.nodes[visits.len()]) {
+                    if child is .Some(i) { count += visits[i] }
+                }
+                visits.push(count)
+            }
+            if visits[index] <= PASS_LIMIT {
+                if is_condition { conditions.push(index) } else { terms.push(index) }
+            }
+        }
+        let body = terms[terms.len() - 1]
+        for i in 2..6 { body = p.add(.Seq(terms[terms.len() - i], body)) }
+        p.functions.push(Function { name: "f", arity, locals, body })
+    }
+    p
+}
+
+priv fn run_reference(p: Program, arguments: [u64], context: [u8], fuel: u64, depth: u64) -> (Reference, Outcome) {
+    let r = Reference { program: p.clone(), context: [b for b in context], slots: [], fuel, depth, bytes: 0, log: [] }
+    let end = try { Outcome.Returned(r.enter(0, arguments)?) } catch {
+        Exit.Halt(trap) => Outcome.Trapped(trap)
+        Exit.Return(_) | Exit.Break | Exit.Continue => Outcome.Trapped(.Contract)
+    }
+    (move r, end)
+}
+
+test "machine code behaves like the reference for random core programs" (seed: u64) {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let choice = Chooser { state: 1000 + 7919 * seed }
+            let returned: u64 = 0
+            let trapped: u64 = 0
+            let asked: u64 = 0
+            for _ in 0..150 {
+                let p = choice.program()
+                assert p.is_well_formed()
+                let hosts: Vec<HostFunction> = [HostFunction { name: "one", parameters: [.U64], result: .U64 }, HostFunction { name: "two", parameters: [.U64, .U64], result: .U64 }]
+                let parameters: Vec<Vec<Type>> = [[.U64 for _ in 0..f.arity] for f in p.functions]
+                let module = Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts, parameters, results: [.U64, .U64, .U64] }
+                let image = build_image(module, 0)?
+                let depth = draw(mut choice, 6)
+                let loaded = load(image, depth, STACK_LIMIT)?
+                defer release(move loaded)?
+                for _ in 0..3 {
+                    let arguments = [NUMBERS[draw(mut choice, NUMBERS.len())], draw(mut choice, 9)]
+                    let fuel = draw(mut choice, 120)
+                    let context: Vec<u8> = [(draw(mut choice, 256)).to_u8() for _ in 0..draw(mut choice, 6)]
+                    let (reference, expected) = run_reference(p, arguments, context, fuel, depth)
+                    let log: Vec<str> = []
+                    let end = loaded.run_with(arguments, context, fuel) { request =>
+                        log.push("${request.function} ${request.arguments} ${request.fuel_left}")
+                        .Number(reply(request.function, request.arguments))
+                    }?
+                    assert end.outcome == expected
+                    assert end.fuel_left == reference.fuel
+                    assert log == reference.log
+                    assert reference.bytes <= image.unit * (1 + fuel - end.fuel_left)
+                    if end.outcome is .Returned(_) { returned += 1 } else { trapped += 1 }
+                    asked += log.len()
+                }
+            }
+            assert returned > 50 && trapped > 50 && asked > 50
+        }
+    }
+}
+
+test "operators behave like the reference around their limits" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for op in OPERATORS {
+                let p = Program.new([])
+                let body = p.add(.Bin(op, p.add(.Var(0)), p.add(.Var(1))))
+                p.functions.push(Function { name: "f", arity: 2, locals: 2, body })
+                let module = Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts: [], parameters: [[Type.U64, .U64]], results: [.U64] }
+                let loaded = load(build_image(module, 0)?, 0, STACK_LIMIT)?
+                defer release(move loaded)?
+                for x in NUMBERS {
+                    for y in NUMBERS {
+                        for (a, b) in [(x, y), (x, std.u64.MAX - y), (std.u64.MAX - x, y)] {
+                            let (_, expected) = run_reference(p, [a, b], [], 0, 0)
+                            assert loaded.run([a, b], [], 0)?.outcome == expected
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Bytes on the way of a function with one parameter, without those that every function has.
+priv fn way(p: Program, body: u64, argument: u64, fuel: u64 = 100) -> u64 {
+    let q = p.clone()
+    q.functions = [Function { name: "f", arity: 1, locals: 1, body }]
+    let (r, _) = run_reference(q, [argument], [], fuel, 0)
+    r.bytes - (q.function_size(0) - q.sizes[body])
+}
+
+test "the reference counts only the bytes on its way" {
+    let p = Program.new([])
+    let n = p.add(.Var(0))
+    let holds = p.add(.CndTerm(n))
+    let short = p.add(.Lit(1))
+    let long = p.add(.Bin(.Add, n, short))
+    let (condition, small, large) = (p.sizes[holds], p.sizes[short], p.sizes[long])
+    assert small < large
+    let first = p.add(.Ite(holds, short, long))
+    assert way(p, first, 1) == condition + small + JUMP && way(p, first, 0) == condition + large
+    let second = p.add(.Ite(holds, long, short))
+    assert way(p, second, 1) == condition + large + JUMP && way(p, second, 0) == condition + small
+    assert p.sizes[first] == condition + small + large + JUMP
+    let down = p.add(.Set(0, p.add(.Bin(.Sub, n, short))))
+    let counting = p.add(.Loop(holds, down))
+    for passes in 0..5 {
+        assert way(p, counting, passes) == (passes + 1) * (LOOP_START + condition) + passes * (p.sizes[down] + JUMP) + LOOP_END
+    }
+    assert p.sizes[counting] == LOOP_START + condition + p.sizes[down] + JUMP + LOOP_END
+    let left = p.add(.Loop(holds, p.add(.Brk)))
+    assert way(p, left, 1) == LOOP_START + condition + p.sizes[p.nodes.len() - 2] + LOOP_END
+}
+
+test "a loop without fuel still runs its check" {
+    let p = Program.new([])
+    let n = p.add(.Var(0))
+    let holds = p.add(.CndTerm(n))
+    let down = p.add(.Set(0, p.add(.Bin(.Sub, n, p.add(.Lit(1))))))
+    let body = p.add(.Loop(holds, down))
+    p.functions.push(Function { name: "f", arity: 1, locals: 1, body })
+    let code = hexadecimal(assemble(p, 0)?)
+    let start = code.len() - "4889ec405dc3".len() - 2 * p.sizes[body]
+    let paid = start + 2 * LOOP_CHECK
+    assert code[start..start + 6] == "488da5" && code[start + 14..start + 24] == "4885db0f84"
+    assert code[paid..paid + 14] == "4881eb01000000" && paid + 14 == start + 2 * LOOP_START
+    let image = build_image(Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts: [], parameters: [[Type.U64]], results: [.U64] }, 0)?
+    for fuel in 0..5 {
+        let pass = LOOP_START + p.sizes[holds] + p.sizes[down] + JUMP
+        assert way(p, body, 9, fuel) == fuel * pass + LOOP_CHECK
+        let (r, end) = run_reference(p, [9], [], fuel, 0)
+        assert end == .Trapped(.Fuel) && r.fuel == 0
+        assert r.bytes <= image.unit * (1 + fuel)
+    }
+}

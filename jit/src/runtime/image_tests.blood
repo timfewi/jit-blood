@@ -1,0 +1,94 @@
+namespace jit_blood
+
+/// Why a module gives no image or certificate.
+priv fn image_refusal(m: Module, entry: str) -> str {
+    try {
+        let _ = m.image(entry)?
+        "none"
+    } catch {
+        UnknownEntry { name } => "no function $name"
+        Unsupported { reason } => reason
+    }
+}
+
+test "fuel pays for the start and then for whole units" {
+    let image = lower("fn main() -> u64 { 5 }")?.image("main")?
+    assert image.unit == 31 && image.code_size() == WRAPPER_BYTES + 31
+    let first = WRAPPER_BYTES + 31
+    assert image.fuel_for(0) is .None && image.fuel_for(first - 1) is .None
+    assert image.fuel_for(first) == .Some(0) && image.fuel_for(first + 30) == .Some(0)
+    assert image.fuel_for(first + 31) == .Some(1) && image.fuel_for(first + 62) == .Some(2)
+    assert image.fuel_for(std.u64.MAX) == .Some((std.u64.MAX - first) / 31)
+}
+
+test "a unit covers the way to the host only if there is one" {
+    let source = "fn main() -> u64 { 5 }"
+    let alone = lower(source)?.image("main")?
+    let asking = lower_with(source, host_functions())?.image("main")?
+    assert asking.unit == alone.unit + SWITCH_BYTES
+    assert asking.bytes.view_of() == alone.bytes.view_of()
+}
+
+test "an image keeps the types of its entry function" {
+    let module = lower("fn first(a: u8, d: [u8], b: bool) -> bool { b }\nfn second(s: str) { }\nfn third() -> [u8] { \"c\" }")?
+    let first = module.image("first")?
+    assert first.parameter_types() == [Type.U8, .Bytes, .Bool] && first.result_type() == .Bool && first.arity == 2
+    let second = module.image("second")?
+    assert second.parameter_types() == [Type.Text] && second.result_type() == .Unit && second.arity == 0
+    let third = module.image("third")?
+    assert third.parameter_types().is_empty() && third.result_type() == .Bytes && third.arity == 0
+    assert first.code_size() == second.code_size() && first.frame == third.frame
+}
+
+test "only functions of the source are entries" {
+    let module = lower("namespace demo\nfn main(d: [u8]) -> bool { d[1..] == b\"text\" && d.find_byte(0, 1, 'a') == 1 }\npriv fn helper() { }")?
+    assert module.program.functions.len() > 2
+    assert module.find("main") == .Some(0) && module.find("helper") == .Some(1)
+    for name in ["eq", "texts", "find_byte", "demo.main", "", "Main", "main "] {
+        assert module.find(name) is .None
+        assert image_refusal(module, name) == "no function $name"
+        let text: Option<str> = try module.certificate(name, module.image("main")?)
+        assert text is .None
+    }
+    assert image_refusal(module, "main") == "none" && image_refusal(module, "helper") == "none"
+}
+
+test "an entry function takes one text and its helpers take more" {
+    let module = lower("fn main(d: [u8]) -> bool { two(d, d) }\nfn two(a: [u8], b: [u8]) -> bool { a.len() == b.len() }\nfn mixed(a: str, n: u64, b: [u8]) -> u64 { n }")?
+    let reason = "an entry function takes at most one `[u8]` or `str`"
+    assert image_refusal(module, "main") == "none"
+    assert image_refusal(module, "two") == reason && image_refusal(module, "mixed") == reason
+}
+
+test "an image needs the host functions of its program" {
+    let hosts = host_functions()
+    let module = lower_with("fn main() -> u64 { ask(3, 1) }", hosts)?
+    assert image_refusal(module, "main") == "none"
+    let reason = "the program and its host functions disagree"
+    module.program.hosts[0] = 1
+    assert image_refusal(module, "main") == reason
+    module.program.hosts = [2, 2, 0, 1, 1]
+    assert image_refusal(module, "main") == "none"
+    module.program.hosts = [2, 2, 0, 1, 2]
+    assert image_refusal(module, "main") == reason
+    module.program.hosts = [2, 2, 0, 1, 1, 1]
+    assert image_refusal(module, "main") == reason
+    module.program.hosts = [2, 2, 0]
+    assert image_refusal(module, "main") == reason
+}
+
+test "a program outside the limits of the checker has an image but no certificate" {
+    let deep = with_body(.Lit(5))
+    let last: u64 = 0
+    for _ in 0..DEPTH_LIMIT { last = deep.add(.CtxAt(last)) }
+    let module = Module { program: move deep, texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64]], results: [.U64] }
+    let image = module.image("main")?
+    let reason = try {
+        let _ = module.certificate("main", image)?
+        "none"
+    } catch {
+        UnknownEntry { .. } => "no function"
+        Unsupported { reason } => reason
+    }
+    assert reason == "the program is too large for the certificate checker"
+}
