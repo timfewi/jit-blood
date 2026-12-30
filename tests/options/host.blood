@@ -1,0 +1,14 @@
+namespace cases
+
+pub fn halves(a: u64) -> u64 {
+    let half: Option<u64> = if a % 2 == 0 { .Some(a / 2) } else { .None }
+    half ?? 1000
+}
+
+pub fn last(d: [u8], c: u8) -> u64 { d.rfind_byte(c) ?? 99 }
+
+pub fn letters(n: u64) -> [u8] { if n > 5 { "xyz" } else { "ab" } }
+
+pub fn noted(a: u64) {
+    let _ = a + 1
+}

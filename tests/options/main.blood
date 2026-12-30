@@ -1,0 +1,240 @@
+namespace cases
+
+fn show(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+    std.sys.Stdio.write_out("\n")?
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { std.sys.Stdio.write_out("${passes(0)}\n")? }
+    if run == 1 { std.sys.Stdio.write_out("${passes(1)}\n")? }
+    if run == 2 { std.sys.Stdio.write_out("${passes(2)}\n")? }
+    if run == 3 { std.sys.Stdio.write_out("${passes(4)}\n")? }
+    if run == 4 { std.sys.Stdio.write_out("${passes(9)}\n")? }
+    if run == 5 { std.sys.Stdio.write_out("${passes(300)}\n")? }
+    if run == 6 { std.sys.Stdio.write_out("${nests(0)}\n")? }
+    if run == 7 { std.sys.Stdio.write_out("${nests(1)}\n")? }
+    if run == 8 { std.sys.Stdio.write_out("${nests(2)}\n")? }
+    if run == 9 { std.sys.Stdio.write_out("${nests(4)}\n")? }
+    if run == 10 { std.sys.Stdio.write_out("${nests(9)}\n")? }
+    if run == 11 { std.sys.Stdio.write_out("${nests(300)}\n")? }
+    if run == 12 { std.sys.Stdio.write_out("${descends(0)}\n")? }
+    if run == 13 { std.sys.Stdio.write_out("${descends(1)}\n")? }
+    if run == 14 { std.sys.Stdio.write_out("${descends(5)}\n")? }
+    if run == 15 { std.sys.Stdio.write_out("${descends(39)}\n")? }
+    if run == 16 { std.sys.Stdio.write_out("${descends(40)}\n")? }
+    if run == 17 { std.sys.Stdio.write_out("${descends(60)}\n")? }
+    if run == 18 { std.sys.Stdio.write_out("${falls_back(0, 0)}\n")? }
+    if run == 19 { std.sys.Stdio.write_out("${falls_back(0, 2)}\n")? }
+    if run == 20 { std.sys.Stdio.write_out("${falls_back(2, 0)}\n")? }
+    if run == 21 { std.sys.Stdio.write_out("${falls_back(2, 2)}\n")? }
+    if run == 22 { std.sys.Stdio.write_out("${falls_back(2, 3)}\n")? }
+    if run == 23 { std.sys.Stdio.write_out("${falls_back(3, 4)}\n")? }
+    if run == 24 { std.sys.Stdio.write_out("${falls_back(4, 3)}\n")? }
+    if run == 25 { std.sys.Stdio.write_out("${falls_back_twice(0, 0)}\n")? }
+    if run == 26 { std.sys.Stdio.write_out("${falls_back_twice(0, 2)}\n")? }
+    if run == 27 { std.sys.Stdio.write_out("${falls_back_twice(2, 0)}\n")? }
+    if run == 28 { std.sys.Stdio.write_out("${falls_back_twice(2, 2)}\n")? }
+    if run == 29 { std.sys.Stdio.write_out("${falls_back_twice(2, 3)}\n")? }
+    if run == 30 { std.sys.Stdio.write_out("${falls_back_twice(3, 4)}\n")? }
+    if run == 31 { std.sys.Stdio.write_out("${falls_back_twice(4, 3)}\n")? }
+    if run == 32 { std.sys.Stdio.write_out("${binds_weakly(0)}\n")? }
+    if run == 33 { std.sys.Stdio.write_out("${binds_weakly(1)}\n")? }
+    if run == 34 { std.sys.Stdio.write_out("${binds_weakly(2)}\n")? }
+    if run == 35 { std.sys.Stdio.write_out("${binds_weakly(4)}\n")? }
+    if run == 36 { std.sys.Stdio.write_out("${binds_weakly(9)}\n")? }
+    if run == 37 { std.sys.Stdio.write_out("${binds_weakly(300)}\n")? }
+    if run == 38 { std.sys.Stdio.write_out("${grouped(0)}\n")? }
+    if run == 39 { std.sys.Stdio.write_out("${grouped(1)}\n")? }
+    if run == 40 { std.sys.Stdio.write_out("${grouped(2)}\n")? }
+    if run == 41 { std.sys.Stdio.write_out("${grouped(4)}\n")? }
+    if run == 42 { std.sys.Stdio.write_out("${grouped(9)}\n")? }
+    if run == 43 { std.sys.Stdio.write_out("${grouped(300)}\n")? }
+    if run == 44 { std.sys.Stdio.write_out("${skips_other(0)}\n")? }
+    if run == 45 { std.sys.Stdio.write_out("${skips_other(1)}\n")? }
+    if run == 46 { std.sys.Stdio.write_out("${skips_other(2)}\n")? }
+    if run == 47 { std.sys.Stdio.write_out("${skips_other(4)}\n")? }
+    if run == 48 { std.sys.Stdio.write_out("${skips_other(9)}\n")? }
+    if run == 49 { std.sys.Stdio.write_out("${skips_other(300)}\n")? }
+    if run == 50 { std.sys.Stdio.write_out("${takes_other(0)}\n")? }
+    if run == 51 { std.sys.Stdio.write_out("${takes_other(1)}\n")? }
+    if run == 52 { std.sys.Stdio.write_out("${takes_other(2)}\n")? }
+    if run == 53 { std.sys.Stdio.write_out("${takes_other(4)}\n")? }
+    if run == 54 { std.sys.Stdio.write_out("${takes_other(9)}\n")? }
+    if run == 55 { std.sys.Stdio.write_out("${takes_other(300)}\n")? }
+    if run == 56 { std.sys.Stdio.write_out("${always_computes(0, 0)}\n")? }
+    if run == 57 { std.sys.Stdio.write_out("${always_computes(0, 2)}\n")? }
+    if run == 58 { std.sys.Stdio.write_out("${always_computes(2, 0)}\n")? }
+    if run == 59 { std.sys.Stdio.write_out("${always_computes(2, 2)}\n")? }
+    if run == 60 { std.sys.Stdio.write_out("${always_computes(2, 3)}\n")? }
+    if run == 61 { std.sys.Stdio.write_out("${always_computes(3, 4)}\n")? }
+    if run == 62 { std.sys.Stdio.write_out("${always_computes(4, 3)}\n")? }
+    if run == 63 { std.sys.Stdio.write_out("${computes_if_empty(0, 0)}\n")? }
+    if run == 64 { std.sys.Stdio.write_out("${computes_if_empty(0, 2)}\n")? }
+    if run == 65 { std.sys.Stdio.write_out("${computes_if_empty(2, 0)}\n")? }
+    if run == 66 { std.sys.Stdio.write_out("${computes_if_empty(2, 2)}\n")? }
+    if run == 67 { std.sys.Stdio.write_out("${computes_if_empty(2, 3)}\n")? }
+    if run == 68 { std.sys.Stdio.write_out("${computes_if_empty(3, 4)}\n")? }
+    if run == 69 { std.sys.Stdio.write_out("${computes_if_empty(4, 3)}\n")? }
+    if run == 70 { std.sys.Stdio.write_out("${leaves(0)}\n")? }
+    if run == 71 { std.sys.Stdio.write_out("${leaves(1)}\n")? }
+    if run == 72 { std.sys.Stdio.write_out("${leaves(2)}\n")? }
+    if run == 73 { std.sys.Stdio.write_out("${leaves(4)}\n")? }
+    if run == 74 { std.sys.Stdio.write_out("${leaves(9)}\n")? }
+    if run == 75 { std.sys.Stdio.write_out("${leaves(300)}\n")? }
+    if run == 76 { std.sys.Stdio.write_out("${leaves_loop(0)}\n")? }
+    if run == 77 { std.sys.Stdio.write_out("${leaves_loop(3)}\n")? }
+    if run == 78 { std.sys.Stdio.write_out("${leaves_loop(7)}\n")? }
+    if run == 79 { std.sys.Stdio.write_out("${leaves_loop(8)}\n")? }
+    if run == 80 { std.sys.Stdio.write_out("${leaves_loop(9)}\n")? }
+    if run == 81 { std.sys.Stdio.write_out("${leaves_loop(12)}\n")? }
+    if run == 82 { std.sys.Stdio.write_out("${keeps_old(0)}\n")? }
+    if run == 83 { std.sys.Stdio.write_out("${keeps_old(1)}\n")? }
+    if run == 84 { std.sys.Stdio.write_out("${keeps_old(2)}\n")? }
+    if run == 85 { std.sys.Stdio.write_out("${keeps_old(4)}\n")? }
+    if run == 86 { std.sys.Stdio.write_out("${keeps_old(9)}\n")? }
+    if run == 87 { std.sys.Stdio.write_out("${keeps_old(300)}\n")? }
+    if run == 88 { std.sys.Stdio.write_out("${changes_itself(0)}\n")? }
+    if run == 89 { std.sys.Stdio.write_out("${changes_itself(1)}\n")? }
+    if run == 90 { std.sys.Stdio.write_out("${changes_itself(2)}\n")? }
+    if run == 91 { std.sys.Stdio.write_out("${changes_itself(4)}\n")? }
+    if run == 92 { std.sys.Stdio.write_out("${changes_itself(9)}\n")? }
+    if run == 93 { std.sys.Stdio.write_out("${changes_itself(300)}\n")? }
+    if run == 94 { std.sys.Stdio.write_out("${changes_in_fallback(0)}\n")? }
+    if run == 95 { std.sys.Stdio.write_out("${changes_in_fallback(1)}\n")? }
+    if run == 96 { std.sys.Stdio.write_out("${changes_in_fallback(2)}\n")? }
+    if run == 97 { std.sys.Stdio.write_out("${changes_in_fallback(4)}\n")? }
+    if run == 98 { std.sys.Stdio.write_out("${changes_in_fallback(9)}\n")? }
+    if run == 99 { std.sys.Stdio.write_out("${changes_in_fallback(300)}\n")? }
+    if run == 100 { std.sys.Stdio.write_out("${compares(0, 0)}\n")? }
+    if run == 101 { std.sys.Stdio.write_out("${compares(0, 2)}\n")? }
+    if run == 102 { std.sys.Stdio.write_out("${compares(2, 0)}\n")? }
+    if run == 103 { std.sys.Stdio.write_out("${compares(2, 2)}\n")? }
+    if run == 104 { std.sys.Stdio.write_out("${compares(2, 3)}\n")? }
+    if run == 105 { std.sys.Stdio.write_out("${compares(3, 4)}\n")? }
+    if run == 106 { std.sys.Stdio.write_out("${compares(4, 3)}\n")? }
+    if run == 107 { std.sys.Stdio.write_out("${differs(0, 0)}\n")? }
+    if run == 108 { std.sys.Stdio.write_out("${differs(0, 2)}\n")? }
+    if run == 109 { std.sys.Stdio.write_out("${differs(2, 0)}\n")? }
+    if run == 110 { std.sys.Stdio.write_out("${differs(2, 2)}\n")? }
+    if run == 111 { std.sys.Stdio.write_out("${differs(2, 3)}\n")? }
+    if run == 112 { std.sys.Stdio.write_out("${differs(3, 4)}\n")? }
+    if run == 113 { std.sys.Stdio.write_out("${differs(4, 3)}\n")? }
+    if run == 114 { std.sys.Stdio.write_out("${compares_literal(0)}\n")? }
+    if run == 115 { std.sys.Stdio.write_out("${compares_literal(1)}\n")? }
+    if run == 116 { std.sys.Stdio.write_out("${compares_literal(2)}\n")? }
+    if run == 117 { std.sys.Stdio.write_out("${compares_literal(4)}\n")? }
+    if run == 118 { std.sys.Stdio.write_out("${compares_literal(9)}\n")? }
+    if run == 119 { std.sys.Stdio.write_out("${compares_literal(300)}\n")? }
+    if run == 120 { std.sys.Stdio.write_out("${compares_in_order(0)}\n")? }
+    if run == 121 { std.sys.Stdio.write_out("${compares_in_order(3)}\n")? }
+    if run == 122 { std.sys.Stdio.write_out("${compares_in_order(5)}\n")? }
+    if run == 123 { std.sys.Stdio.write_out("${compares_in_order(8)}\n")? }
+    if run == 124 { std.sys.Stdio.write_out("${asks_left_first(0)}\n")? }
+    if run == 125 { std.sys.Stdio.write_out("${asks_left_first(1)}\n")? }
+    if run == 126 { std.sys.Stdio.write_out("${passes_in_order(0)}\n")? }
+    if run == 127 { std.sys.Stdio.write_out("${passes_in_order(3)}\n")? }
+    if run == 128 { std.sys.Stdio.write_out("${passes_in_order(6)}\n")? }
+    if run == 129 { std.sys.Stdio.write_out("${passes_in_order(7)}\n")? }
+    if run == 130 { std.sys.Stdio.write_out("${is_some(0)}\n")? }
+    if run == 131 { std.sys.Stdio.write_out("${is_some(1)}\n")? }
+    if run == 132 { std.sys.Stdio.write_out("${is_some(2)}\n")? }
+    if run == 133 { std.sys.Stdio.write_out("${is_some(4)}\n")? }
+    if run == 134 { std.sys.Stdio.write_out("${is_some(9)}\n")? }
+    if run == 135 { std.sys.Stdio.write_out("${is_some(300)}\n")? }
+    if run == 136 { std.sys.Stdio.write_out("${has_content(0)}\n")? }
+    if run == 137 { std.sys.Stdio.write_out("${has_content(1)}\n")? }
+    if run == 138 { std.sys.Stdio.write_out("${reads_if_empty(0)}\n")? }
+    if run == 139 { std.sys.Stdio.write_out("${reads_if_empty(7)}\n")? }
+    if run == 140 { std.sys.Stdio.write_out("${reads_in_match(0)}\n")? }
+    if run == 141 { std.sys.Stdio.write_out("${reads_in_match(1)}\n")? }
+    if run == 142 { std.sys.Stdio.write_out("${reads_in_match(2)}\n")? }
+    if run == 143 { std.sys.Stdio.write_out("${reads_in_order(0)}\n")? }
+    if run == 144 { std.sys.Stdio.write_out("${reads_in_order(1)}\n")? }
+    if run == 145 { std.sys.Stdio.write_out("${is_none(0)}\n")? }
+    if run == 146 { std.sys.Stdio.write_out("${is_none(1)}\n")? }
+    if run == 147 { std.sys.Stdio.write_out("${is_none(2)}\n")? }
+    if run == 148 { std.sys.Stdio.write_out("${is_none(4)}\n")? }
+    if run == 149 { std.sys.Stdio.write_out("${is_none(9)}\n")? }
+    if run == 150 { std.sys.Stdio.write_out("${is_none(300)}\n")? }
+    if run == 151 { std.sys.Stdio.write_out("${chains(0, 0)}\n")? }
+    if run == 152 { std.sys.Stdio.write_out("${chains(0, 2)}\n")? }
+    if run == 153 { std.sys.Stdio.write_out("${chains(2, 0)}\n")? }
+    if run == 154 { std.sys.Stdio.write_out("${chains(2, 2)}\n")? }
+    if run == 155 { std.sys.Stdio.write_out("${chains(2, 3)}\n")? }
+    if run == 156 { std.sys.Stdio.write_out("${chains(3, 4)}\n")? }
+    if run == 157 { std.sys.Stdio.write_out("${chains(4, 3)}\n")? }
+    if run == 158 { std.sys.Stdio.write_out("${shadows(0)}\n")? }
+    if run == 159 { std.sys.Stdio.write_out("${shadows(1)}\n")? }
+    if run == 160 { std.sys.Stdio.write_out("${shadows(2)}\n")? }
+    if run == 161 { std.sys.Stdio.write_out("${shadows(4)}\n")? }
+    if run == 162 { std.sys.Stdio.write_out("${shadows(9)}\n")? }
+    if run == 163 { std.sys.Stdio.write_out("${shadows(300)}\n")? }
+    if run == 164 { std.sys.Stdio.write_out("${repeats(0)}\n")? }
+    if run == 165 { std.sys.Stdio.write_out("${repeats(1)}\n")? }
+    if run == 166 { std.sys.Stdio.write_out("${repeats(5)}\n")? }
+    if run == 167 { std.sys.Stdio.write_out("${repeats(30)}\n")? }
+    if run == 168 { std.sys.Stdio.write_out("${matches(0)}\n")? }
+    if run == 169 { std.sys.Stdio.write_out("${matches(1)}\n")? }
+    if run == 170 { std.sys.Stdio.write_out("${matches(2)}\n")? }
+    if run == 171 { std.sys.Stdio.write_out("${matches(4)}\n")? }
+    if run == 172 { std.sys.Stdio.write_out("${matches(9)}\n")? }
+    if run == 173 { std.sys.Stdio.write_out("${matches(300)}\n")? }
+    if run == 174 { std.sys.Stdio.write_out("${matches_rest(0)}\n")? }
+    if run == 175 { std.sys.Stdio.write_out("${matches_rest(1)}\n")? }
+    if run == 176 { std.sys.Stdio.write_out("${matches_rest(2)}\n")? }
+    if run == 177 { std.sys.Stdio.write_out("${matches_rest(4)}\n")? }
+    if run == 178 { std.sys.Stdio.write_out("${matches_rest(9)}\n")? }
+    if run == 179 { std.sys.Stdio.write_out("${matches_rest(300)}\n")? }
+    if run == 180 { show(matches_text(ctx, 0))? }
+    if run == 181 { show(matches_text(ctx, 1))? }
+    if run == 182 { show(matches_text(ctx, 8))? }
+    if run == 183 { show(matches_text(ctx, 9))? }
+    if run == 184 { std.sys.Stdio.write_out("${matches_name(ctx, 97)}\n")? }
+    if run == 185 { std.sys.Stdio.write_out("${matches_name(ctx, 0)}\n")? }
+    if run == 186 { std.sys.Stdio.write_out("${matches_nested(0, 0)}\n")? }
+    if run == 187 { std.sys.Stdio.write_out("${matches_nested(0, 2)}\n")? }
+    if run == 188 { std.sys.Stdio.write_out("${matches_nested(2, 0)}\n")? }
+    if run == 189 { std.sys.Stdio.write_out("${matches_nested(2, 2)}\n")? }
+    if run == 190 { std.sys.Stdio.write_out("${matches_nested(2, 3)}\n")? }
+    if run == 191 { std.sys.Stdio.write_out("${matches_nested(3, 4)}\n")? }
+    if run == 192 { std.sys.Stdio.write_out("${matches_nested(4, 3)}\n")? }
+    if run == 193 { std.sys.Stdio.write_out("${last_byte(ctx, 97)}\n")? }
+    if run == 194 { std.sys.Stdio.write_out("${last_byte(ctx, 44)}\n")? }
+    if run == 195 { std.sys.Stdio.write_out("${last_byte(ctx, 10)}\n")? }
+    if run == 196 { std.sys.Stdio.write_out("${last_byte(ctx, 120)}\n")? }
+    if run == 197 { std.sys.Stdio.write_out("${last_text(ctx, 0)}\n")? }
+    if run == 198 { std.sys.Stdio.write_out("${last_text(ctx, 1)}\n")? }
+    if run == 199 { std.sys.Stdio.write_out("${last_text(ctx, 2)}\n")? }
+    if run == 200 { std.sys.Stdio.write_out("${last_text(ctx, 3)}\n")? }
+    if run == 201 { std.sys.Stdio.write_out("${last_text(ctx, 4)}\n")? }
+    if run == 202 { std.sys.Stdio.write_out("${last_text(ctx, 5)}\n")? }
+    if run == 203 { std.sys.Stdio.write_out("${last_of_strings(0)}\n")? }
+    if run == 204 { std.sys.Stdio.write_out("${last_of_strings(1)}\n")? }
+    if run == 205 { std.sys.Stdio.write_out("${last_of_strings(3)}\n")? }
+    if run == 206 { std.sys.Stdio.write_out("${last_of_strings(4)}\n")? }
+    if run == 207 { std.sys.Stdio.write_out("${last_of_strings(6)}\n")? }
+    if run == 208 { std.sys.Stdio.write_out("${last_of_strings(7)}\n")? }
+    if run == 209 { show(cuts(ctx))? }
+    if run == 210 { std.sys.Stdio.write_out("${host_halves(0)}\n")? }
+    if run == 211 { std.sys.Stdio.write_out("${host_halves(1)}\n")? }
+    if run == 212 { std.sys.Stdio.write_out("${host_halves(2)}\n")? }
+    if run == 213 { std.sys.Stdio.write_out("${host_halves(4)}\n")? }
+    if run == 214 { std.sys.Stdio.write_out("${host_halves(9)}\n")? }
+    if run == 215 { std.sys.Stdio.write_out("${host_halves(300)}\n")? }
+    if run == 216 { std.sys.Stdio.write_out("${host_last(ctx, 97)}\n")? }
+    if run == 217 { std.sys.Stdio.write_out("${host_last(ctx, 120)}\n")? }
+    if run == 218 { std.sys.Stdio.write_out("${host_last(ctx, 121)}\n")? }
+    if run == 219 { std.sys.Stdio.write_out("${bytes_add(0)}\n")? }
+    if run == 220 { std.sys.Stdio.write_out("${bytes_add(255)}\n")? }
+    if run == 221 { std.sys.Stdio.write_out("${bytes_add(256)}\n")? }
+    if run == 222 { std.sys.Stdio.write_out("${uses_byte(0)}\n")? }
+    if run == 223 { std.sys.Stdio.write_out("${uses_byte(3)}\n")? }
+    if run == 224 { std.sys.Stdio.write_out("${uses_byte(63)}\n")? }
+    if run == 225 { std.sys.Stdio.write_out("${uses_byte(64)}\n")? }
+    if run == 226 { std.sys.Stdio.write_out("${uses_byte(127)}\n")? }
+    if run == 227 { std.sys.Stdio.write_out("${uses_byte(128)}\n")? }
+}

@@ -14,7 +14,7 @@ pub fn packed(address: u64, length: u64) -> u64 { address << 32 | length }
 pub fn unpacked(word: u64) -> (u64, u64) { (word >> 32, word & LENGTH) }
 
 /// The functions of `std.bytes` that programs can call.
-const LIBRARY_NAMES: [str; 11] = ["eq", "starts_with", "ends_with", "find_byte", "find", "count_byte", "trim_ascii", "trim_ascii_start", "trim_ascii_end", "next_line", "is_space"]
+const LIBRARY_NAMES: [str; 13] = ["rfind", "rfind_byte", "eq", "starts_with", "ends_with", "find_byte", "find", "count_byte", "trim_ascii", "trim_ascii_start", "trim_ascii_end", "next_line", "is_space"]
 
 pub fn is_library_name(name: str) -> bool {
     for known in LIBRARY_NAMES {
@@ -66,6 +66,24 @@ pub const LIBRARY: str = """
             at += 1
         }
         to
+    }
+    fn rfind(d: [u8], needle: [u8]) -> Option<u64> {
+        let n = needle.len()
+        if n > d.len() { return .None }
+        let at = d.len() - n + 1
+        while at > 0 {
+            at -= 1
+            if eq(d[at..at + n], needle) { return .Some(at) }
+        }
+        .None
+    }
+    fn rfind_byte(d: [u8], c: u8) -> Option<u64> {
+        let at = d.len()
+        while at > 0 {
+            at -= 1
+            if d[at] == c { return .Some(at) }
+        }
+        .None
     }
     fn contains(d: [u8], needle: [u8]) -> bool {
         needle.len() == 0 || find(d, 0, d.len(), needle) < d.len()

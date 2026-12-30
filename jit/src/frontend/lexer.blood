@@ -57,7 +57,7 @@ priv fn is_name(text: str) -> bool {
 /// Byte at `i`, or zero past the end. A zero byte in the source is refused by the lexer.
 priv fn peek(source: str, i: u64) -> u8 { if i < source.len() { source.byte(i) } else { 0 } }
 
-const SYMBOLS: [str; 21] = ["<<=", ">>=", "..=", "->", "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^="]
+const SYMBOLS: [str; 23] = ["<<=", ">>=", "..=", "->", "=>", "??", "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^="]
 
 const SINGLES: str = "(){}[],.:=<>+-*/%&|^!~@?;"
 

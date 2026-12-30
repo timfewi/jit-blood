@@ -1,0 +1,220 @@
+namespace cases
+
+fn some(n: u64) -> Option<u64> { if n > 0 { .Some(n) } else { .None } }
+
+fn small(n: u64) -> Option<u8> { if n > 255 { .None } else { .Some(n.to_u8()) } }
+
+fn truth(n: u64) -> Option<bool> { if n > 1 { .None } else { .Some(n == 1) } }
+
+fn weigh(a: Option<u64>, b: u64, c: Option<bool>, d: Option<u8>) -> u64 { (a ?? 100) * 1000 + b * 100 + (if c ?? false { 10 } else { 0 }) + (d ?? 7).to_u64() }
+
+fn counted(a: u64) -> Option<u64> {
+    noted(a)
+    some(a)
+}
+
+pub fn passes(n: u64) -> u64 { weigh(some(n), n + 1, truth(n), small(n)) + weigh(.None, 1, .Some(true), .Some(5)) }
+
+pub fn nests(n: u64) -> u64 { weigh(some(weigh(some(n), 1, .None, .None)), some(n) ?? 3, truth(some(n) ?? 1), small(some(n + 1) ?? 0)) }
+
+pub fn descends(n: u64) -> u64 { deep(n) ?? 77 }
+
+fn deep(n: u64) -> Option<u64> {
+    if n == 0 { return .Some(18446744073709551615) }
+    if n == 40 { return .None }
+    let .Some(x) = deep(n - 1) else { return .None }
+    .Some(x - n)
+}
+
+pub fn falls_back(n: u64, m: u64) -> u64 { some(n) ?? some(m) ?? 5 }
+
+pub fn falls_back_twice(n: u64, m: u64) -> u64 {
+    let a = some(n)
+    let b = some(m)
+    a ?? b ?? 0
+}
+
+pub fn binds_weakly(n: u64) -> u64 { some(n) ?? 1 + 1 }
+
+pub fn grouped(n: u64) -> u64 { (some(n) ?? 1) + 1 }
+
+pub fn skips_other(n: u64) -> u64 { some(n) ?? 10 / n }
+
+pub fn takes_other(n: u64) -> u64 { some(n).unwrap_or(10 / n) }
+
+pub fn always_computes(n: u64, m: u64) -> u64 { some(n).unwrap_or(halves(10 / m)) }
+
+pub fn computes_if_empty(n: u64, m: u64) -> u64 { some(n) ?? halves(10 / m) }
+
+pub fn leaves(n: u64) -> u64 {
+    let x = some(n) ?? return 9
+    x + 1
+}
+
+pub fn leaves_loop(n: u64) -> u64 {
+    let sum: u64 = 0
+    for i in 0..n {
+        let x = some(i % 3) ?? continue
+        if i > 6 {
+            let y = some(i % 2) ?? break
+            sum += y * 100
+        }
+        sum += x
+    }
+    sum
+}
+
+pub fn keeps_old(n: u64) -> u64 {
+    let v = some(n)
+    let copy = v
+    v = .Some(8)
+    (copy ?? 1) * 10 + (v ?? 2)
+}
+
+pub fn changes_itself(n: u64) -> u64 {
+    let v = some(n)
+    v = .Some((v ?? 4) + (v ?? 5))
+    v = if n > 2 { v } else { .None }
+    v ?? 6
+}
+
+pub fn changes_in_fallback(n: u64) -> u64 {
+    let v = some(n)
+    let x = v ?? (if n < 9 {
+        v = .Some(3)
+        1
+    } else { 2 })
+    x * 10 + (v ?? 0)
+}
+
+pub fn compares(n: u64, m: u64) -> bool { some(n) == some(m) }
+
+pub fn differs(n: u64, m: u64) -> bool { some(n) != some(m) }
+
+pub fn compares_literal(n: u64) -> bool { some(n) == .Some(4) || small(n) == .None || truth(n) != .Some(false) }
+
+pub fn compares_in_order(n: u64) -> bool { some(8 / n) == some(n - 5) }
+
+pub fn asks_left_first(n: u64) -> bool { counted(n) == counted(n + 1) }
+
+pub fn passes_in_order(n: u64) -> u64 { weigh(some(8 / n), n - 5, truth(1 / (n - 6)), .None) }
+
+pub fn is_some(n: u64) -> bool { some(n).is_some() == !some(n).is_none() && some(n) is .Some(_) }
+
+pub fn has_content(n: u64) -> u64 {
+    let a = some(n)
+    if a is .Some { 1 } else { 2 }
+}
+
+pub fn reads_if_empty(n: u64) -> u64 {
+    let b = letters(n)
+    some(n) ?? b[1].to_u64()
+}
+
+pub fn reads_in_match(n: u64) -> u64 {
+    let b = letters(n)
+    match some(n) { .Some(x) => b[x % 2].to_u64(), .None => 7 }
+}
+
+pub fn reads_in_order(n: u64) -> u64 {
+    let b = letters(0)
+    let c = letters(9)
+    if some(n) is .Some(_) { c[2].to_u64() * 1000 + b[0].to_u64() } else { b[1].to_u64() * 1000 + b[1].to_u64() }
+}
+
+pub fn is_none(n: u64) -> bool { some(n) is .None && truth(n) is .Some(_) }
+
+pub fn chains(n: u64, m: u64) -> u64 {
+    if n != 3 && some(n) is .Some(x) && x > 1 && some(m) is .Some(y) && y > x { x * 100 + y } else { 1 }
+}
+
+pub fn shadows(n: u64) -> u64 {
+    let x: u64 = 50
+    let sum: u64 = 0
+    if some(n) is .Some(x) { sum += x } else { sum += x }
+    if some(n) is .Some(x) && some(x + 1) is .Some(x) { sum += x * 10 }
+    let .Some(x) = some(n) else { return sum + x }
+    x += 1
+    sum * 1000 + x
+}
+
+pub fn repeats(n: u64) -> u64 {
+    let v = some(n)
+    let sum: u64 = 0
+    while v is .Some(x) && sum < 100 {
+        sum += x
+        v = some(x - 1)
+    }
+    sum
+}
+
+pub fn matches(n: u64) -> u64 {
+    match some(n) {
+        .Some(x) => x * 2
+        .None => 30
+    }
+}
+
+pub fn matches_rest(n: u64) -> u64 {
+    let sum: u64 = 0
+    match small(n) {
+        .None => { sum += 1 }
+        _ => { sum += 2 }
+    }
+    match truth(n) {
+        .Some(t) => { if t { sum += 10 } }
+        .None => return sum + 100
+    }
+    sum
+}
+
+pub fn matches_text(ctx: [u8], n: u64) -> [u8] {
+    match some(n) { .Some(x) => ctx[x..], .None => "none" }
+}
+
+pub fn matches_name(ctx: [u8], c: u8) -> u64 {
+    let s: str = "ab"
+    let n = (match ctx.rfind_byte(c) { .Some(_) => s, .None => "x" }).len()
+    n * 10 + s.len()
+}
+
+pub fn matches_nested(n: u64, m: u64) -> u64 {
+    match some(n) {
+        .Some(x) => match some(m) { .Some(y) => x - y, .None => x }
+        .None => match some(m) { .None => 0, .Some(x) => x * 7 }
+    }
+}
+
+pub fn last_byte(ctx: [u8], c: u8) -> u64 { ctx.rfind_byte(c) ?? 99 }
+
+pub fn last_text(ctx: [u8], n: u64) -> u64 {
+    let needle: [u8] = "ab,\n"
+    (ctx.rfind(needle[..n]) ?? 99) * 100 + (ctx.rfind(needle[n..]) ?? 99)
+}
+
+pub fn last_of_strings(n: u64) -> u64 {
+    let s: [u8] = "abcabc"
+    let head = s[..n]
+    let tail = s[n..]
+    (head.rfind("bc") ?? 77) * 1000 + (tail.rfind(b"abcabcd") ?? 88) + (s.rfind(s[n..]) ?? 66)
+}
+
+pub fn cuts(ctx: [u8]) -> [u8] {
+    let at = ctx.rfind_byte(',') ?? return "-"
+    let head = ctx[..at]
+    let .Some(before) = head.rfind_byte(',') else { return ctx }
+    ctx[before + 1..at]
+}
+
+pub fn host_halves(n: u64) -> u64 { halves(n) + (some(halves(n + 1)) ?? 0) }
+
+pub fn host_last(ctx: [u8], c: u8) -> u64 { last(ctx, c) * 100 + last("xyx", c) }
+
+pub fn bytes_add(n: u64) -> u8 { small(n) ?? 255 + 1 }
+
+fn byte_content(n: u64) -> Option<u8> { small(n * 2) }
+
+pub fn uses_byte(n: u64) -> u64 {
+    let total: u8 = byte_content(n).unwrap_or(1) + byte_content(n + 1).unwrap_or(1)
+    total.to_u64()
+}

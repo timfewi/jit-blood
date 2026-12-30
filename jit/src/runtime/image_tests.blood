@@ -72,6 +72,10 @@ test "an image needs the host functions of its program" {
     module.program.hosts = [2, 2, 0, 1, 2]
     assert image_refusal(module, "main") == reason
     module.program.hosts = [2, 2, 0, 1, 1, 1]
+    assert image_refusal(module, "main") == "none"
+    module.program.hosts = [2, 2, 0, 1, 1, 2]
+    assert image_refusal(module, "main") == reason
+    module.program.hosts = [2, 2, 0, 1, 1, 1, 1]
     assert image_refusal(module, "main") == reason
     module.program.hosts = [2, 2, 0]
     assert image_refusal(module, "main") == reason

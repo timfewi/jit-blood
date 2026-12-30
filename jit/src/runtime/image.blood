@@ -56,13 +56,24 @@ pub fn Module.certificate(m: Module, entry: str, image: Image) -> str fails { Un
 }
 
 /// Whether the program expects the host functions of the module and behind them at most the one
-/// that reads a byte of an answer. The runtime takes the arguments of a request by these numbers.
+/// that reads a byte of an answer and the one that keeps a word. The runtime takes the arguments of a request by these numbers.
 priv fn Module.has_signatures(m: Module) -> bool {
     let arities = m.program.hosts
     for i in 0..m.hosts.len() {
         if i >= arities.len() || arities[i] != m.hosts[i].parameters.len() { return false }
     }
-    arities.len() == m.hosts.len() || arities.len() == m.hosts.len() + 1 && arities[m.hosts.len()] == 1
+    if arities.len() > m.hosts.len() + 2 { return false }
+    for i in m.hosts.len()..arities.len() {
+        if arities[i] != 1 { return false }
+    }
+    true
+}
+
+priv fn has_option(types: [Type]) -> bool {
+    for ty in types {
+        if ty.is_option() { return true }
+    }
+    false
 }
 
 priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
@@ -71,6 +82,7 @@ priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
         if ty.is_text() { texts += 1 }
     }
     if texts > 1 { fail Unsupported { reason: "an entry function takes at most one `[u8]` or `str`" } }
+    if m.results[index].is_option() || has_option(m.parameters[index]) { fail Unsupported { reason: "an entry function cannot take or return an `Option`" } }
     if !m.has_signatures() { fail Unsupported { reason: "the program and its host functions disagree" } }
     Image {
         bytes: assemble(m.program, index)?
@@ -80,6 +92,6 @@ priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
         hosts: m.hosts.clone()
         arity: m.program.functions[index].arity
         frame: m.program.largest_frame()
-        unit: m.program.longest_pass() + if m.hosts.is_empty() { 0 } else { SWITCH_BYTES }
+        unit: m.program.longest_pass() + if m.program.hosts.is_empty() { 0 } else { SWITCH_BYTES }
     }
 }

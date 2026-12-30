@@ -121,26 +121,33 @@ program can fill `8 * (arity + frame * (depth + 1))` bytes of stack, where `fram
 largest one of all functions in the file, also of unused ones. `load` refuses a depth that
 needs more than the host allows. `run` allows 256 MiB unless `--stack` says otherwise.
 
-- Types `u64`, `u8`, `bool`, `[u8]` and `str`. The context fills the one text parameter of
-  the entry function. All other functions of a program can take several.
-  Functions return text as `[u8]`, never as `str`
-- Calls of host functions with these types and results `u64`, `u8`, `bool`, `[u8]` or none
+- Types `u64`, `u8`, `bool`, `[u8]`, `str` and `Option` of a `u64`, `u8` or `bool`. The
+  context fills the one text parameter of the entry function. All other functions of a
+  program can take several. Functions return text as `[u8]`, never as `str`
+- Calls of host functions that take `u64`, `u8`, `bool`, `[u8]` and `str` and return a
+  `u64`, `u8`, `bool`, `[u8]` or nothing
 - Functions with recursion, literal constants, `let`, assignments, `if` as statement and
   value, `while`, `loop`, `for` over `a..b`, `a..=b` and the bytes of a `[u8]`, `break`,
   `continue`, `return`
 - All integer, comparison and logic operators with Blood's traps, `.to_u64()`,
   `.to_u8()`, `std.u64.MAX`
 - Strings `"..."` and `b"..."` with their escapes
+- For an `Option` `.Some(x)` and `.None`, `x ?? y`, also with `return`, `break` or
+  `continue` as `y`, `x is .Some(name)` between the `&&` of an `if` or `while`,
+  `let .Some(name) = x else { ... }`, `match` with one arm for each case, `==`, `!=`,
+  `is_some`, `is_none` and `unwrap_or`. Entry functions and functions of the host cannot
+  take or return one
 - On a `[u8]` slices like `s[a..b]`, `s[i]`, `len`, `is_empty`, `==`, `!=` and from
   `std.bytes`, as functions or methods, `eq`, `starts_with`, `ends_with`, `find_byte`,
-  `find`, `count_byte`, `next_line`, `trim_ascii`, `trim_ascii_start`, `trim_ascii_end`.
+  `find`, `rfind_byte`, `rfind`, `count_byte`, `next_line`, `trim_ascii`,
+  `trim_ascii_start`, `trim_ascii_end`.
   `std.bytes.is_space` tests one `u8`
 - On a `str` `len`, `is_empty`, `==`, `!=`, `eq`, `starts_with`, `ends_with` and
   `contains`. It passes as a `[u8]` where Blood allows that
 
-There are no arrays, structs, enums, `Option` values, signed or floating-point numbers,
-heap values, effects or imports yet, so no function that returns an `Option` or fails,
-such as `rfind` or `parse_u64`. Strings cannot be interpolated, raw or span lines. A
+There are no arrays, structs, enums, signed or floating-point numbers, heap values,
+effects or imports yet, no `Option` of a text or of another `Option` and no function that
+fails, such as `parse_u64`. Strings cannot be interpolated, raw or span lines. A
 program cannot build a new text, but the host can answer with one. A file with `test`
 blocks is refused as well, because the JIT could not check them. A carriage return is
 accepted only in front of a line feed, because Blood ends a line, and with it a comment,
@@ -149,15 +156,19 @@ at any other one as well.
 The JIT refuses some programs with texts that Blood accepts. It asks for a declared type
 in `let s: [u8] = b"ab"`. A `str` variable never changes, and its text cannot leave the
 block or the function, which Blood allows in a few cases. After an argument that is a
-`[u8]` variable, the later arguments of the call cannot change any `[u8]` variable, and
-neither can the index behind such a variable. A function whose results can only be empty
-literals is refused altogether, because Blood lets no caller return a part of such a
-result. Blood also looks into the functions of the host for this, and so does the command
-line with a host file. A program that embeds the library names parameters in
-`HostFunction.lends` if every text that the host function can return is a part of one of
-them. A function that can also return another text, for example a fixed one for an empty
-argument, leaves `lends` empty. That is the default, and every answer then counts as a
-text of its own.
+`[u8]` or `Option` variable, the later arguments of the call cannot change any variable of
+these types, and neither can the index behind a `[u8]` variable or the right side of an
+comparison behind an `Option` variable. The right side of `??` can, because it only runs
+after the variable was read. An `Option` in a branch needs a declared type, as in
+`let x: Option<u64> = if c { .Some(1) } else { y }`, even if the other branch has one.
+
+A function whose results can only be empty literals is refused altogether, because Blood
+lets no caller return a part of such a result. Blood also looks into the functions of the
+host for this, and so does the command line with a host file. A program that embeds the
+library names parameters in `HostFunction.lends` if every text that the host function can
+return is a part of one of them. A function that can also return another text, for example
+a fixed one for an empty argument, leaves `lends` empty. That is the default, and every
+answer then counts as a text of its own.
 
 A text is one machine word with the position and the length of its bytes, so slices and
 arguments copy nothing. The library takes a context of up to 2 GiB. If a program reads
@@ -173,10 +184,13 @@ therefore pays once more for the check that ends it, and `while false { }` needs
 The host's call of the entry function is free. The functions of `std.bytes` and `==`
 between texts cost one to three units for each byte that they look at. Reading a byte of a
 string costs one unit, and so does a byte of an answer, which the runtime delivers like a
-host function. `Image.fuel_for(code_bytes)` returns fuel that keeps every run within a
-budget of executed code bytes, without the work of the host. It is a conservative estimate
-and returns nothing if the budget may not cover the start of a run. `run` derives its
-default from a budget of 10^11 bytes.
+host function. A function returns one machine word, so the content of an `Option` result
+takes two such requests, one to hand it over and one to fetch it, which cost one unit each.
+
+`Image.fuel_for(code_bytes)` returns fuel that keeps every run within a budget of executed
+code bytes, without the work of the host. It is a conservative estimate and returns
+nothing if the budget may not cover the start of a run. `run` derives its default from a
+budget of 10^11 bytes.
 
 ## What is proven
 
@@ -239,9 +253,11 @@ function of the host traps, the record ends with its call, and the certificate d
 tell the trap. A text appears there as the machine word. So the certificate vouches for
 the position and the length of a returned string, not for its bytes. Every byte of an
 answer that the program reads is a request to a further function, behind those of the
-host. The command line records at most 4096 requests of both kinds. The replay takes far
-longer than the run itself, so choose a small `--fuel` for unknown programs. A replay
-whose calls nest too deeply is rejected. `run` does not call the checker.
+host, and so are the two that pass on the content of an `Option` result. An `Option`
+argument needs none. The checker takes the answers to these requests as recorded. The
+command line records at most 4096 requests of all kinds. The replay takes far longer than
+the run itself, so choose a small `--fuel` for unknown programs. A replay whose calls nest
+too deeply is rejected. `run` does not call the checker.
 
 ## What is not proven
 
@@ -274,9 +290,10 @@ whose calls nest too deeply is rejected. `run` does not call the checker.
 
 The order of evaluation is tested as well. Random programs contain operands that trap,
 assign variables, return or leave a loop, and [fixed cases](tests/order/cases.blood) let
-two operands compete. Others cover [texts](tests/texts/cases.blood) and
-[numbers](tests/numbers/cases.blood). All of them also call functions of a host file,
-which the official compiler compiles as a part of the program. A second official build
+two operands compete. Others cover [texts](tests/texts/cases.blood),
+[numbers](tests/numbers/cases.blood) and [options](tests/options/cases.blood). All of
+them also call functions of a host file, which the official compiler compiles as a part of
+the program. A second official build
 traces these calls, and their order and arguments have to match the requests of the JIT.
 The JIT has matched the official compiler in all of them. For example, Blood reads a left
 operand `ctx[i]` after the right operand, which the lowering reproduces.
