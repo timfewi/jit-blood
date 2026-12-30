@@ -1,0 +1,5 @@
+namespace examples.fib
+
+pub fn main(n: u64) -> u64 {
+    if n < 2 { n } else { main(n - 1) + main(n - 2) }
+}

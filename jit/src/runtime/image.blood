@@ -1,0 +1,62 @@
+namespace jit_blood
+
+pub struct UnknownEntry { pub name: str }
+
+/// Machine code for one entry function with the types its host has to respect. The runtime
+/// trusts these fields, so only this package can create or change an image.
+pub struct Image {
+    priv bytes: std.bytes.Bytes
+    priv parameters: Vec<Type>
+    priv result: Type
+    /// Entry arguments on the stack, which leaves out the context.
+    priv arity: u64
+    /// Largest frame of any function in words.
+    priv frame: u64
+    /// Code bytes of the largest function.
+    priv largest_function: u64
+}
+
+pub fn Image.code_size(image: Image) -> u64 { image.bytes.len() }
+
+pub fn Image.parameter_types(image: Image) -> Vec<Type> { image.parameters.clone() }
+
+pub fn Image.result_type(image: Image) -> Type { image.result }
+
+/// Fuel with which every run stays within `code_bytes` executed bytes of code. This is a
+/// conservative estimate: it charges the whole wrapper and one pass over the largest function
+/// at the start and another pass for each unit of fuel. Without room for the start there is
+/// no answer, even if a particular run would fit.
+pub fn Image.fuel_for(image: Image, code_bytes: u64) -> Option<u64> {
+    let first = WRAPPER_BYTES + image.largest_function
+    if code_bytes < first { return .None }
+    .Some((code_bytes - first) / image.largest_function)
+}
+
+pub fn Module.find(m: Module, name: str) -> Option<u64> {
+    for i in 0..m.program.functions.len() {
+        if m.program.functions[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Module.image(m: Module, entry: str) -> Image fails { UnknownEntry, Unsupported } {
+    let .Some(index) = m.find(entry) else { fail UnknownEntry { name: entry.clone() } }
+    build_image(m, index)?
+}
+
+/// Text that `certify` checks against the proof: the lowered program and the bytes of `image`.
+pub fn Module.certificate(m: Module, entry: str, image: Image) -> str fails { UnknownEntry } {
+    let .Some(index) = m.find(entry) else { fail UnknownEntry { name: entry.clone() } }
+    certificate(m.program, index, image.bytes)
+}
+
+priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
+    Image {
+        bytes: assemble(m.program, index)?
+        parameters: m.parameters[index].clone()
+        result: m.results[index]
+        arity: m.program.functions[index].arity
+        frame: m.program.largest_frame()
+        largest_function: m.program.largest_function()
+    }
+}

@@ -1,0 +1,45 @@
+namespace jit_blood_cli
+
+test "the command line runs programs and bounds the source file" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        provide { std.Unsafe } {
+            provide { jit_blood.Memory, jit_blood.Code } {
+                let small = "fn main(x: u64) -> u64 { x * 2 }"
+                std.sys.Fs.write("small.blood", std.bytes.of_str(small))?
+                assert execute(parse_options(["run", "small.blood", "21"])?)? == 0
+                assert std.sys.Stdio.Capture.stdout_text()? == "42\n"
+                let padding = " ".repeat(jit_blood.SOURCE_LIMIT)
+                std.sys.Fs.write("large.blood", std.bytes.of_str("$small$padding"))?
+                let status: Option<u8> = try execute(parse_options(["run", "large.blood", "21"])?)
+                assert status is .None
+            }
+        }
+    }
+}
+
+test "an option without a value is refused" {
+    for option in ["--entry", "--context", "--fuel", "--depth", "--stack"] {
+        let complete: Option<Options> = try parse_options(["certificate", "fib.blood", "--observe", "10", option.clone(), "1"])
+        assert complete is .Some
+        let missing: Option<Options> = try parse_options(["certificate", "fib.blood", "--observe", "10", option.clone()])
+        assert missing is .None
+    }
+}
+
+test "certificates list the program and its code" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        provide { std.Unsafe } {
+            provide { jit_blood.Memory, jit_blood.Code } {
+                std.sys.Fs.write("five.blood", std.bytes.of_str("fn main() -> u64 { 5 }"))?
+                assert execute(parse_options(["certificate", "five.blood", "--observe", "--fuel", "9"])?)? == 0
+                let text = std.sys.Stdio.Capture.stdout_text()?
+                assert text.starts_with("jit-blood 1\nentry 0\n")
+                assert text.ends_with("\nrun 9 10000 0 5 9 -\n")
+                std.sys.Fs.write("same.blood", std.bytes.of_str("fn main(x: u64) -> u64 { x }"))?
+                let status: Option<u8> = try execute(parse_options(["certificate", "same.blood", "--observe"])?)
+                assert status is .None
+                assert std.sys.Stdio.Capture.stdout_text()? == text
+            }
+        }
+    }
+}

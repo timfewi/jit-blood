@@ -1,0 +1,44 @@
+namespace jit_blood
+
+pub struct NameEntry { name: str, index: u64, from: u64 }
+
+/// Declared names, sorted for binary search. Crafted names cannot slow it down like a hash
+/// table without a secret key.
+pub struct NameTable { entries: Vec<NameEntry> }
+
+pub fn NameTable.new() -> NameTable { NameTable { entries: [] } }
+
+/// Adds the next name. `from` is its position in the source.
+pub fn NameTable.add(mut t: NameTable, name: str, from: u64) {
+    t.entries.push(NameEntry { name: name.clone(), index: t.entries.len(), from })
+}
+
+/// Sorts the names and returns the position of a repeated one.
+pub fn NameTable.seal(mut t: NameTable) -> Option<u64> {
+    t.entries.sort_by { a, b => a.name.cmp(b.name) }
+    for i in 1..t.entries.len() {
+        if t.entries[i].name == t.entries[i - 1].name { return .Some(t.entries[i].from) }
+    }
+    .None
+}
+
+/// Number of the declaration called `name`. The table must be sealed.
+pub fn NameTable.find(t: NameTable, name: str) -> Option<u64> { if t.place(name) is .Some(i) { .Some(t.entries[i].index) } else { .None } }
+
+/// Position of the later declaration of a name that both sealed tables contain.
+pub fn NameTable.shared(t: NameTable, other: NameTable) -> Option<u64> {
+    for entry in t.entries {
+        if other.place(entry.name) is .Some(i) { return .Some(std.num.max(entry.from, other.entries[i].from)) }
+    }
+    .None
+}
+
+priv fn NameTable.place(t: NameTable, name: str) -> Option<u64> {
+    let low: u64 = 0
+    let high = t.entries.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        if t.entries[middle].name < name { low = middle + 1 } else { high = middle }
+    }
+    if low < t.entries.len() && t.entries[low].name == name { .Some(low) } else { .None }
+}

@@ -1,0 +1,24 @@
+namespace examples.count_lines
+
+/// Counts the lines of the context that contain the decimal digit `needle`. The last line
+/// needs no newline.
+pub fn main(ctx: [u8], needle: u64) -> u64 {
+    if needle > 9 { return 0 }
+    let matches: u64 = 0
+    let from: u64 = 0
+    for i in 0..ctx.len() {
+        if ctx[i] == '\n' {
+            if has_digit(ctx, from, i, needle) { matches += 1 }
+            from = i + 1
+        }
+    }
+    if has_digit(ctx, from, ctx.len(), needle) { matches += 1 }
+    matches
+}
+
+fn has_digit(ctx: [u8], from: u64, to: u64, digit: u64) -> bool {
+    for i in from..to {
+        if ctx[i].to_u64() == '0' + digit { return true }
+    }
+    false
+}

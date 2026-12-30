@@ -1,0 +1,464 @@
+namespace jit_blood
+
+/// Emits the machine code specified by `proof/BloodJit/Compile.lean`.
+/// The position of an instruction is the current length of `out`.
+const EXIT: u64 = 109
+const TRAPS: u64 = 173
+const FUNCTIONS: u64 = 263
+
+/// Code bytes of the wrapper around the entry function.
+pub const WRAPPER_BYTES: u64 = FUNCTIONS
+
+/// Words of the control block that `rdi` points to.
+pub const BLOCK_WORDS: u64 = 13
+
+const RAX: u8 = 0
+const RCX: u8 = 1
+const RDX: u8 = 2
+const RBX: u8 = 3
+const RSP: u8 = 4
+const RBP: u8 = 5
+const RDI: u8 = 7
+const R12: u8 = 12
+const R13: u8 = 13
+const R14: u8 = 14
+const R15: u8 = 15
+
+const BELOW: u8 = 2
+const ABOVE_OR_EQUAL: u8 = 3
+const EQUAL: u8 = 4
+const NOT_EQUAL: u8 = 5
+const BELOW_OR_EQUAL: u8 = 6
+const ABOVE: u8 = 7
+
+const OP_ADD: u8 = 0x01
+const OP_OR: u8 = 0x09
+const OP_AND: u8 = 0x21
+const OP_SUB: u8 = 0x29
+const OP_XOR: u8 = 0x31
+const OP_CMP: u8 = 0x39
+const OP_TEST: u8 = 0x85
+const OP_MOV: u8 = 0x89
+const OP_LOAD: u8 = 0x8B
+const OP_LEA: u8 = 0x8D
+
+@derive(Copy, Eq)
+pub enum Trap { Overflow, DivisionByZero, Shift, Bounds, Fuel, Depth }
+
+pub fn Trap.code(t: Trap) -> u64 {
+    match t {
+        .Overflow => 1
+        .DivisionByZero => 2
+        .Shift => 3
+        .Bounds => 4
+        .Fuel => 5
+        .Depth => 6
+    }
+}
+
+pub fn Trap.name(t: Trap) -> str {
+    match t {
+        .Overflow => "integer_overflow"
+        .DivisionByZero => "division_by_zero"
+        .Shift => "shift_out_of_bounds"
+        .Bounds => "bounds_check"
+        .Fuel => "fuel_exhausted"
+        .Depth => "call_depth_exceeded"
+    }
+}
+
+pub fn Trap.of_code(code: u64) -> Option<Trap> {
+    match code {
+        1 => .Some(.Overflow)
+        2 => .Some(.DivisionByZero)
+        3 => .Some(.Shift)
+        4 => .Some(.Bounds)
+        5 => .Some(.Fuel)
+        6 => .Some(.Depth)
+        _ => .None
+    }
+}
+
+priv fn trap_position(t: Trap) -> u64 { TRAPS + 15 * (t.code() - 1) }
+
+/// Where a function's code may jump, `Labels` in the proof.
+priv struct Labels {
+    arity: u64
+    positions: Vec<u64>
+    epilogue: u64
+}
+
+@derive(Copy)
+priv struct Targets { stop: u64, next: u64 }
+
+priv fn rex(reg: u8, rm: u8) -> u8 { 0x48 + 4 * (reg / 8) + rm / 8 }
+
+priv fn mod_rm(mode: u8, reg: u8, rm: u8) -> u8 { 64 * mode + 8 * (reg % 8) + rm % 8 }
+
+priv fn put_word_offset(mut out: std.bytes.Bytes, words: i64) {
+    out.push_u32_le((8 * words).to_u32())
+}
+
+priv fn put_relative(mut out: std.bytes.Bytes, target: u64) {
+    let next = out.len() + 4
+    out.push_u32_le((target.to_i64() - next.to_i64()).to_u32())
+}
+
+priv fn move_immediate(mut out: std.bytes.Bytes, d: u8, value: u64) {
+    out.push_byte(rex(0, d))
+    out.push_byte(0xB8 + d % 8)
+    out.push_u64_le(value)
+}
+
+/// `op d, s` for the register forms that store into `d`.
+priv fn registers(mut out: std.bytes.Bytes, op: u8, d: u8, s: u8) {
+    out.push_byte(rex(s, d))
+    out.push_byte(op)
+    out.push_byte(mod_rm(3, s, d))
+}
+
+/// `op reg, [base + 8 * words]`, also used for stores and `lea`.
+priv fn memory(mut out: std.bytes.Bytes, op: u8, reg: u8, base: u8, words: i64) {
+    out.push_byte(rex(reg, base))
+    out.push_byte(op)
+    out.push_byte(mod_rm(2, reg, base))
+    put_word_offset(mut out, words)
+}
+
+/// Opcode extensions 0 (`add`) and 5 (`sub`) with a 32-bit immediate of one.
+priv fn step_register(mut out: std.bytes.Bytes, extension: u8, d: u8) {
+    out.push_byte(rex(0, d))
+    out.push_byte(0x81)
+    out.push_byte(mod_rm(3, extension, d))
+    out.push_u32_le(1)
+}
+
+/// Opcode F7: extension 4 is `mul`, 6 is `div`.
+priv fn wide(mut out: std.bytes.Bytes, extension: u8, s: u8) {
+    out.push_byte(rex(0, s))
+    out.push_byte(0xF7)
+    out.push_byte(mod_rm(3, extension, s))
+}
+
+priv fn push_register(mut out: std.bytes.Bytes, r: u8) {
+    out.push_byte(0x40 + r / 8)
+    out.push_byte(0x50 + r % 8)
+}
+
+priv fn pop_register(mut out: std.bytes.Bytes, r: u8) {
+    out.push_byte(0x40 + r / 8)
+    out.push_byte(0x58 + r % 8)
+}
+
+priv fn jump(mut out: std.bytes.Bytes, target: u64) {
+    out.push_byte(0xE9)
+    put_relative(mut out, target)
+}
+
+priv fn call(mut out: std.bytes.Bytes, target: u64) {
+    out.push_byte(0xE8)
+    put_relative(mut out, target)
+}
+
+priv fn jump_if(mut out: std.bytes.Bytes, condition: u8, target: u64) {
+    out.push_byte(0x0F)
+    out.push_byte(0x80 + condition)
+    put_relative(mut out, target)
+}
+
+priv fn condition(c: Cmp) -> u8 {
+    match c {
+        .Equal => EQUAL
+        .NotEqual => NOT_EQUAL
+        .Less => BELOW
+        .LessEqual => BELOW_OR_EQUAL
+        .Greater => ABOVE
+        .GreaterEqual => ABOVE_OR_EQUAL
+    }
+}
+
+/// x86 pairs each condition with its negation in the lowest bit.
+priv fn negated(condition: u8) -> u8 { condition ^ 1 }
+
+/// Position of a local relative to `rbp`, in words.
+priv fn slot_offset(arity: u64, slot: u64) -> i64 {
+    if slot < arity { (arity + 1 - slot).to_i64() } else { -((slot - arity + 1).to_i64()) }
+}
+
+priv fn drop_temporaries(mut out: std.bytes.Bytes, temporaries: u64) {
+    memory(mut out, OP_LEA, RSP, RBP, -(temporaries.to_i64()))
+}
+
+priv fn emit_operator(mut out: std.bytes.Bytes, op: BinOp) {
+    match op {
+        .Add => {
+            registers(mut out, OP_ADD, RAX, RCX)
+            jump_if(mut out, BELOW, trap_position(.Overflow))
+        }
+        .Sub => {
+            registers(mut out, OP_SUB, RAX, RCX)
+            jump_if(mut out, BELOW, trap_position(.Overflow))
+        }
+        .Mul => {
+            wide(mut out, 4, RCX)
+            jump_if(mut out, BELOW, trap_position(.Overflow))
+        }
+        .Div => emit_divide(mut out)
+        .Rem => {
+            emit_divide(mut out)
+            registers(mut out, OP_MOV, RAX, RDX)
+        }
+        .And => registers(mut out, OP_AND, RAX, RCX)
+        .Or => registers(mut out, OP_OR, RAX, RCX)
+        .Xor => registers(mut out, OP_XOR, RAX, RCX)
+        .Shl => emit_shift(mut out, 0xE0)
+        .Shr => emit_shift(mut out, 0xE8)
+        .Compare(c) => {
+            registers(mut out, OP_CMP, RAX, RCX)
+            move_immediate(mut out, RAX, 0)
+            out.push_byte(0x0F)
+            out.push_byte(0x90 + condition(c))
+            out.push_byte(0xC0)
+        }
+    }
+}
+
+priv fn emit_divide(mut out: std.bytes.Bytes) {
+    registers(mut out, OP_TEST, RCX, RCX)
+    jump_if(mut out, EQUAL, trap_position(.DivisionByZero))
+    registers(mut out, OP_XOR, RDX, RDX)
+    wide(mut out, 6, RCX)
+}
+
+priv fn emit_shift(mut out: std.bytes.Bytes, mod_rm: u8) {
+    move_immediate(mut out, RDX, 64)
+    registers(mut out, OP_CMP, RCX, RDX)
+    jump_if(mut out, ABOVE_OR_EQUAL, trap_position(.Shift))
+    out.push_byte(0x48)
+    out.push_byte(0xD3)
+    out.push_byte(mod_rm)
+}
+
+/// Evaluates `y` after `x` and leaves them in `rcx` and `rax`.
+priv fn emit_right(mut out: std.bytes.Bytes, p: Program, labels: Labels, y: u64, temporaries: u64, targets: Targets) {
+    match p.nodes[y] {
+        .Lit(value) => move_immediate(mut out, RCX, value)
+        .Var(slot) => memory(mut out, OP_LOAD, RCX, RBP, slot_offset(labels.arity, slot))
+        .CtxLen => registers(mut out, OP_MOV, RCX, R13)
+        _ => {
+            push_register(mut out, RAX)
+            emit_term(mut out, p, labels, y, temporaries + 1, targets)
+            registers(mut out, OP_MOV, RCX, RAX)
+            pop_register(mut out, RAX)
+        }
+    }
+}
+
+priv fn emit_term(mut out: std.bytes.Bytes, p: Program, labels: Labels, node: u64, temporaries: u64, targets: Targets) {
+    match p.nodes[node] {
+        .Lit(value) => move_immediate(mut out, RAX, value)
+        .Var(slot) => memory(mut out, OP_LOAD, RAX, RBP, slot_offset(labels.arity, slot))
+        .CtxLen => registers(mut out, OP_MOV, RAX, R13)
+        .CtxAt(index) => {
+            emit_term(mut out, p, labels, index, temporaries, targets)
+            registers(mut out, OP_CMP, RAX, R13)
+            jump_if(mut out, ABOVE_OR_EQUAL, trap_position(.Bounds))
+            out.push_bytes([0x49, 0x0F, 0xB6, 0x04, 0x04])
+        }
+        .Bin(op, x, y) => {
+            emit_term(mut out, p, labels, x, temporaries, targets)
+            emit_right(mut out, p, labels, y, temporaries, targets)
+            emit_operator(mut out, op)
+        }
+        .Set(slot, value) => {
+            emit_term(mut out, p, labels, value, temporaries, targets)
+            memory(mut out, OP_MOV, RAX, RBP, slot_offset(labels.arity, slot))
+        }
+        .Seq(x, y) => {
+            emit_term(mut out, p, labels, x, temporaries, targets)
+            emit_term(mut out, p, labels, y, temporaries, targets)
+        }
+        .Ite(c, x, y) => {
+            let otherwise = out.len() + p.sizes[c] + p.sizes[x] + 5
+            emit_condition(mut out, p, labels, c, temporaries, targets, otherwise)
+            emit_term(mut out, p, labels, x, temporaries, targets)
+            jump(mut out, otherwise + p.sizes[y])
+            emit_term(mut out, p, labels, y, temporaries, targets)
+        }
+        .Loop(c, body) => {
+            let start = out.len()
+            let exit = start + 23 + p.sizes[c] + p.sizes[body] + 5
+            let inner = Targets { stop: exit, next: start }
+            drop_temporaries(mut out, temporaries)
+            registers(mut out, OP_TEST, RBX, RBX)
+            jump_if(mut out, EQUAL, trap_position(.Fuel))
+            step_register(mut out, 5, RBX)
+            emit_condition(mut out, p, labels, c, temporaries, inner, exit)
+            emit_term(mut out, p, labels, body, temporaries, inner)
+            jump(mut out, start)
+            drop_temporaries(mut out, temporaries)
+            move_immediate(mut out, RAX, 0)
+        }
+        .Ret(value) => {
+            emit_term(mut out, p, labels, value, temporaries, targets)
+            jump(mut out, labels.epilogue)
+        }
+        .Brk => {
+            move_immediate(mut out, RAX, 0)
+            jump(mut out, targets.stop)
+        }
+        .Cont => {
+            move_immediate(mut out, RAX, 0)
+            jump(mut out, targets.next)
+        }
+        .Call(function, arguments) => {
+            emit_arguments(mut out, p, labels, arguments, temporaries, targets)
+            registers(mut out, OP_TEST, R14, R14)
+            jump_if(mut out, EQUAL, trap_position(.Depth))
+            registers(mut out, OP_TEST, RBX, RBX)
+            jump_if(mut out, EQUAL, trap_position(.Fuel))
+            step_register(mut out, 5, R14)
+            step_register(mut out, 5, RBX)
+            call(mut out, labels.positions[function])
+            step_register(mut out, 0, R14)
+            drop_temporaries(mut out, temporaries)
+        }
+        .ArgNil | .ArgCons(_, _) => emit_arguments(mut out, p, labels, node, temporaries, targets)
+        .CndTerm(_) | .CndCompare(_, _, _) | .CndAnd(_, _) => {
+            assert false
+        }
+    }
+}
+
+priv fn emit_arguments(mut out: std.bytes.Bytes, p: Program, labels: Labels, first: u64, temporaries: u64, targets: Targets) {
+    let list = first
+    let count = temporaries
+    while p.nodes[list] is .ArgCons(value, rest) {
+        emit_term(mut out, p, labels, value, count, targets)
+        push_register(mut out, RAX)
+        count += 1
+        list = rest
+    }
+}
+
+/// Falls through when the condition holds and jumps to `otherwise` if not.
+priv fn emit_condition(mut out: std.bytes.Bytes, p: Program, labels: Labels, node: u64, temporaries: u64, targets: Targets, otherwise: u64) {
+    match p.nodes[node] {
+        .CndCompare(c, x, y) => {
+            emit_term(mut out, p, labels, x, temporaries, targets)
+            emit_right(mut out, p, labels, y, temporaries, targets)
+            registers(mut out, OP_CMP, RAX, RCX)
+            jump_if(mut out, negated(condition(c)), otherwise)
+        }
+        .CndAnd(a, b) => {
+            emit_condition(mut out, p, labels, a, temporaries, targets, otherwise)
+            emit_condition(mut out, p, labels, b, temporaries, targets, otherwise)
+        }
+        .CndTerm(term) => {
+            emit_term(mut out, p, labels, term, temporaries, targets)
+            registers(mut out, OP_TEST, RAX, RAX)
+            jump_if(mut out, EQUAL, otherwise)
+        }
+        _ => {
+            assert false
+        }
+    }
+}
+
+priv fn emit_function(mut out: std.bytes.Bytes, p: Program, f: Function, labels: Labels) {
+    let extra = f.locals - f.arity
+    push_register(mut out, RBP)
+    registers(mut out, OP_MOV, RBP, RSP)
+    move_immediate(mut out, RAX, 0)
+    for _ in 0..extra {
+        push_register(mut out, RAX)
+    }
+    emit_term(mut out, p, labels, f.body, extra, Targets { stop: labels.epilogue, next: labels.epilogue })
+    registers(mut out, OP_MOV, RSP, RBP)
+    pop_register(mut out, RBP)
+    out.push_byte(0xC3)
+}
+
+priv fn emit_enter(mut out: std.bytes.Bytes, arity: u64, entry: u64) {
+    let saved: Vec<u8> = [RSP, RBX, RBP, R12, R13, R14, R15]
+    for i in 0..saved.len() {
+        memory(mut out, OP_MOV, saved[i], RDI, i.to_i64())
+    }
+    memory(mut out, OP_LOAD, R12, RDI, 7)
+    memory(mut out, OP_LOAD, R13, RDI, 8)
+    memory(mut out, OP_LOAD, RBX, RDI, 9)
+    memory(mut out, OP_LOAD, R14, RDI, 10)
+    registers(mut out, OP_MOV, R15, RDI)
+    memory(mut out, OP_LEA, RSP, RDI, -(arity.to_i64()))
+    call(mut out, entry)
+    memory(mut out, OP_MOV, RAX, R15, 12)
+    move_immediate(mut out, RAX, 0)
+}
+
+priv fn emit_finish(mut out: std.bytes.Bytes) {
+    memory(mut out, OP_MOV, RAX, R15, 11)
+    memory(mut out, OP_MOV, RBX, R15, 9)
+    memory(mut out, OP_LOAD, RBX, R15, 1)
+    memory(mut out, OP_LOAD, RBP, R15, 2)
+    memory(mut out, OP_LOAD, R12, R15, 3)
+    memory(mut out, OP_LOAD, R13, R15, 4)
+    memory(mut out, OP_LOAD, R14, R15, 5)
+    memory(mut out, OP_LOAD, RSP, R15, 0)
+    memory(mut out, OP_LOAD, R15, R15, 6)
+    out.push_byte(0xC3)
+}
+
+/// A program or host outside the limits of the code generator.
+pub struct Unsupported { pub reason: str }
+
+const FRAME_LIMIT: u64 = 1_048_576
+const IMAGE_LIMIT: u64 = 2_147_483_648
+
+/// The compiler of the proof: machine code for `p` with entry function `main`.
+pub fn assemble(p: Program, main: u64) -> std.bytes.Bytes fails { Unsupported } {
+    if !p.is_well_formed() { fail Unsupported { reason: "the program is malformed" } }
+    if main >= p.functions.len() { fail Unsupported { reason: "the entry function does not exist" } }
+    let positions: Vec<u64> = []
+    let end = FUNCTIONS
+    for i in 0..p.functions.len() {
+        if p.depths[p.functions[i].body] > DEPTH_LIMIT { fail Unsupported { reason: "an expression is nested too deeply" } }
+        if p.functions[i].arity >= FRAME_LIMIT || p.frame_words(i) >= FRAME_LIMIT {
+            fail Unsupported { reason: "a stack frame exceeds the 32-bit displacement limit" }
+        }
+        positions.push(end)
+        end = total([end, p.function_size(i)])
+    }
+    if end >= IMAGE_LIMIT { fail Unsupported { reason: "the code exceeds the 32-bit branch limit" } }
+    let out = std.bytes.Bytes.with_capacity(end)
+    emit_enter(mut out, p.functions[main].arity, positions[main])
+    emit_finish(mut out)
+    let traps: Vec<Trap> = [.Overflow, .DivisionByZero, .Shift, .Bounds, .Fuel, .Depth]
+    for t in traps {
+        move_immediate(mut out, RAX, t.code())
+        jump(mut out, EXIT)
+    }
+    let labels = Labels { arity: 0, positions: move positions, epilogue: 0 }
+    for i in 0..p.functions.len() {
+        labels.arity = p.functions[i].arity
+        labels.epilogue = out.len() + p.function_size(i) - 6
+        emit_function(mut out, p, p.functions[i], labels)
+    }
+    out
+}
+
+pub fn Program.largest_function(p: Program) -> u64 {
+    let largest: u64 = 0
+    for i in 0..p.functions.len() {
+        largest = larger(largest, p.function_size(i))
+    }
+    largest
+}
+
+/// Largest frame of any function, `Prog.frame` in the proof.
+pub fn Program.largest_frame(p: Program) -> u64 {
+    let largest: u64 = 0
+    for i in 0..p.functions.len() {
+        largest = larger(largest, p.frame_words(i))
+    }
+    largest
+}

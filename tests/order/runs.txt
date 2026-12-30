@@ -1,0 +1,174 @@
+late 3 200
+late 3 2
+late 2 1
+late 0 200
+late 0 1
+late 1 2
+index 3 200
+index 3 2
+index 2 1
+index 0 200
+index 0 1
+index 1 2
+converted 3 200
+converted 3 2
+converted 2 1
+converted 0 200
+converted 0 1
+converted 1 2
+grouped 3 200
+grouped 3 2
+grouped 2 1
+grouped 0 200
+grouped 0 1
+grouped 1 2
+right 3 200
+right 3 2
+right 2 1
+right 0 200
+right 0 1
+right 1 2
+leaves 0
+leaves 1
+leaves 2
+leaves 3
+changed 0
+changed 1
+changed 2
+changed 3
+divides 1 0
+divides 1 2
+divides 7 2
+divides 0 0
+subtracts 1 0
+subtracts 1 2
+subtracts 7 2
+subtracts 0 0
+passed 1 0
+passed 1 2
+passed 7 2
+passed 0 0
+compound 0
+compound 1
+compound 2
+compound 5
+escapes 0
+escapes 1
+escapes 2
+escapes 5
+divides_first 1 0
+divides_first 0 0
+divides_first 3 2
+divides_first 2 9
+subtracts_first 1 0
+subtracts_first 0 0
+subtracts_first 3 2
+subtracts_first 2 9
+divides_first_argument 1 0
+divides_first_argument 0 0
+divides_first_argument 3 2
+divides_first_argument 2 9
+subtracts_first_argument 1 0
+subtracts_first_argument 0 0
+subtracts_first_argument 3 2
+subtracts_first_argument 2 9
+compares 1 0
+compares 0 0
+compares 3 2
+compares 2 9
+shifts 1 0
+shifts 0 0
+shifts 3 2
+shifts 2 9
+argument_first 3 200
+argument_first 3 2
+argument_first 2 1
+argument_first 0 200
+argument_first 0 1
+argument_first 1 2
+argument_first 3 0
+argument_first 9 0
+argument_last 3 200
+argument_last 3 2
+argument_last 2 1
+argument_last 0 200
+argument_last 0 1
+argument_last 1 2
+argument_last 3 0
+argument_last 9 0
+argument_converted 3 200
+argument_converted 3 2
+argument_converted 2 1
+argument_converted 0 200
+argument_converted 0 1
+argument_converted 1 2
+argument_converted 3 0
+argument_converted 9 0
+argument_changes 3 200
+argument_changes 3 2
+argument_changes 2 1
+argument_changes 0 200
+argument_changes 0 1
+argument_changes 1 2
+argument_changes 3 0
+argument_changes 9 0
+argument_leaves 3 200
+argument_leaves 3 2
+argument_leaves 2 1
+argument_leaves 0 200
+argument_leaves 0 1
+argument_leaves 1 2
+argument_leaves 3 0
+argument_leaves 9 0
+both_reads 3 200
+both_reads 3 2
+both_reads 2 1
+both_reads 0 200
+both_reads 0 1
+both_reads 1 2
+both_reads 3 0
+both_reads 9 0
+reads_compared 3 200
+reads_compared 3 2
+reads_compared 2 1
+reads_compared 0 200
+reads_compared 0 1
+reads_compared 1 2
+reads_compared 3 0
+reads_compared 9 0
+both_sides 3 200
+both_sides 3 2
+both_sides 2 1
+both_sides 0 200
+both_sides 0 1
+both_sides 1 2
+both_sides 3 0
+both_sides 9 0
+chained 3 200
+chained 3 2
+chained 2 1
+chained 0 200
+chained 0 1
+chained 1 2
+chained 3 0
+chained 9 0
+stored 3 200
+stored 3 2
+stored 2 1
+stored 0 200
+stored 0 1
+stored 1 2
+stored 3 0
+stored 9 0
+separated 5
+unused_values 0 2
+unused_values 9 20
+unused_values 3 2
+unused_values 0 20
+unused_values 18446744073709551615 20
+unused_values 0 15
+across_lines 9 4
+across_lines 4 9
+across_lines 18446744073709551615 0
+ends_with_semicolon 7
+ends_with_semicolon 9223372036854775808

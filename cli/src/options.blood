@@ -1,0 +1,85 @@
+namespace jit_blood_cli
+
+@derive(Copy, Eq)
+pub enum Command { Run, Certificate }
+
+pub struct Options {
+    pub command: Command
+    pub file: str
+    pub entry: str
+    pub context: Option<str>
+    /// Chosen from the size of the code unless given.
+    pub fuel: Option<u64>
+    pub depth: u64
+    /// Stack memory in MiB that nested calls may fill.
+    pub stack: u64
+    pub time: bool
+    pub observe: bool
+    pub arguments: Vec<u64>
+}
+
+pub struct Usage { pub reason: str }
+
+pub const USAGE: str = """
+    usage: jit-blood run FILE [ARGUMENT...] [--entry NAME] [--context FILE] [--fuel N] [--depth N] [--stack MIB] [--time]
+           jit-blood certificate FILE [ARGUMENT...] [--observe] [run options]
+
+    Arguments are numbers, true or false. The entry function is main unless named.
+    Each call and each start of a loop pass costs one unit of fuel, also the last check of
+    a condition. Programs with larger functions get less fuel by default.
+    --depth limits nested calls and --stack their memory, 256 MiB unless given.
+    --observe runs the code and records the outcome in the certificate.
+
+    """
+
+priv fn number(text: str) -> u64 fails { Usage } {
+    std.num.parse_u64(text) catch {
+        std.Malformed { .. } => fail Usage { reason: "`$text` is not a u64" }
+        std.Overflow { .. } => fail Usage { reason: "`$text` does not fit in u64" }
+    }
+}
+
+pub fn parse_options(words: [str]) -> Options fails { Usage } {
+    if words.len() < 2 { fail Usage { reason: "a command and a file are required" } }
+    let command = if words[0] == "run" {
+        Command.Run
+    } else if words[0] == "certificate" {
+        Command.Certificate
+    } else {
+        fail Usage { reason: "unknown command `${words[0]}`" }
+    }
+    let options = Options { command, file: words[1].clone(), entry: "main", context: .None, fuel: .None, depth: 10_000, stack: 256, time: false, observe: false, arguments: [] }
+    let i: u64 = 2
+    while i < words.len() {
+        let word = words[i].clone()
+        i += 1
+        if word == "--time" {
+            options.time = true
+        } else if word == "--observe" {
+            options.observe = true
+        } else if word.starts_with("--") {
+            if i == words.len() { fail Usage { reason: "`$word` needs a value" } }
+            let value = words[i].clone()
+            i += 1
+            if word == "--entry" {
+                options.entry = value
+            } else if word == "--context" {
+                options.context = .Some(value)
+            } else if word == "--fuel" {
+                options.fuel = .Some(number(value)?)
+            } else if word == "--depth" {
+                options.depth = number(value)?
+            } else if word == "--stack" {
+                options.stack = number(value)?
+                if options.stack > 1024 { fail Usage { reason: "`--stack` allows at most 1024 MiB" } }
+            } else {
+                fail Usage { reason: "unknown option `$word`" }
+            }
+        } else if word == "true" || word == "false" {
+            options.arguments.push(if word == "true" { 1 } else { 0 })
+        } else {
+            options.arguments.push(number(word)?)
+        }
+    }
+    options
+}

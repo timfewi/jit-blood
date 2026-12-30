@@ -1,0 +1,14 @@
+name = "blood_jit"
+leanOptions = { autoImplicit = false }
+defaultTargets = ["BloodJit", "certify", "Audit"]
+
+[[lean_lib]]
+name = "BloodJit"
+
+[[lean_lib]]
+name = "Audit"
+roots = ["Certify", "Audit"]
+
+[[lean_exe]]
+name = "certify"
+root = "Certify"

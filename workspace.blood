@@ -1,0 +1,4 @@
+Workspace {
+    members: ["jit", "cli"]
+    toolchain: "0.0.26"
+}

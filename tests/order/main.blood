@@ -1,0 +1,181 @@
+namespace cases
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { std.sys.Stdio.write_out("${late(ctx, 3, 200)}\n")? }
+    if run == 1 { std.sys.Stdio.write_out("${late(ctx, 3, 2)}\n")? }
+    if run == 2 { std.sys.Stdio.write_out("${late(ctx, 2, 1)}\n")? }
+    if run == 3 { std.sys.Stdio.write_out("${late(ctx, 0, 200)}\n")? }
+    if run == 4 { std.sys.Stdio.write_out("${late(ctx, 0, 1)}\n")? }
+    if run == 5 { std.sys.Stdio.write_out("${late(ctx, 1, 2)}\n")? }
+    if run == 6 { std.sys.Stdio.write_out("${index(ctx, 3, 200)}\n")? }
+    if run == 7 { std.sys.Stdio.write_out("${index(ctx, 3, 2)}\n")? }
+    if run == 8 { std.sys.Stdio.write_out("${index(ctx, 2, 1)}\n")? }
+    if run == 9 { std.sys.Stdio.write_out("${index(ctx, 0, 200)}\n")? }
+    if run == 10 { std.sys.Stdio.write_out("${index(ctx, 0, 1)}\n")? }
+    if run == 11 { std.sys.Stdio.write_out("${index(ctx, 1, 2)}\n")? }
+    if run == 12 { std.sys.Stdio.write_out("${converted(ctx, 3, 200)}\n")? }
+    if run == 13 { std.sys.Stdio.write_out("${converted(ctx, 3, 2)}\n")? }
+    if run == 14 { std.sys.Stdio.write_out("${converted(ctx, 2, 1)}\n")? }
+    if run == 15 { std.sys.Stdio.write_out("${converted(ctx, 0, 200)}\n")? }
+    if run == 16 { std.sys.Stdio.write_out("${converted(ctx, 0, 1)}\n")? }
+    if run == 17 { std.sys.Stdio.write_out("${converted(ctx, 1, 2)}\n")? }
+    if run == 18 { std.sys.Stdio.write_out("${grouped(ctx, 3, 200)}\n")? }
+    if run == 19 { std.sys.Stdio.write_out("${grouped(ctx, 3, 2)}\n")? }
+    if run == 20 { std.sys.Stdio.write_out("${grouped(ctx, 2, 1)}\n")? }
+    if run == 21 { std.sys.Stdio.write_out("${grouped(ctx, 0, 200)}\n")? }
+    if run == 22 { std.sys.Stdio.write_out("${grouped(ctx, 0, 1)}\n")? }
+    if run == 23 { std.sys.Stdio.write_out("${grouped(ctx, 1, 2)}\n")? }
+    if run == 24 { std.sys.Stdio.write_out("${right(ctx, 3, 200)}\n")? }
+    if run == 25 { std.sys.Stdio.write_out("${right(ctx, 3, 2)}\n")? }
+    if run == 26 { std.sys.Stdio.write_out("${right(ctx, 2, 1)}\n")? }
+    if run == 27 { std.sys.Stdio.write_out("${right(ctx, 0, 200)}\n")? }
+    if run == 28 { std.sys.Stdio.write_out("${right(ctx, 0, 1)}\n")? }
+    if run == 29 { std.sys.Stdio.write_out("${right(ctx, 1, 2)}\n")? }
+    if run == 30 { std.sys.Stdio.write_out("${leaves(ctx, 0)}\n")? }
+    if run == 31 { std.sys.Stdio.write_out("${leaves(ctx, 1)}\n")? }
+    if run == 32 { std.sys.Stdio.write_out("${leaves(ctx, 2)}\n")? }
+    if run == 33 { std.sys.Stdio.write_out("${leaves(ctx, 3)}\n")? }
+    if run == 34 { std.sys.Stdio.write_out("${changed(ctx, 0)}\n")? }
+    if run == 35 { std.sys.Stdio.write_out("${changed(ctx, 1)}\n")? }
+    if run == 36 { std.sys.Stdio.write_out("${changed(ctx, 2)}\n")? }
+    if run == 37 { std.sys.Stdio.write_out("${changed(ctx, 3)}\n")? }
+    if run == 38 { std.sys.Stdio.write_out("${divides(1, 0)}\n")? }
+    if run == 39 { std.sys.Stdio.write_out("${divides(1, 2)}\n")? }
+    if run == 40 { std.sys.Stdio.write_out("${divides(7, 2)}\n")? }
+    if run == 41 { std.sys.Stdio.write_out("${divides(0, 0)}\n")? }
+    if run == 42 { std.sys.Stdio.write_out("${subtracts(1, 0)}\n")? }
+    if run == 43 { std.sys.Stdio.write_out("${subtracts(1, 2)}\n")? }
+    if run == 44 { std.sys.Stdio.write_out("${subtracts(7, 2)}\n")? }
+    if run == 45 { std.sys.Stdio.write_out("${subtracts(0, 0)}\n")? }
+    if run == 46 { std.sys.Stdio.write_out("${passed(1, 0)}\n")? }
+    if run == 47 { std.sys.Stdio.write_out("${passed(1, 2)}\n")? }
+    if run == 48 { std.sys.Stdio.write_out("${passed(7, 2)}\n")? }
+    if run == 49 { std.sys.Stdio.write_out("${passed(0, 0)}\n")? }
+    if run == 50 { std.sys.Stdio.write_out("${compound(0)}\n")? }
+    if run == 51 { std.sys.Stdio.write_out("${compound(1)}\n")? }
+    if run == 52 { std.sys.Stdio.write_out("${compound(2)}\n")? }
+    if run == 53 { std.sys.Stdio.write_out("${compound(5)}\n")? }
+    if run == 54 { std.sys.Stdio.write_out("${escapes(0)}\n")? }
+    if run == 55 { std.sys.Stdio.write_out("${escapes(1)}\n")? }
+    if run == 56 { std.sys.Stdio.write_out("${escapes(2)}\n")? }
+    if run == 57 { std.sys.Stdio.write_out("${escapes(5)}\n")? }
+    if run == 58 { std.sys.Stdio.write_out("${divides_first(1, 0)}\n")? }
+    if run == 59 { std.sys.Stdio.write_out("${divides_first(0, 0)}\n")? }
+    if run == 60 { std.sys.Stdio.write_out("${divides_first(3, 2)}\n")? }
+    if run == 61 { std.sys.Stdio.write_out("${divides_first(2, 9)}\n")? }
+    if run == 62 { std.sys.Stdio.write_out("${subtracts_first(1, 0)}\n")? }
+    if run == 63 { std.sys.Stdio.write_out("${subtracts_first(0, 0)}\n")? }
+    if run == 64 { std.sys.Stdio.write_out("${subtracts_first(3, 2)}\n")? }
+    if run == 65 { std.sys.Stdio.write_out("${subtracts_first(2, 9)}\n")? }
+    if run == 66 { std.sys.Stdio.write_out("${divides_first_argument(1, 0)}\n")? }
+    if run == 67 { std.sys.Stdio.write_out("${divides_first_argument(0, 0)}\n")? }
+    if run == 68 { std.sys.Stdio.write_out("${divides_first_argument(3, 2)}\n")? }
+    if run == 69 { std.sys.Stdio.write_out("${divides_first_argument(2, 9)}\n")? }
+    if run == 70 { std.sys.Stdio.write_out("${subtracts_first_argument(1, 0)}\n")? }
+    if run == 71 { std.sys.Stdio.write_out("${subtracts_first_argument(0, 0)}\n")? }
+    if run == 72 { std.sys.Stdio.write_out("${subtracts_first_argument(3, 2)}\n")? }
+    if run == 73 { std.sys.Stdio.write_out("${subtracts_first_argument(2, 9)}\n")? }
+    if run == 74 { std.sys.Stdio.write_out("${compares(1, 0)}\n")? }
+    if run == 75 { std.sys.Stdio.write_out("${compares(0, 0)}\n")? }
+    if run == 76 { std.sys.Stdio.write_out("${compares(3, 2)}\n")? }
+    if run == 77 { std.sys.Stdio.write_out("${compares(2, 9)}\n")? }
+    if run == 78 { std.sys.Stdio.write_out("${shifts(1, 0)}\n")? }
+    if run == 79 { std.sys.Stdio.write_out("${shifts(0, 0)}\n")? }
+    if run == 80 { std.sys.Stdio.write_out("${shifts(3, 2)}\n")? }
+    if run == 81 { std.sys.Stdio.write_out("${shifts(2, 9)}\n")? }
+    if run == 82 { std.sys.Stdio.write_out("${argument_first(ctx, 3, 200)}\n")? }
+    if run == 83 { std.sys.Stdio.write_out("${argument_first(ctx, 3, 2)}\n")? }
+    if run == 84 { std.sys.Stdio.write_out("${argument_first(ctx, 2, 1)}\n")? }
+    if run == 85 { std.sys.Stdio.write_out("${argument_first(ctx, 0, 200)}\n")? }
+    if run == 86 { std.sys.Stdio.write_out("${argument_first(ctx, 0, 1)}\n")? }
+    if run == 87 { std.sys.Stdio.write_out("${argument_first(ctx, 1, 2)}\n")? }
+    if run == 88 { std.sys.Stdio.write_out("${argument_first(ctx, 3, 0)}\n")? }
+    if run == 89 { std.sys.Stdio.write_out("${argument_first(ctx, 9, 0)}\n")? }
+    if run == 90 { std.sys.Stdio.write_out("${argument_last(ctx, 3, 200)}\n")? }
+    if run == 91 { std.sys.Stdio.write_out("${argument_last(ctx, 3, 2)}\n")? }
+    if run == 92 { std.sys.Stdio.write_out("${argument_last(ctx, 2, 1)}\n")? }
+    if run == 93 { std.sys.Stdio.write_out("${argument_last(ctx, 0, 200)}\n")? }
+    if run == 94 { std.sys.Stdio.write_out("${argument_last(ctx, 0, 1)}\n")? }
+    if run == 95 { std.sys.Stdio.write_out("${argument_last(ctx, 1, 2)}\n")? }
+    if run == 96 { std.sys.Stdio.write_out("${argument_last(ctx, 3, 0)}\n")? }
+    if run == 97 { std.sys.Stdio.write_out("${argument_last(ctx, 9, 0)}\n")? }
+    if run == 98 { std.sys.Stdio.write_out("${argument_converted(ctx, 3, 200)}\n")? }
+    if run == 99 { std.sys.Stdio.write_out("${argument_converted(ctx, 3, 2)}\n")? }
+    if run == 100 { std.sys.Stdio.write_out("${argument_converted(ctx, 2, 1)}\n")? }
+    if run == 101 { std.sys.Stdio.write_out("${argument_converted(ctx, 0, 200)}\n")? }
+    if run == 102 { std.sys.Stdio.write_out("${argument_converted(ctx, 0, 1)}\n")? }
+    if run == 103 { std.sys.Stdio.write_out("${argument_converted(ctx, 1, 2)}\n")? }
+    if run == 104 { std.sys.Stdio.write_out("${argument_converted(ctx, 3, 0)}\n")? }
+    if run == 105 { std.sys.Stdio.write_out("${argument_converted(ctx, 9, 0)}\n")? }
+    if run == 106 { std.sys.Stdio.write_out("${argument_changes(ctx, 3, 200)}\n")? }
+    if run == 107 { std.sys.Stdio.write_out("${argument_changes(ctx, 3, 2)}\n")? }
+    if run == 108 { std.sys.Stdio.write_out("${argument_changes(ctx, 2, 1)}\n")? }
+    if run == 109 { std.sys.Stdio.write_out("${argument_changes(ctx, 0, 200)}\n")? }
+    if run == 110 { std.sys.Stdio.write_out("${argument_changes(ctx, 0, 1)}\n")? }
+    if run == 111 { std.sys.Stdio.write_out("${argument_changes(ctx, 1, 2)}\n")? }
+    if run == 112 { std.sys.Stdio.write_out("${argument_changes(ctx, 3, 0)}\n")? }
+    if run == 113 { std.sys.Stdio.write_out("${argument_changes(ctx, 9, 0)}\n")? }
+    if run == 114 { std.sys.Stdio.write_out("${argument_leaves(ctx, 3, 200)}\n")? }
+    if run == 115 { std.sys.Stdio.write_out("${argument_leaves(ctx, 3, 2)}\n")? }
+    if run == 116 { std.sys.Stdio.write_out("${argument_leaves(ctx, 2, 1)}\n")? }
+    if run == 117 { std.sys.Stdio.write_out("${argument_leaves(ctx, 0, 200)}\n")? }
+    if run == 118 { std.sys.Stdio.write_out("${argument_leaves(ctx, 0, 1)}\n")? }
+    if run == 119 { std.sys.Stdio.write_out("${argument_leaves(ctx, 1, 2)}\n")? }
+    if run == 120 { std.sys.Stdio.write_out("${argument_leaves(ctx, 3, 0)}\n")? }
+    if run == 121 { std.sys.Stdio.write_out("${argument_leaves(ctx, 9, 0)}\n")? }
+    if run == 122 { std.sys.Stdio.write_out("${both_reads(ctx, 3, 200)}\n")? }
+    if run == 123 { std.sys.Stdio.write_out("${both_reads(ctx, 3, 2)}\n")? }
+    if run == 124 { std.sys.Stdio.write_out("${both_reads(ctx, 2, 1)}\n")? }
+    if run == 125 { std.sys.Stdio.write_out("${both_reads(ctx, 0, 200)}\n")? }
+    if run == 126 { std.sys.Stdio.write_out("${both_reads(ctx, 0, 1)}\n")? }
+    if run == 127 { std.sys.Stdio.write_out("${both_reads(ctx, 1, 2)}\n")? }
+    if run == 128 { std.sys.Stdio.write_out("${both_reads(ctx, 3, 0)}\n")? }
+    if run == 129 { std.sys.Stdio.write_out("${both_reads(ctx, 9, 0)}\n")? }
+    if run == 130 { std.sys.Stdio.write_out("${reads_compared(ctx, 3, 200)}\n")? }
+    if run == 131 { std.sys.Stdio.write_out("${reads_compared(ctx, 3, 2)}\n")? }
+    if run == 132 { std.sys.Stdio.write_out("${reads_compared(ctx, 2, 1)}\n")? }
+    if run == 133 { std.sys.Stdio.write_out("${reads_compared(ctx, 0, 200)}\n")? }
+    if run == 134 { std.sys.Stdio.write_out("${reads_compared(ctx, 0, 1)}\n")? }
+    if run == 135 { std.sys.Stdio.write_out("${reads_compared(ctx, 1, 2)}\n")? }
+    if run == 136 { std.sys.Stdio.write_out("${reads_compared(ctx, 3, 0)}\n")? }
+    if run == 137 { std.sys.Stdio.write_out("${reads_compared(ctx, 9, 0)}\n")? }
+    if run == 138 { std.sys.Stdio.write_out("${both_sides(ctx, 3, 200)}\n")? }
+    if run == 139 { std.sys.Stdio.write_out("${both_sides(ctx, 3, 2)}\n")? }
+    if run == 140 { std.sys.Stdio.write_out("${both_sides(ctx, 2, 1)}\n")? }
+    if run == 141 { std.sys.Stdio.write_out("${both_sides(ctx, 0, 200)}\n")? }
+    if run == 142 { std.sys.Stdio.write_out("${both_sides(ctx, 0, 1)}\n")? }
+    if run == 143 { std.sys.Stdio.write_out("${both_sides(ctx, 1, 2)}\n")? }
+    if run == 144 { std.sys.Stdio.write_out("${both_sides(ctx, 3, 0)}\n")? }
+    if run == 145 { std.sys.Stdio.write_out("${both_sides(ctx, 9, 0)}\n")? }
+    if run == 146 { std.sys.Stdio.write_out("${chained(ctx, 3, 200)}\n")? }
+    if run == 147 { std.sys.Stdio.write_out("${chained(ctx, 3, 2)}\n")? }
+    if run == 148 { std.sys.Stdio.write_out("${chained(ctx, 2, 1)}\n")? }
+    if run == 149 { std.sys.Stdio.write_out("${chained(ctx, 0, 200)}\n")? }
+    if run == 150 { std.sys.Stdio.write_out("${chained(ctx, 0, 1)}\n")? }
+    if run == 151 { std.sys.Stdio.write_out("${chained(ctx, 1, 2)}\n")? }
+    if run == 152 { std.sys.Stdio.write_out("${chained(ctx, 3, 0)}\n")? }
+    if run == 153 { std.sys.Stdio.write_out("${chained(ctx, 9, 0)}\n")? }
+    if run == 154 { std.sys.Stdio.write_out("${stored(ctx, 3, 200)}\n")? }
+    if run == 155 { std.sys.Stdio.write_out("${stored(ctx, 3, 2)}\n")? }
+    if run == 156 { std.sys.Stdio.write_out("${stored(ctx, 2, 1)}\n")? }
+    if run == 157 { std.sys.Stdio.write_out("${stored(ctx, 0, 200)}\n")? }
+    if run == 158 { std.sys.Stdio.write_out("${stored(ctx, 0, 1)}\n")? }
+    if run == 159 { std.sys.Stdio.write_out("${stored(ctx, 1, 2)}\n")? }
+    if run == 160 { std.sys.Stdio.write_out("${stored(ctx, 3, 0)}\n")? }
+    if run == 161 { std.sys.Stdio.write_out("${stored(ctx, 9, 0)}\n")? }
+    if run == 162 { std.sys.Stdio.write_out("${separated(5)}\n")? }
+    if run == 163 { std.sys.Stdio.write_out("${unused_values(ctx, 0, 2)}\n")? }
+    if run == 164 { std.sys.Stdio.write_out("${unused_values(ctx, 9, 20)}\n")? }
+    if run == 165 { std.sys.Stdio.write_out("${unused_values(ctx, 3, 2)}\n")? }
+    if run == 166 { std.sys.Stdio.write_out("${unused_values(ctx, 0, 20)}\n")? }
+    if run == 167 { std.sys.Stdio.write_out("${unused_values(ctx, 18446744073709551615, 20)}\n")? }
+    if run == 168 { std.sys.Stdio.write_out("${unused_values(ctx, 0, 15)}\n")? }
+    if run == 169 { std.sys.Stdio.write_out("${across_lines(9, 4)}\n")? }
+    if run == 170 { std.sys.Stdio.write_out("${across_lines(4, 9)}\n")? }
+    if run == 171 { std.sys.Stdio.write_out("${across_lines(18446744073709551615, 0)}\n")? }
+    if run == 172 { std.sys.Stdio.write_out("${ends_with_semicolon(7)}\n")? }
+    if run == 173 { std.sys.Stdio.write_out("${ends_with_semicolon(9223372036854775808)}\n")? }
+}

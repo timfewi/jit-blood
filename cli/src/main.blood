@@ -1,0 +1,118 @@
+namespace jit_blood_cli
+
+const FAILED: u8 = 1
+const REFUSED: u8 = 2
+const TRAPPED: u8 = 101
+const CONTEXT_LIMIT: u64 = 1_073_741_824
+
+/// Default budget of executed code bytes, some ten seconds of simple instructions.
+const WORK_LIMIT: u64 = 100_000_000_000
+
+/// The outcome could not be delivered. The program may have run.
+pub struct Undelivered { pub reason: str }
+
+priv fn print_out(text: str) needs { std.sys.Stdio } fails { Undelivered } {
+    std.sys.Stdio.write_out(text) catch {
+        std.sys.IoError { .. } => fail Undelivered { reason: "cannot write the output" }
+    }
+}
+
+priv fn print_error(text: str) needs { std.sys.Stdio } fails { Undelivered } {
+    std.sys.Stdio.write_err_bytes(text) catch {
+        std.sys.IoError { .. } => fail Undelivered { reason: "cannot write the messages" }
+    }
+}
+
+priv fn unload(move loaded: jit_blood.Loaded) needs { jit_blood.Memory } fails { Undelivered } {
+    jit_blood.release(move loaded) catch {
+        std.os.Errno { .. } => fail Undelivered { reason: "cannot release the memory of the program" }
+    }
+}
+
+priv fn show(ty: jit_blood.Type, value: u64) -> str {
+    match ty {
+        .Bool => if value == 0 { "false\n" } else { "true\n" }
+        .Unit => ""
+        _ => "$value\n"
+    }
+}
+
+/// Reads a source file. The length is checked first, so that a longer file is not read.
+priv fn read_source(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, jit_blood.SourceError } {
+    let file = std.sys.Fs.open(path, std.sys.OpenHow.ReadNonBlock)?
+    let stat = try std.sys.Fs.stat_fd(file)
+    std.sys.Fs.close_quiet(move file)
+    jit_blood.check_length(stat?.len)?
+    jit_blood.decode(std.sys.Fs.read_regular_bounded(path, jit_blood.SOURCE_LIMIT)?)?
+}
+
+priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_blood.Memory, jit_blood.Code, std.Unsafe } fails { Undelivered, std.sys.IoError, std.os.Errno, jit_blood.SourceError, jit_blood.UnknownEntry, jit_blood.Unsupported, jit_blood.BadArguments } {
+    let source = read_source(options.file)?
+    let started = std.perf.now_ns()
+    let module = jit_blood.lower(source)?
+    let image = module.image(options.entry)?
+    let compiled = std.perf.now_ns()
+    let fuel = options.fuel ?? image.fuel_for(WORK_LIMIT) ?? 0
+    let certifies = options.command == .Certificate
+    let certificate = if certifies { module.certificate(options.entry, image)? } else { "" }
+    if certifies && !options.observe {
+        print_out(certificate)?
+        return 0
+    }
+    let context = if options.context is .Some(path) { std.sys.Fs.read_regular_bounded(path, CONTEXT_LIMIT)? } else { std.bytes.Bytes.new() }
+    let mapping = std.perf.now_ns()
+    let loaded = jit_blood.load(image, options.depth, options.stack * 1_048_576)?
+    defer unload(move loaded)?
+    let entered = std.perf.now_ns()
+    let report = loaded.run(options.arguments, context.view_of(), fuel)?
+    let finished = std.perf.now_ns()
+    if options.time {
+        print_error("compile ${compiled - started} ns, load ${entered - mapping} ns, run ${finished - entered} ns, code ${image.code_size()} bytes, fuel ${fuel - report.fuel_left}\n")?
+    }
+    if certifies {
+        let observed = jit_blood.observation(report, options.arguments, context.view_of(), fuel, options.depth)
+        print_out("$certificate$observed")?
+        return 0
+    }
+    match report.outcome {
+        .Returned(value) => {
+            print_out(show(image.result_type(), value))?
+            0
+        }
+        .Trapped(trap) => {
+            print_error("trap: ${trap.name()}\n")?
+            TRAPPED
+        }
+    }
+}
+
+/// Reports `message` and returns `status`, or `FAILED` if the message cannot be delivered.
+priv fn explain(message: str, status: u8) -> u8 needs { std.sys.Stdio } {
+    let delivered = try print_error("jit-blood: $message\n")
+    if delivered is .Ok(_) { status } else { FAILED }
+}
+
+priv fn refuse(message: str) -> u8 needs { std.sys.Stdio } { explain(message, REFUSED) }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { std.Unsafe } {
+            provide { jit_blood.Memory, jit_blood.Code } {
+                std.sys.Process.ignore_sigpipe()
+                let words = std.os.args()
+                let options = parse_options(words) catch {
+                    Usage { reason } => return refuse("$reason\n\n$USAGE")
+                }
+                execute(options) catch {
+                    jit_blood.SourceError { line, column, message } => refuse("${options.file}:$line:$column: $message")
+                    Undelivered { reason } => explain(reason, FAILED)
+                    jit_blood.UnknownEntry { name } => refuse("${options.file} has no function `$name`")
+                    jit_blood.Unsupported { reason } => refuse(reason)
+                    jit_blood.BadArguments { reason } => refuse(reason)
+                    std.sys.IoError { .. } => refuse("cannot read ${options.file} or its context up to 1 GiB as regular files")
+                    std.os.Errno { .. } => refuse("the system refused executable memory")
+                }
+            }
+        }
+    }
+}

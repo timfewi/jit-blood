@@ -1,0 +1,94 @@
+namespace jit_blood
+
+priv fn BinOp.label(op: BinOp) -> str {
+    match op {
+        .Add => "add"
+        .Sub => "sub"
+        .Mul => "mul"
+        .Div => "div"
+        .Rem => "rem"
+        .And => "and"
+        .Or => "or"
+        .Xor => "xor"
+        .Shl => "shl"
+        .Shr => "shr"
+        .Compare(c) => c.label()
+    }
+}
+
+priv fn Cmp.label(c: Cmp) -> str {
+    match c {
+        .Equal => "eq"
+        .NotEqual => "ne"
+        .Less => "lt"
+        .LessEqual => "le"
+        .Greater => "gt"
+        .GreaterEqual => "ge"
+    }
+}
+
+priv fn node_text(node: Node) -> str {
+    match node {
+        .Lit(value) => "lit $value"
+        .Var(slot) => "var $slot"
+        .CtxLen => "len"
+        .CtxAt(e) => "at $e"
+        .Bin(op, x, y) => "bin ${op.label()} $x $y"
+        .Set(slot, e) => "set $slot $e"
+        .Seq(x, y) => "seq $x $y"
+        .Ite(c, x, y) => "ite $c $x $y"
+        .Loop(c, body) => "loop $c $body"
+        .Ret(e) => "ret $e"
+        .Brk => "brk"
+        .Cont => "cont"
+        .Call(function, arguments) => "call $function $arguments"
+        .ArgNil => "nil"
+        .ArgCons(e, rest) => "cons $e $rest"
+        .CndTerm(e) => "term $e"
+        .CndCompare(c, x, y) => "cmp ${c.label()} $x $y"
+        .CndAnd(a, b) => "both $a $b"
+    }
+}
+
+const HEX: str = "0123456789abcdef"
+
+priv fn push_hex(mut out: std.bytes.Bytes, data: [u8]) {
+    for b in data {
+        out.push_byte(HEX.byte((b >> 4).to_u64()))
+        out.push_byte(HEX.byte((b & 15).to_u64()))
+    }
+}
+
+/// Program and machine code as text for `proof/Certify.lean`, which recomputes the code
+/// with the verified compiler and compares every byte.
+pub fn certificate(p: Program, entry: u64, code: std.bytes.Bytes) -> str {
+    let out = std.bytes.Bytes.with_capacity(2 * code.len() + 32 * p.nodes.len() + 256)
+    out.push_str("jit-blood 1\nentry $entry\n")
+    for node in p.nodes {
+        out.push_str(node_text(node))
+        out.push_byte('\n')
+    }
+    for f in p.functions {
+        out.push_str("fn ${f.arity} ${f.locals} ${f.body}\n")
+    }
+    out.push_str("code ")
+    push_hex(mut out, code.view_of())
+    out.push_byte('\n')
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+/// One observed run for the comparison with the interpreter of the proof.
+pub fn observation(report: Report, arguments: [u64], context: [u8], fuel: u64, depth: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(2 * context.len() + 128)
+    let (status, value) = match report.outcome {
+        .Returned(value) => (0u64, value)
+        .Trapped(trap) => (trap.code(), 0u64)
+    }
+    out.push_str("run $fuel $depth $status $value ${report.fuel_left} ")
+    if context.len() == 0 { out.push_byte('-') } else { push_hex(mut out, context) }
+    for a in arguments {
+        out.push_str(" $a")
+    }
+    out.push_byte('\n')
+    std.bytes.Bytes.into_str_lossy(move out)
+}

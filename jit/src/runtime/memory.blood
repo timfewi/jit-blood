@@ -1,0 +1,185 @@
+namespace jit_blood
+
+/// Anonymous memory for code and stacks. No page is ever writable and executable at once.
+pub extern service Memory {
+    fn map(address: u64, bytes: u64, protection: i32, flags: i32, file: i32, offset: i64) -> i64 fails { std.os.Errno } = "mmap"
+    fn protect(address: u64, bytes: u64, protection: i32) -> i32 fails { std.os.Errno } = "mprotect"
+    fn unmap(address: u64, bytes: u64) -> i32 fails { std.os.Errno } = "munmap"
+}
+
+/// The machine code takes only the control block. `context` is passed as well so that the
+/// compiler keeps the borrowed bytes in memory during the call.
+pub extern service Code {
+    @indirect fn enter(code: u64, block: u64, context: [u8]) -> u64
+    @indirect fn address(code: u64, data: [u8]) -> u64
+    @indirect fn stack_pointer(code: u64) -> u64
+    @indirect fn shadow_stack(code: u64) -> u64
+}
+
+const PAGE: u64 = 4096
+const PROTECT_NONE: i32 = 0
+/// For code that is being written and for the stack. The read permission is left out, because
+/// Linux makes readable pages executable for threads with the personality `READ_IMPLIES_EXEC`.
+/// On x86-64 writable pages can always be read.
+const PROTECT_WRITE: i32 = 2
+const PROTECT_READ_EXECUTE: i32 = 5
+const PRIVATE_ANONYMOUS: i32 = 0x22
+
+/// Room below the proven stack region for signal handlers that interrupt the code.
+const SIGNAL_SLACK: u64 = 65_536
+/// Words in 1 GiB, the largest proven stack region the runtime maps.
+const SLOT_LIMIT: u64 = 134_217_728
+
+/// Three small functions that follow the image.
+/// `mov rax, rdi; ret` returns the address of a borrowed slice.
+/// `mov rax, rsp; ret` returns the address of the host's return address.
+/// `xor eax, eax; rdsspq rax; ret` returns zero unless the thread has a shadow stack.
+/// Traps leave nested calls without returning, which such a stack forbids.
+const STUBS: [u8; 16] = [0x48, 0x89, 0xF8, 0xC3, 0x48, 0x89, 0xE0, 0xC3, 0x31, 0xC0, 0xF3, 0x48, 0x0F, 0x1E, 0xC8, 0xC3]
+const ADDRESS_STUB: u64 = 0
+const STACK_POINTER_STUB: u64 = 4
+const SHADOW_STACK_STUB: u64 = 8
+
+/// Addresses below this bound are canonical, as the contract `HostCall` of the proof demands.
+const ADDRESS_LIMIT: u64 = 140_737_488_355_328
+
+priv fn is_user_range(address: u64, bytes: u64) -> bool { address <= ADDRESS_LIMIT && bytes <= ADDRESS_LIMIT - address }
+
+priv fn are_apart(a: u64, a_bytes: u64, b: u64, b_bytes: u64) -> bool { a + a_bytes <= b || b + b_bytes <= a }
+
+test "ranges are apart if they share no address" {
+    assert are_apart(100, 10, 110, 5) && are_apart(110, 5, 100, 10) && are_apart(100, 0, 100, 10)
+    assert !are_apart(100, 11, 110, 5) && !are_apart(110, 5, 100, 11) && !are_apart(105, 1, 100, 10) && !are_apart(100, 10, 105, 1)
+}
+
+priv fn whole_pages(bytes: u64) -> u64 { (bytes + PAGE - 1) / PAGE * PAGE }
+
+/// Loaded code with its stack. Release it with `Loaded.release`.
+pub linear struct Loaded {
+    priv parameters: Vec<Type>
+    priv result: Type
+    priv arity: u64
+    priv depth: u64
+    priv code: u64
+    priv code_bytes: u64
+    priv stubs: u64
+    priv stack: u64
+    priv stack_bytes: u64
+    /// Address of the control block, right above the stack slots.
+    priv block: u64
+}
+
+@derive(Copy, Eq)
+pub enum Outcome { Returned(u64), Trapped(Trap) }
+
+@derive(Copy)
+pub struct Report { pub outcome: Outcome, pub fuel_left: u64 }
+
+pub struct BadArguments { pub reason: str }
+
+priv fn map_pages(bytes: u64, protection: i32) -> u64 needs { Memory } fails { std.os.Errno } {
+    Memory.map(0, bytes, protection, PRIVATE_ANONYMOUS, -1, 0)?.to_u64()
+}
+
+/// Undoes a mapping after another error, which is the one worth reporting.
+priv fn discard_pages(address: u64, bytes: u64) needs { Memory } {
+    let _ = Memory.unmap(address, bytes) ?? 0
+}
+
+/// Maps the code and a stack for `depth` nested calls. `stack_limit` is the memory in bytes
+/// that the calls may fill, at most 1 GiB. Every nested call takes a frame, even an empty one.
+pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory, std.Unsafe } fails { std.os.Errno, Unsupported } {
+    if std.os.target() != .Linux || std.os.host_cpu() != .X86_64 {
+        fail Unsupported { reason: "the machine code needs Linux on x86-64" }
+    }
+    let allowed = if stack_limit / 8 < SLOT_LIMIT { stack_limit / 8 } else { SLOT_LIMIT }
+    let too_deep = depth >= SLOT_LIMIT || image.frame >= SLOT_LIMIT || image.arity >= SLOT_LIMIT
+    let slots = if too_deep { SLOT_LIMIT + 1 } else { image.arity + image.frame * (depth + 1) }
+    if slots > allowed { fail Unsupported { reason: "the call depth needs more stack memory than allowed" } }
+    let used = whole_pages(SIGNAL_SLACK + 8 * (slots + BLOCK_WORDS))
+    let stack_bytes = PAGE + used
+    let stub_offset = (image.bytes.len() + 15) / 16 * 16
+    let code_bytes = whole_pages(stub_offset + STUBS.len())
+    let code = map_pages(code_bytes, PROTECT_WRITE)?
+    errdefer discard_pages(code, code_bytes)
+    let target = std.ffi.MutPtr.from_raw<u8>(code)
+    for i in 0..image.bytes.len() {
+        target.write_at(i, image.bytes.byte(i))
+    }
+    for i in 0..STUBS.len() {
+        target.write_at(stub_offset + i, STUBS[i])
+    }
+    let _ = Memory.protect(code, code_bytes, PROTECT_READ_EXECUTE)?
+    let stack = map_pages(stack_bytes, PROTECT_WRITE)?
+    errdefer discard_pages(stack, stack_bytes)
+    let _ = Memory.protect(stack, PAGE, PROTECT_NONE)?
+    if !is_user_range(code, code_bytes) || !is_user_range(stack, stack_bytes) {
+        fail Unsupported { reason: "the system mapped memory outside the 47-bit address range" }
+    }
+    Loaded {
+        parameters: image.parameters.clone()
+        result: image.result
+        arity: image.arity
+        depth
+        code
+        code_bytes
+        stubs: code + stub_offset
+        stack
+        stack_bytes
+        block: stack + stack_bytes - 8 * BLOCK_WORDS
+    }
+}
+
+pub fn release(move loaded: Loaded) needs { Memory } fails { std.os.Errno } {
+    let Loaded { code, code_bytes, stack, stack_bytes, .. } = move loaded
+    let first = try Memory.unmap(code, code_bytes)
+    let second = try Memory.unmap(stack, stack_bytes)
+    let _ = first?
+    let _ = second?
+}
+
+/// Runs the entry function once. `arguments` leaves out `[u8]` parameters, which all see `context`.
+/// `mut` keeps two threads from sharing one stack.
+///
+/// The proof assumes that nothing else writes to the stack during the run. A signal handler
+/// without a stack of its own does so, but only below the stack pointer, where the code reads
+/// nothing that it has not written after the handler. A host that wants the exact assumption
+/// blocks signals or gives its handlers their own stack.
+pub fn Loaded.run(mut loaded: Loaded, arguments: [u64], context: [u8], fuel: u64) -> Report needs { Code, std.Unsafe } fails { BadArguments, Unsupported } {
+    if Code.shadow_stack(loaded.stubs + SHADOW_STACK_STUB) != 0 { fail Unsupported { reason: "this thread uses a shadow stack" } }
+    if !is_user_range(Code.stack_pointer(loaded.stubs + STACK_POINTER_STUB), PAGE) {
+        fail Unsupported { reason: "this thread's stack lies outside the 47-bit address range" }
+    }
+    if arguments.len() != loaded.arity {
+        fail BadArguments { reason: "expected ${loaded.arity} arguments, got ${arguments.len()}" }
+    }
+    let block = std.ffi.MutPtr.from_raw<u64>(loaded.block)
+    let next: u64 = 0
+    for ty in loaded.parameters {
+        if ty == .Context { continue }
+        let value = arguments[next]
+        if (ty == .Bool && value > 1) || (ty == .U8 && value > 255) {
+            fail BadArguments { reason: "argument ${next + 1} is not a ${ty.name()}" }
+        }
+        next += 1
+        std.ffi.MutPtr.from_raw<u64>(loaded.block - 8 * next).write(value)
+    }
+    let address = Code.address(loaded.stubs + ADDRESS_STUB, context)
+    if !is_user_range(address, context.len()) { fail BadArguments { reason: "the context lies outside the 47-bit address range" } }
+    if !are_apart(address, context.len(), loaded.code, loaded.code_bytes) || !are_apart(address, context.len(), loaded.stack, loaded.stack_bytes) {
+        fail BadArguments { reason: "the context overlaps the memory of the program" }
+    }
+    block.write_at(7, address)
+    block.write_at(8, context.len())
+    block.write_at(9, fuel)
+    block.write_at(10, loaded.depth)
+    let _ = Code.enter(loaded.code, loaded.block, context)
+    let status = block.read_at(11)
+    let outcome = if Trap.of_code(status) is .Some(trap) {
+        Outcome.Trapped(trap)
+    } else {
+        assert status == 0
+        Outcome.Returned(block.read_at(12))
+    }
+    Report { outcome, fuel_left: block.read_at(9) }
+}

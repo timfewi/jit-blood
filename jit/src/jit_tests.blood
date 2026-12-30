@@ -1,0 +1,858 @@
+namespace jit_blood
+
+const FUEL: u64 = 1_000_000
+const STACK_LIMIT: u64 = 1_073_741_824
+
+/// Compiles and runs `main` once in fresh memory.
+priv fn report(source: str, arguments: [u64], context: [u8], fuel: u64, depth: u64) -> Report needs { Memory, Code, std.Unsafe } fails { SourceError, std.os.Errno, UnknownEntry, Unsupported, BadArguments } {
+    let module = lower(source)?
+    let image = module.image("main")?
+    let loaded = load(image, depth, STACK_LIMIT)?
+    defer release(move loaded)?
+    loaded.run(arguments, context, fuel)?
+}
+
+priv fn outcome(source: str, arguments: [u64]) -> Outcome needs { Memory, Code, std.Unsafe } fails { SourceError, std.os.Errno, UnknownEntry, Unsupported, BadArguments } {
+    report(source, arguments, [], FUEL, 100)?.outcome
+}
+
+priv fn refusal(source: str) -> str {
+    let result = try lower(source)
+    match result {
+        .Ok(_) => "accepted"
+        .Err(e) => "${e.line}:${e.column} ${e.message}"
+    }
+}
+
+test "arithmetic follows operator precedence" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            assert outcome("fn main(x: u64) -> u64 { 1 + 2 * x << 2 & 0xff | 1 }", [3])? == .Returned(29)
+            assert outcome("fn main(x: u64) -> u64 { x - 1 - 2 }", [10])? == .Returned(7)
+            assert outcome("fn main(x: u64) -> bool { x & 1 == 1 && !(x > 7) }", [3])? == .Returned(1)
+            assert outcome("fn main(x: u64) -> u64 { ~x }", [5])? == .Returned(18_446_744_073_709_551_610)
+        }
+    }
+}
+
+test "operators trap like the official compiler" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let max = std.u64.MAX
+            assert outcome("fn main(x: u64, y: u64) -> u64 { x + y }", [max, 0])? == .Returned(max)
+            assert outcome("fn main(x: u64, y: u64) -> u64 { x + y }", [max, 1])? == .Trapped(.Overflow)
+            assert outcome("fn main(x: u64, y: u64) -> u64 { x - y }", [3, 4])? == .Trapped(.Overflow)
+            assert outcome("fn main(x: u64, y: u64) -> u64 { x * y }", [4_294_967_296, 4_294_967_296])? == .Trapped(.Overflow)
+            assert outcome("fn main(x: u64, y: u64) -> u64 { x / y }", [3, 0])? == .Trapped(.DivisionByZero)
+            assert outcome("fn main(x: u64, y: u64) -> u64 { x % y }", [3, 0])? == .Trapped(.DivisionByZero)
+            assert outcome("fn main(x: u64, y: u64) -> u64 { x << y }", [1, 63])? == .Returned(9_223_372_036_854_775_808)
+            assert outcome("fn main(x: u64, y: u64) -> u64 { x >> y }", [1, 64])? == .Trapped(.Shift)
+        }
+    }
+}
+
+test "u8 operators match a byte-wide reference" (seed: u64) {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let x = (seed * 37 + 11) % 256
+            for y in [0u64, 1, 7, 8, 9, 100, 255] {
+                let sum = outcome("fn main(x: u8, y: u8) -> u8 { x + y }", [x, y])?
+                assert sum == if x + y > 255 { Outcome.Trapped(.Overflow) } else { Outcome.Returned(x + y) }
+                let product = outcome("fn main(x: u8, y: u8) -> u8 { x * y }", [x, y])?
+                assert product == if x * y > 255 { Outcome.Trapped(.Overflow) } else { Outcome.Returned(x * y) }
+                let left = outcome("fn main(x: u8, y: u8) -> u8 { x << y }", [x, y])?
+                assert left == if y > 7 { Outcome.Trapped(.Shift) } else { Outcome.Returned((x << y) & 255) }
+                let right = outcome("fn main(x: u8, y: u8) -> u8 { x >> y }", [x, y])?
+                assert right == if y > 7 { Outcome.Trapped(.Shift) } else { Outcome.Returned(x >> y) }
+            }
+            assert outcome("fn main(x: u8) -> u8 { ~x }", [x])? == .Returned(255 - x)
+            assert outcome("fn main(x: u64) -> u8 { x.to_u8() }", [x + 512])? == .Returned(x)
+        }
+    }
+}
+
+test "the context is bounds-checked" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(ctx: [u8], i: u64) -> u8 { ctx[i] }"
+            assert report(source, [2], [7, 8, 9], FUEL, 1)?.outcome == .Returned(9)
+            assert report(source, [3], [7, 8, 9], FUEL, 1)?.outcome == .Trapped(.Bounds)
+            assert report(source, [std.u64.MAX], [7, 8, 9], FUEL, 1)?.outcome == .Trapped(.Bounds)
+            assert report(source, [0], [], FUEL, 1)?.outcome == .Trapped(.Bounds)
+            assert report("fn main(ctx: [u8]) -> u64 { ctx.len() }", [], [7, 8, 9], FUEL, 1)?.outcome == .Returned(3)
+        }
+    }
+}
+
+test "untyped numbers take the type of their slot" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(x: u8) -> u8 { x + if x > 9 { 1 + 2 } else if x == 9 { return 7 } else { 200 + 56 } }"
+            assert outcome(source, [10])? == .Returned(13)
+            assert outcome(source, [9])? == .Returned(7)
+            assert outcome(source, [8])? == .Trapped(.Overflow)
+            assert outcome("fn main(x: u64) -> u64 { x + if x > 9 { 300 } else { 1 } }", [10])? == .Returned(310)
+        }
+    }
+    assert refusal("fn main(x: u8) -> u8 { x + if x > 9 { 1 } else { 256 } }") != "accepted"
+}
+
+test "a left context read follows the right operand" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let late = "fn main(ctx: [u8], i: u64, a: u8) -> bool { ctx[i] >= a * a }"
+            assert report(late, [3, 200], [1, 2, 3], FUEL, 1)?.outcome == .Trapped(.Overflow)
+            assert report(late, [3, 2], [1, 2, 3], FUEL, 1)?.outcome == .Trapped(.Bounds)
+            assert report(late, [2, 1], [1, 2, 3], FUEL, 1)?.outcome == .Returned(1)
+            let index = "fn main(ctx: [u8], i: u64, a: u8) -> bool { ctx[1 / i] >= a * a }"
+            assert report(index, [0, 200], [1, 2, 3], FUEL, 1)?.outcome == .Trapped(.DivisionByZero)
+            let converted = "fn main(ctx: [u8], i: u64, a: u8) -> bool { ctx[i].to_u64() >= (a * a).to_u64() }"
+            assert report(converted, [3, 200], [1, 2, 3], FUEL, 1)?.outcome == .Trapped(.Bounds)
+            let leaves = "fn main(ctx: [u8], i: u64) -> u8 { ctx[i] + if i > 2 { return 9 } else { 1 } }"
+            assert report(leaves, [3], [1, 2, 3], FUEL, 1)?.outcome == .Returned(9)
+            assert report(leaves, [1], [1, 2, 3], FUEL, 1)?.outcome == .Returned(3)
+            let changed = "fn main(ctx: [u8], i: u64) -> u8 {\n    let k = i\n    ctx[k] + if i > 0 {\n        k = 0\n        1\n    } else { 2 }\n}"
+            assert report(changed, [2], [1, 2, 3], FUEL, 1)?.outcome == .Returned(4)
+        }
+    }
+}
+
+test "an unknown entry index is refused" {
+    let module = lower("fn main() { }")?
+    let image: Option<std.bytes.Bytes> = try assemble(module.program, 1)
+    assert image is .None
+}
+
+test "ranges, break and continue" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = """
+                fn main(n: u64) -> u64 {
+                    let total: u64 = 0
+                    for i in 0..=n {
+                        if i == 2 { continue }
+                        if i == 6 { break }
+                        total += i
+                    }
+                    total
+                }
+                """
+            assert outcome(source, [4])? == .Returned(8)
+            assert outcome(source, [100])? == .Returned(13)
+            let last = "fn main(n: u64) -> u64 {\n    let c: u64 = 0\n    for i in n..=std.u64.MAX { c += i % 2 }\n    c\n}"
+            assert outcome(last, [std.u64.MAX - 3])? == .Returned(2)
+            let nested = "fn main(n: u64) -> u64 {\n    let c: u64 = 0\n    for a in 0..n { for b in 0..=a { c += 1 } }\n    c\n}"
+            assert outcome(nested, [4])? == .Returned(10)
+        }
+    }
+}
+
+test "fuel ends every loop and is reported" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let endless = "fn main() -> u64 {\n    while true { }\n    1\n}"
+            let stopped = report(endless, [], [], 500, 1)?
+            assert stopped.outcome == .Trapped(.Fuel)
+            assert stopped.fuel_left == 0
+            let counted = report("fn main() -> u64 {\n    let n: u64 = 0\n    while n < 5 { n += 1 }\n    n\n}", [], [], 500, 1)?
+            assert counted.outcome == .Returned(5)
+            assert counted.fuel_left == 494
+        }
+    }
+}
+
+test "recursion stops at the call depth" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(n: u64) -> u64 { if n == 0 { 0 } else { 1 + main(n - 1) } }"
+            assert report(source, [50], [], FUEL, 50)?.outcome == .Returned(50)
+            assert report(source, [51], [], FUEL, 50)?.outcome == .Trapped(.Depth)
+            assert report(source, [1], [], FUEL, 0)?.outcome == .Trapped(.Depth)
+        }
+    }
+}
+
+test "loaded code runs repeatedly without keeping state" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let module = lower("fn main(ctx: [u8], x: u64) -> u64 { ctx[x].to_u64() * x }")?
+            let loaded = load(module.image("main")?, 4, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([1], [5, 6], 10)?.outcome == .Returned(6)
+            assert loaded.run([2], [5, 6], 10)?.outcome == .Trapped(.Bounds)
+            assert loaded.run([2], [5, 6, 7], 10)?.outcome == .Returned(14)
+        }
+    }
+}
+
+test "code reads the bytes the caller just wrote" (seed: u64) {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let module = lower("fn main(ctx: [u8]) -> u64 {\n    let n: u64 = 0\n    for i in 0..ctx.len() { n += ctx[i].to_u64() }\n    n\n}")?
+            let loaded = load(module.image("main")?, 1, STACK_LIMIT)?
+            defer release(move loaded)?
+            let context: Vec<u8> = []
+            let sum: u64 = 0
+            for i in 0..5000 {
+                let b = ((i + seed) * 31 % 251).to_u8()
+                context.push(b)
+                sum += b.to_u64()
+            }
+            assert loaded.run([], context, FUEL)?.outcome == .Returned(sum)
+            context[17] = 255
+            sum = sum + 255 - ((17 + seed) * 31 % 251)
+            assert loaded.run([], context, FUEL)?.outcome == .Returned(sum)
+        }
+    }
+}
+
+test "the host checks arguments" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let module = lower("fn main(a: bool, b: u8) -> u8 { if a { b } else { 0 } }")?
+            let loaded = load(module.image("main")?, 1, STACK_LIMIT)?
+            defer release(move loaded)?
+            let refused_1: Option<Report> = try loaded.run([2, 1], [], 1)
+            assert refused_1 is .None
+            let refused_2: Option<Report> = try loaded.run([1, 256], [], 1)
+            assert refused_2 is .None
+            let refused_3: Option<Report> = try loaded.run([1], [], 1)
+            assert refused_3 is .None
+            assert loaded.run([1, 255], [], 1)?.outcome == .Returned(255)
+        }
+    }
+}
+
+test "only names that official Blood accepts are names" {
+    for word in ["assert", "try", "scope", "region", "recur", "requires", "ensures", "self", "Self", "defer"] {
+        let message = "`$word` is a keyword or an unsupported construct"
+        assert refusal("fn $word(b: bool) { }\nfn main() { $word(false) }") == "1:4 $message"
+        assert refusal("fn main() { $word(false) }") == "1:13 $message"
+        assert refusal("fn main() -> u64 {\n    let $word: u64 = 1\n    2\n}") == "2:9 $message"
+    }
+}
+
+test "a discarded name cannot be read" {
+    let message = "`_` is a keyword or an unsupported construct"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            assert outcome("fn main(_: u64, _: u8) -> u64 {\n    let n: u64 = 0\n    for _ in 0..3 { n += 1 }\n    n\n}", [9, 9])? == .Returned(3)
+        }
+    }
+    assert refusal("fn main() -> u64 {\n    let s: u64 = 0\n    for _ in 0..3 { s += _ }\n    s\n}") == "3:26 $message"
+    assert refusal("fn main(_: u64) -> u64 { _ }") == "1:26 $message"
+    assert refusal("fn main(_: u64) { _ = 1 }") == "1:19 $message"
+    assert refusal("fn _() { }") == "1:4 $message"
+    assert refusal("const _: u64 = 1") == "1:7 $message"
+}
+
+test "loops need an exit and line breaks end a statement" {
+    let endless = "a `loop` needs a `break` or `return`"
+    assert refusal("fn main() {\n    loop { }\n}") == "2:5 $endless"
+    assert refusal("fn main() { loop { loop { break } } }") == "1:13 $endless"
+    assert refusal("fn main(x: u64) { loop { while x > 1 { continue } } }") == "1:19 $endless"
+    assert refusal("fn main() { loop { loop { return } } }") == "accepted"
+    for source in ["fn main(c: [u8]) -> u64 { c.len\n() }", "fn main(x: u8) -> u64 { x.to_u64\n() }", "pub\nfn main() { }"] {
+        assert refusal(source).ends_with("this belongs on the line above")
+    }
+    assert refusal("fn main(x: u64) -> u64 { x.to_u64() }") == "1:26 `.to_u64()` needs a u8 value"
+    assert refusal("fn main(x: u8) -> u8 { x.to_u8() }") == "1:24 `.to_u8()` needs a u64 value"
+    assert refusal("fn main() -> u64 { 1 + 1; 42 }").ends_with("the previous number is unused")
+    assert refusal("fn main() -> u8 { 'a'; 42 }").ends_with("the previous number is unused")
+    assert refusal("fn main() -> u64 { 1000_ }") == "1:24 expected a digit after `_`"
+    assert refusal("fn main() -> u64 { 1_u64 }") == "1:21 expected a digit after `_`"
+    assert refusal("const A: u64 = 1\nfn A() { }") == "2:4 a function and a constant have the same name"
+    assert refusal("fn A() { }\nconst A: u64 = 1") == "2:7 a function and a constant have the same name"
+}
+
+test "operators with a second meaning are refused" {
+    let message = "a line that starts with `-` continues the line above only with a space after it"
+    for source in ["{ x\n-1 }", "{ let y = x\n-x\ny }", "{ (x\n-1) }", "{ x // a\n    -1 }", "{ return x\n-1 }"] { assert refusal("fn main(x: u64) -> u64 $source").ends_with(message) }
+    for source in ["{ x\n- 1 }", "{ x -1 }", "{ x -\n1 }", "{ x\n-\t1 }", "{ x\n+1 }", "{ x\n*x }", "{ let y: u64 = 1\ny\n-=1\ny }"] {
+        assert refusal("fn main(x: u64) -> u64 $source") == "accepted"
+    }
+    let both = "fn both(a: bool, b: bool) -> bool { a && b }\nfn same(x: u64) -> u64 { x }\nfn main(x: u64, y: u64) -> bool"
+    for call in ["both(x < y, y > (x))", "both(x<(y), (y)>(x))", "both(true && x < y, y > (x) && true)", "both((x < y) == both(x < y, y > x), y > x) && both(x < y, y > (x))"] {
+        assert refusal("$both { $call }").ends_with("Blood reads this as type arguments; put the comparisons in parentheses")
+    }
+    for call in ["both(x < y, y > x)", "both((x < y), y > (x))", "both(x < y, (y > (x)))", "both(1 < y, y > (x))", "both(same(x) < y, y > (x))", "both(x > y, y > (x))", "both(x == same(y), y > (x))", "x < y && y > (x)"] {
+        assert refusal("$both { $call }") == "accepted"
+    }
+}
+
+test "numbers in an if take their type from the outside or the left" {
+    let message = "give the numbers in this `if` a type, for example 5u64"
+    let choice = "(if b { 1 } else { 2 })"
+    for expression in ["$choice == 1u64", "$choice + 1 == 3u64", "1 + $choice == 3u64", "($choice + 5u64).to_u8() == 1", "(if b { $choice } else { 3 }) < 1u64"] {
+        assert refusal("fn main(b: bool) -> bool { $expression }").ends_with(message)
+    }
+    for body in ["for i in 0..$choice { }", "for i in $choice..3 { }"] { assert refusal("fn main(b: bool) { $body }").ends_with(message) }
+    for expression in ["1u64 == $choice", "1 < (if b { 1u64 } else { 2 })", "1u64 == $choice + 3", "1 + 2 == 3u64"] {
+        assert refusal("fn main(b: bool) -> bool { $expression }") == "accepted"
+    }
+    for expression in [choice, "5 + $choice", "$choice * 3", "if b { $choice } else { 3 }"] {
+        assert refusal("fn main(b: bool) -> u64 { $expression }") == "accepted"
+    }
+}
+
+/// Machine code for the test below.
+/// `mov rax, [rdi]; mov rsi, [rdi+16]; mov rdx, [rdi+24]; mov r10, [rdi+32]; mov rdi, [rdi+8];
+/// syscall; ret` makes the system call that the block describes.
+/// `mov rax, ADDRESS; inc qword [rax]; ret` handles a signal and counts it. The test fills in
+/// the address.
+/// `mov eax, 15; syscall` returns from the handler.
+const SIGNAL_CODE: [u8; 44] = [
+    0x48, 0x8B, 0x07, 0x48, 0x8B, 0x77, 0x10, 0x48, 0x8B, 0x57, 0x18, 0x4C, 0x8B, 0x57, 0x20, 0x48, 0x8B, 0x7F, 0x08, 0x0F, 0x05, 0xC3,
+    0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0x48, 0xFF, 0x00, 0xC3,
+    0xB8, 0x0F, 0x00, 0x00, 0x00, 0x0F, 0x05, 0x90
+]
+const HANDLER: u64 = 22
+const COUNTER_ADDRESS: u64 = 24
+const RESTORER: u64 = 36
+
+/// Makes a system call whose arguments go through the first words of `data`.
+priv fn system_call(code: u64, data: u64, number: u64, arguments: [u64]) -> u64 needs { Code, std.Unsafe } {
+    let words = std.ffi.MutPtr.from_raw<u64>(data)
+    words.write_at(0, number)
+    for i in 0..4 { words.write_at(i + 1, if i < arguments.len() { arguments[i] } else { 0 }) }
+    Code.enter(code, data, [])
+}
+
+const SIGNAL: u64 = 40
+
+priv fn restore_action(code: u64, data: u64, action: u64) needs { Code, std.Unsafe } {
+    let _ = system_call(code, data, 13, [SIGNAL, action, 0, 8])
+}
+
+priv fn delete_timer(code: u64, data: u64, timer: u64) needs { Code, std.Unsafe } {
+    let _ = system_call(code, data, 226, [timer])
+}
+
+test "signal handlers on the stack of the code do not disturb it" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(n: u64) -> u64 { if n < 2 { n } else { let a = main(n - 1); let b = main(n - 2); a * 3 + b ^ n } }"
+            let loaded = load(lower(source)?.image("main")?, 100, STACK_LIMIT)?
+            defer release(move loaded)?
+            let calm = loaded.run([28], [], 10_000_000)?
+
+            let code = map_pages(PAGE, PROTECT_WRITE)?
+            defer discard_pages(code, PAGE)
+            let data = map_pages(PAGE, PROTECT_WRITE)?
+            defer discard_pages(data, PAGE)
+            let counter = data + 8 * 56
+            for i in 0..SIGNAL_CODE.len() { std.ffi.MutPtr.from_raw<u8>(code).write_at(i, SIGNAL_CODE[i]) }
+            std.ffi.MutPtr.from_raw<u64>(code + COUNTER_ADDRESS).write_at(0, counter)
+            let _ = Memory.protect(code, PAGE, PROTECT_READ_EXECUTE)?
+            let words = std.ffi.MutPtr.from_raw<u64>(data)
+            let old_action = data + 8 * 8
+            let action = data + 8 * 16
+            let event = data + 8 * 24
+            let timer = data + 8 * 40
+            let period = data + 8 * 48
+            words.write_at(16, code + HANDLER)
+            words.write_at(17, 0x04000000)
+            words.write_at(18, code + RESTORER)
+            words.write_at(25, SIGNAL | 4 << 32)
+            words.write_at(26, system_call(code, data, 186, []))
+            words.write_at(49, 50_000)
+            words.write_at(51, 50_000)
+            assert system_call(code, data, 13, [SIGNAL, action, old_action, 8]) == 0
+            defer restore_action(code, data, old_action)
+            assert system_call(code, data, 222, [1, event, timer]) == 0
+            defer delete_timer(code, data, words.read_at(40))
+            assert system_call(code, data, 223, [words.read_at(40), 0, period]) == 0
+            let disturbed = [loaded.run([28], [], 10_000_000)? for _ in 0..10]
+            assert words.read_at(56) > 20
+            for report in disturbed { assert report.outcome == calm.outcome && report.fuel_left == calm.fuel_left }
+        }
+    }
+}
+
+test "a main that starts the program is not called" {
+    let message = "a `main` without parameters starts the program and cannot be called unless it is `priv`"
+    for source in ["pub fn main() -> u8 { 7 }\npub fn other() -> u8 { main() }", "fn other() -> u64 { main() }\nfn main() -> u64 { 7 }", "namespace k\nfn main() { }\nfn other() { k.main() }", "fn main() { main() }"] {
+        assert refusal(source).ends_with(message)
+    }
+    for source in ["priv fn main() { main() }", "priv fn main() -> u8 { 7 }\nfn other() -> u8 { main() }", "fn main(x: u64) -> u64 { x }\nfn other() -> u64 { main(1) }", "fn main(c: [u8]) { }\nfn other(c: [u8]) { main(c) }"] {
+        assert refusal(source) == "accepted"
+    }
+}
+
+test "documentation belongs to a declaration" {
+    assert refusal("/// a\n/// b\nnamespace k\n/// c\nfn main() { }\n// d\n\n/// e\nconst A: u64 = 1 // f") == "accepted"
+    let message = "a `///` comment needs a declaration below it"
+    assert refusal("fn main() { }\n/// a\n  \nfn f() { }") == "2:1 $message"
+    assert refusal("fn main() { }\n/// a") == "2:1 $message"
+    assert refusal("/// a\n// b\n\n// c\nfn main() { }") == "1:1 $message"
+    assert refusal("/// a\n// b\n") == "1:1 $message"
+    assert refusal("/// a\n// b\n  // c\nfn main() { }") == "accepted"
+    for source in ["fn main() {\n    /// a\n}", "fn main() { }\n/// a\n// b", "fn main() { } /// a\nfn f() { }", "const A: u64 = 1 /// a\nfn main() { }", "fn main(\n    /// a\n    x: u64) { }"] {
+        assert refusal(source) != "accepted"
+    }
+}
+
+test "a namespace starts the file" {
+    for name in ["std", "std.u64"] {
+        assert refusal("namespace $name\nconst MAX: u64 = 1\nfn main() -> bool { MAX == std.u64.MAX }") == "1:11 the namespace `std` belongs to the standard library"
+    }
+    assert refusal("namespace k.std\nconst MAX: u64 = 1\nfn main() -> bool { MAX == std.u64.MAX }") == "accepted"
+    let message = "only one namespace at the start of the file is supported"
+    let body = "fn main() -> u64 { demo.X }"
+    assert refusal("namespace demo\nconst X: u64 = 7\n$body") == "accepted"
+    assert refusal("const X: u64 = 7\nnamespace demo\n$body") == "2:1 $message"
+    assert refusal("fn f() { }\nnamespace demo\n$body") == "2:1 $message"
+    assert refusal("const N: u64 = 1\nnamespace demo\n$body") == "2:1 $message"
+    assert refusal("namespace demo\nnamespace demo\n$body") == "2:1 $message"
+}
+
+test "source bytes are refused with a position" {
+    let bytes = std.bytes.Bytes.from_vec(std.bytes.of_str("fn main() { }\n// "))
+    assert decode(bytes)? == "fn main() { }\n// "
+    bytes.push_byte(0xc3)
+    bytes.push_byte('(')
+    let malformed = try decode(bytes)
+    assert malformed is .Err(SourceError { line: 2, column: 5, .. })
+    let large = try decode(std.bytes.Bytes.zeroed(SOURCE_LIMIT + 1))
+    assert large is .Err(SourceError { line: 1, column: 1, .. })
+}
+
+test "strings contain only escapes that official Blood accepts" {
+    assert tokenize("\"\\n\\r\\t\\0\\\\\\'\\\"\"")?.len() == 2
+    for escape in ["u{110000}", "u{}", "x41", "q", "$", "{"] {
+        assert refusal("fn main() {\n    f(\"a\\$escape\") }") == "2:9 unsupported escape in a string"
+    }
+}
+
+test "late refusals point at the expression" {
+    assert refusal("fn main() -> u8 {\n    256\n}") == "2:5 the number 256 does not fit in u8"
+    assert refusal("fn main(b: bool) -> u8 {\n    if b { 1 } else if !b {\n        2 + 256\n    } else { 3 }\n}") == "3:13 the number 256 does not fit in u8"
+    assert refusal("fn main() -> u64 {\n    1 + 7 / (3 - 3)\n}") == "2:14 this divisor is always zero"
+    assert refusal("fn main(x: u64) -> u8 {\n    let y = x\n    y + 1\n}") == "3:5 expected u8, found u64"
+    assert refusal("fn main(x: u64) -> u8 {\n    let y = x\n    while x > 1 { y -= 1 }\n}") == "3:5 expected u8, found ()"
+    assert refusal("fn main(x: u64) {\n    x / 2\n}") == "2:5 expected (), found u64"
+}
+
+test "loops respect the limit for variables in scope" {
+    let binding = "let a: u64 = 0;"
+    let after = " for i in 0..1 { } }"
+    assert refusal(repeated("fn main() { ", binding, "", "", after, 1020)) == "accepted"
+    assert refusal(repeated("fn main() { ", binding, "", "", after, 1021)).ends_with(" too many variables are in scope")
+}
+
+test "refusals name the position" {
+    assert refusal("fn main() -> u64 { x }") == "1:20 unknown name `x`"
+    assert refusal("fn main() -> u64 {\n    let x = 5\n    x\n}") == "2:13 give the number a type, for example `let x: u64 = 5`"
+    assert refusal("fn main(x: u64) {\n    x = 1\n}") == "2:5 `x` cannot be assigned"
+    assert refusal("struct A { }") == "1:1 unsupported declaration; use fn or const"
+    assert refusal("fn main(x: u64) -> u64 { x / 0 }") == "1:30 this divisor is always zero"
+    assert refusal("fn main(x: u64) -> u64 { x % (4 - (2 << 1)) }") == "1:30 this divisor is always zero"
+}
+
+test "unsupported and unsafe input is refused" {
+    let sources = [
+        "fn main() needs { std.sys.Fs } { }"
+        "fn main(x: i32) { }"
+        "fn main(x: u64) -> u8 { x }"
+        "fn main(x: u8) -> u8 { x + 256 }"
+        "fn main() -> u64 { 18446744073709551616 }"
+        "fn main(x: u64) -> bool { x < 1 < 2 }"
+        "fn main(x: u64) { break }"
+        "fn main(x: u64) -> u64 { if x > 1 { 2 } }"
+        "fn main(ctx: [u8]) -> u64 { ctx[0..1].len() }"
+        "fn main(ctx: [u8]) {\n    ctx[0] = 1\n}"
+        "fn main() -> str { \"\" }"
+        "fn main() { main("
+        "fn main() -> u64 { 3 < 5 }"
+        "fn f() { }\nfn f() { }"
+        "fn main(a: u64, a: u64) { }"
+        "fn main() { \u{0} }"
+    ]
+    for source in sources {
+        assert refusal(source) != "accepted"
+    }
+}
+
+test "long operator chains are refused before they exhaust the host stack" {
+    let source = std.bytes.Bytes.new()
+    source.push_str("fn main() -> u64 { 0")
+    for _ in 0..100_000 { source.push_str("+1") }
+    source.push_str(" }")
+    let result = try lower(source.to_str()?)
+    assert result is .Err(_)
+}
+
+test "mutated sources are compiled or refused but never trap" (seed: u64) {
+    let source = """
+        namespace demo
+        const LIMIT: u64 = 0x1f
+        fn main(ctx: [u8], n: u64) -> u64 {
+            let total: u64 = 0
+            for i in 0..=n % LIMIT {
+                if i == 3 || ctx.len() <= i { continue }
+                total += helper(ctx[i], !(i > 7) && true)
+                while total > 90 { total /= 2; break }
+            }
+            loop { return total }
+        }
+        priv fn helper(b: u8, flag: bool) -> u64 { if flag { b.to_u64() } else { ~b.to_u64() >> 60 } }
+        """
+    let parts = "(){}[]=.,:;!&|<>+-*/%    01234567890u8'\"\nifletforfnloopwhile"
+    let state = seed * 7919 + 88172645463325252
+    let accepted: u64 = 0
+    for round in 0..2000 {
+        let bytes = std.bytes.of_str(source)
+        for _ in 0..=round % 3 {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            let at = (state >> 9) % bytes.len()
+            bytes[at] = parts.byte((state >> 33) % parts.len())
+        }
+        let text = std.bytes.Bytes.into_str_lossy(move std.bytes.Bytes.from_vec(move bytes))
+        match try lower(text) {
+            .Ok(module) => {
+                let image: Option<Image> = try module.image("main")
+                if image is .Some(_) { accepted += 1 }
+            }
+            .Err(e) => { assert e.line >= 1 && e.column >= 1 }
+        }
+    }
+    assert accepted > 20 && accepted < 2000
+}
+
+priv fn repeated(before: str, open: str, middle: str, close: str, after: str, count: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(before)
+    for _ in 0..count { out.push_str(open) }
+    out.push_str(middle)
+    for _ in 0..count { out.push_str(close) }
+    out.push_str(after)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+test "deep nesting is refused before it exhausts the host stack" {
+    let expected = "the code is nested too deeply"
+    assert refusal(repeated("fn main() -> u64 { ", "(", "1", ")", " }", 100_000)).ends_with(expected)
+    assert refusal(repeated("fn main() -> bool { ", "!", "true", "", " }", 100_000)).ends_with(expected)
+    assert refusal(repeated("fn main() { ", "if true { ", "", "}", " }", 50_000)).ends_with(expected)
+    assert refusal(repeated("fn main() { ", "loop { ", "break", "}", " }", 50_000)).ends_with(expected)
+    assert refusal(repeated("fn main() -> u64 { ", "(", "1", ")", " }", 40)) == "accepted"
+}
+
+test "too many parameters are refused" {
+    let out = std.bytes.Bytes.new()
+    for i in 0..50_000 { out.push_str("p$i: u8, ") }
+    let parameters = std.bytes.Bytes.into_str_lossy(move out)
+    assert refusal("fn main($parameters) { }").ends_with("a function takes at most 64 parameters")
+}
+
+test "names with many parts are refused" {
+    let expected = "this name has too many parts"
+    assert refusal(repeated("namespace a", ".a", "", "", "\nfn main() { }", 400_000)).ends_with(expected)
+    assert refusal(repeated("fn main() -> u64 { a", ".a", "", "", " }", 400_000)).ends_with(expected)
+}
+
+test "constants and limits can be converted" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = """
+                namespace demo
+                const MARK: u8 = 65
+                const WIDE: u64 = 0x1ff
+                fn main() -> u64 {
+                    MARK.to_u64() + demo.WIDE.to_u8().to_u64() + std.u64.MAX.to_u8().to_u64() + demo.MARK.to_u64()
+                }
+                """
+            assert outcome(source, [])? == .Returned(640)
+        }
+    }
+}
+
+test "fuel follows the size of the code" {
+    let small = lower("fn main() {\n    while true { }\n}")?.image("main")?
+    let source = repeated("fn main(x: u64) {\n    let y = x\n    while true {\n", "        y ^= 1\n", "", "", "    }\n}", 50_000)
+    let large = lower(source)?.image("main")?
+    let budget: u64 = 1_000_000_000
+    assert (small.fuel_for(budget) ?? 0) > 1_000_000
+    let few = large.fuel_for(budget) ?? 0
+    assert few > 0 && few < 1_000
+    assert (few + 1) * large.largest_function + WRAPPER_BYTES <= budget
+    assert large.fuel_for(1_000) is .None
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(large, 1, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([5], [], few)?.outcome == .Trapped(.Fuel)
+        }
+    }
+}
+
+priv fn assembles(p: Program) -> bool {
+    let image: Option<std.bytes.Bytes> = try assemble(p, 0)
+    image is .Some(_)
+}
+
+/// A program whose function 0 has one parameter and `extra` as its body.
+priv fn with_body(extra: Node) -> Program {
+    let p = Program.new()
+    let _ = p.add(.Lit(0))
+    let _ = p.add(.CndTerm(0))
+    let _ = p.add(.ArgNil)
+    let body = p.add(extra)
+    p.functions.push(Function { name: "main", arity: 1, locals: 1, body })
+    p
+}
+
+test "malformed programs are refused by the code generator" {
+    assert assembles(with_body(.Var(0)))
+    assert !assembles(with_body(.Var(1)))
+    assert !assembles(with_body(.Set(1, 0)))
+    assert !assembles(with_body(.CndTerm(0)))
+    assert !assembles(with_body(.ArgNil))
+    assert !assembles(with_body(.Ret(1)))
+    assert !assembles(with_body(.Ite(0, 0, 0)))
+    assert assembles(with_body(.Ite(1, 0, 0)))
+    assert !assembles(with_body(.Call(0, 2)))
+    assert !assembles(with_body(.Call(1, 2)))
+    assert !assembles(with_body(.Call(0, 0)))
+    let p = with_body(.Lit(1))
+    p.functions[0].locals = 0
+    assert !assembles(p)
+    p.functions[0].locals = 1
+    p.functions[0].body = 7
+    assert !assembles(p)
+    p.functions[0].body = 3
+    assert assembles(p)
+    p.sizes[3] = 9
+    assert !assembles(p)
+    p.sizes[3] = 10
+    p.nodes[3] = .Ret(3)
+    assert !assembles(p)
+}
+
+test "extreme sizes are refused instead of trapping" {
+    let p = with_body(.Lit(1))
+    p.functions[0].locals = std.u64.MAX
+    assert !assembles(p)
+    p.functions[0].arity = std.u64.MAX
+    assert !assembles(p)
+    let doubled = with_body(.Lit(1))
+    for _ in 0..80 {
+        let last = doubled.nodes.len() - 1
+        doubled.functions[0].body = doubled.add(.Seq(last, last))
+    }
+    assert doubled.is_well_formed()
+    assert !assembles(doubled)
+}
+
+test "the depth limit applies after the final type is known" {
+    let sum = repeated("", "+0", "", "", "", 333)
+    assert refusal("fn main() -> u8 { 1$sum }") == "accepted"
+    assert refusal("fn main() -> u8 { 1$sum+0 }").ends_with("this function has an expression with too many operators")
+}
+
+test "addresses must stay below the 47-bit limit" {
+    let limit: u64 = 1 << 47
+    assert is_user_range(limit - 4096, 4096)
+    assert is_user_range(0, limit)
+    assert !is_user_range(limit - 4095, 4096)
+    assert !is_user_range(limit + 1, 0)
+    assert !is_user_range(1 << 56, 4096)
+    assert !is_user_range(std.u64.MAX, std.u64.MAX)
+}
+
+test "the host stack is found in the thread's own memory" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower("fn main() { }")?.image("main")?, 1, STACK_LIMIT)?
+            defer release(move loaded)?
+            let pointer = Code.stack_pointer(loaded.stubs + STACK_POINTER_STUB)
+            assert pointer % 8 == 0
+            assert pointer > PAGE
+            assert is_user_range(pointer, PAGE)
+            assert pointer < loaded.stack || pointer >= loaded.stack + loaded.stack_bytes
+        }
+    }
+}
+
+test "tests and strings are refused" {
+    let message = "unsupported declaration; use fn or const"
+    assert refusal("fn main() { }\ntest \"a\" { assert f(\"b\") }") == "2:1 $message"
+    assert refusal("fn main() { }\ntest \"a\" { let = }") == "2:1 $message"
+    assert refusal("fn main() { \"a\" }") == "1:13 expected an expression"
+    assert refusal("fn main() { let _ = \"$${1u64}\" }").ends_with("string interpolation is not supported")
+    assert refusal("fn main() { let x = 1u64; let s = \"$$x\" }").ends_with("string interpolation is not supported")
+    assert refusal("fn main() { let s = \"b\\\nc\" }").ends_with("unterminated string")
+    assert refusal("fn main() { let s = \"\\\0\" }").ends_with("a source file cannot contain zero bytes")
+    assert tokenize("\"$$$$x costs 5$$ or 5 $$\"")?.len() == 2
+}
+
+test "programs with too many nodes are refused" {
+    let sum = repeated("x = 0", "+0", "", "", "", 250)
+    let sums = repeated("", "$sum;", "", "", "", 1_900)
+    assert refusal("fn main() -> u8 { let x: u8 = 0;$sums x }").ends_with("the program is too large from here on")
+    let largest: u64 = 0
+    for count in 1_390..1_397 {
+        let fewer = repeated("", "$sum;", "", "", "", count)
+        let module: Option<Module> = try lower("fn main() -> u8 { let x: u8 = 0;$fewer x }")
+        if module is .Some(m) { largest = larger(largest, m.program.nodes.len()) }
+    }
+    assert largest > NODE_LIMIT - 2_000 && largest <= NODE_LIMIT
+}
+
+test "long operator chains stop early" {
+    let sum = repeated("", "+0", "", "", "", 400_000)
+    assert refusal("fn main(b: u8) -> u8 { b$sum }").ends_with("this expression has too many operators")
+    let casts = repeated("", ".to_u64().to_u8()", "", "", "", 50_000)
+    assert refusal("fn main(b: u8) -> u8 { b$casts }").ends_with("this expression has too many operators")
+}
+
+test "functions without a result return zero" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for body in ["let _ = x", "let _ = x\n    return", "return if true { let _ = x } else { }", "return f(x)", "if x > 1 { return if x > 2 { let _ = x } }", "let y = x\n    y += 1", "f(x)", "if x > 1 { let _ = x }", "while x > 50 { }"] {
+                assert outcome("fn main(x: u64) {\n    $body\n}\nfn f(x: u64) { let _ = x }", [42])? == .Returned(0)
+            }
+            assert outcome("fn main(x: u64) { let _ = x + 1 }", [std.u64.MAX])? == .Trapped(.Overflow)
+        }
+    }
+}
+
+test "a second context is refused" {
+    assert refusal("fn main(a: [u8], b: [u8]) -> bool { a[0] == b[0] }") == "1:18 a function takes at most one `[u8]` parameter"
+    assert refusal("fn main(n: u64, a: [u8], m: u64) -> u8 { f(a) }\nfn f(b: [u8]) -> u8 { b[0] }") == "accepted"
+}
+
+test "a trailing comma needs an argument" {
+    let f = "fn f() -> u64 { 7 }\nfn g(x: u64) -> u64 { x }\n"
+    assert refusal("${f}fn main() -> u64 { f() + g(1,) }") == "accepted"
+    assert refusal("${f}fn main() -> u64 { f(,) }") == "3:22 expected `)`"
+    assert refusal("${f}fn main() -> u64 { g(,) }") != "accepted"
+    assert refusal("fn main(,) { }") != "accepted"
+}
+
+test "long shared prefixes and many names stay cheap" {
+    let long = repeated("", "a", "", "", "", 400_000)
+    let uses = repeated("", "    n ^= X;\n", "", "", "", 40_000)
+    assert refusal("namespace $long\nconst X: u64 = 1\nfn main() -> u64 {\n    let n: u64 = 0\n$uses    n\n}") == "accepted"
+    let out = std.bytes.Bytes.new()
+    for i in 0..60_000 { out.push_str("fn f$i() { }\n") }
+    out.push_str("fn main() { f59999() }\n")
+    let many = std.bytes.Bytes.into_str_lossy(move out)
+    assert refusal(many) == "accepted"
+    assert refusal("${many}fn f31() { }\n") == "60002:4 this function is declared twice"
+}
+
+test "the stack limit counts arguments" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let image = lower("fn main(a: u64, b: u64, c: u64) { }")?.image("main")?
+            assert image.frame == 2
+            let over: Option<Loaded> = try load(image, 67_108_862, STACK_LIMIT)
+            match move over {
+                .Some(loaded) => {
+                    release(move loaded)?
+                    assert false
+                }
+                .None => { }
+            }
+            let huge: Option<Loaded> = try load(image, std.u64.MAX, STACK_LIMIT)
+            match move huge {
+                .Some(loaded) => {
+                    release(move loaded)?
+                    assert false
+                }
+                .None => { }
+            }
+            let unbounded: Option<Loaded> = try load(image, 67_108_862, std.u64.MAX)
+            match move unbounded {
+                .Some(loaded) => {
+                    release(move loaded)?
+                    assert false
+                }
+                .None => { }
+            }
+            let loaded = load(image, 67_108_861, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([1, 2, 3], [], 1)?.outcome == .Returned(0)
+            let tight: Option<Loaded> = try load(image, 10, 8 * (3 + 2 * 11) - 1)
+            match move tight {
+                .Some(loaded) => {
+                    release(move loaded)?
+                    assert false
+                }
+                .None => { }
+            }
+            let exact = load(image, 10, 8 * (3 + 2 * 11))?
+            defer release(move exact)?
+            assert exact.run([1, 2, 3], [], 1)?.outcome == .Returned(0)
+        }
+    }
+}
+
+test "divisors are checked in their final type" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            assert outcome("fn main() -> u8 { 1 / (128 - ((128 << 1) >> 1)) }", [])? == .Returned(0)
+            assert outcome("fn main(x: u8) -> u8 { x / (128 - ((128 << 1) >> 1)) }", [128])? == .Returned(1)
+            assert outcome("fn main(x: u64) -> u64 { x / (if x > 2 { 0 } else { 0 }) }", [3])? == .Trapped(.DivisionByZero)
+        }
+    }
+    for divisor in ["0", "(5 - 5)", "~18446744073709551615u64", "(8 & 7)", "(2 << 63)", "(3 / 4)", "(4 % 4)"] {
+        assert refusal("fn main(x: u64) -> u64 { x / $divisor }").ends_with("this divisor is always zero")
+    }
+    for divisor in ["Z", "(Z + 0)", "0u8.to_u64()", "~std.u64.MAX", "std.u64.MIN", "(1 << 64)", "256u64.to_u8().to_u64()"] {
+        assert refusal("const Z: u64 = 0\nfn main(x: u64) -> u64 { x / $divisor }") == "accepted"
+    }
+    assert refusal("fn main() -> u8 { 1 / (128 << 1) }").ends_with("this divisor is always zero")
+    assert refusal("fn main(x: u8) -> u8 { x / (128 << 1) }").ends_with("this divisor is always zero")
+    assert refusal("fn main() -> u64 { 1 / (2 - 2) }").ends_with("this divisor is always zero")
+}
+
+test "break and continue in a while condition belong to that loop" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let inner = """
+                fn main(x: u64) -> u64 {
+                    let n: u64 = 0
+                    loop {
+                        n += 1
+                        if n > 5 { return 99 }
+                        while (if x > 2 { break } else { true }) { n += 10 }
+                        n += 100
+                    }
+                }
+                """
+            assert outcome(inner, [3])? == .Returned(99)
+            assert outcome("fn main(x: u64) -> u64 {\n    let n = x\n    while (if n > 5 { break } else { true }) { n += 1 }\n    n\n}", [3])? == .Returned(6)
+            assert outcome("fn main(x: u64) {\n    while (if x > 2 { continue } else { false }) { }\n}", [3])? == .Trapped(.Fuel)
+        }
+    }
+    assert refusal("fn main() -> u64 { loop { while (if true { break } else { true }) { } }; 7 }") == "1:20 a `loop` needs a `break` or `return`"
+}
+
+test "constants, casts, shadowing and calls" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = """
+                namespace demo.app
+                const BASE: u64 = 0x10
+                const MARK: u8 = 'a'
+
+                pub fn main(x: u8) -> u64 {
+                    let y = x.to_u64() + BASE;
+                    let y = helper(y, x == MARK)
+                    demo.app.helper(y, false)
+                }
+
+                priv fn helper(value: u64, double: bool,) -> u64 {
+                    if double { return value * 2 }
+                    value + 1
+                }
+                """
+            assert outcome(source, [97])? == .Returned(227)
+            assert outcome(source, [98])? == .Returned(116)
+        }
+    }
+}

@@ -1,0 +1,1049 @@
+namespace jit_blood
+
+/// Types of the supported subset. `Literal` is a number whose type is still open and
+/// `Choice` one that depends on an `if`. `Never` marks code that does not continue.
+@derive(Copy, Eq)
+pub enum Type { U64, U8, Bool, Context, Unit, Literal, Choice, Never }
+
+priv fn Type.is_open(t: Type) -> bool { t == .Literal || t == .Choice }
+
+pub fn Type.name(t: Type) -> str {
+    match t {
+        .U64 => "u64"
+        .U8 => "u8"
+        .Bool => "bool"
+        .Context => "[u8]"
+        .Unit => "()"
+        .Literal | .Choice => "an untyped number"
+        .Never => "no value"
+    }
+}
+
+@derive(Copy)
+priv struct Value {
+    node: u64
+    ty: Type
+    /// Where the expression starts in the source.
+    from: u64
+}
+
+/// Where an untyped number or operator starts, whose type is settled later.
+@derive(Copy)
+priv struct Place { node: u64, from: u64 }
+
+priv struct Signature {
+    name: str
+    params: Vec<Type>
+    result: Type
+    /// Token index of the body's opening brace.
+    body: u64
+    param_names: Vec<str>
+    /// Blood may start a program here, so no function may call it.
+    is_root: bool
+}
+
+priv struct Binding { name: str, slot: u64, ty: Type, mutable: bool }
+
+@derive(Copy)
+priv struct Constant { ty: Type, value: u64 }
+
+/// A lowered source file. Parameter and result types are kept for the host.
+pub struct Module {
+    priv program: Program
+    priv parameters: Vec<Vec<Type>>
+    priv results: Vec<Type>
+}
+
+priv struct Parser {
+    source: str
+    tokens: Vec<Token>
+    at: u64
+    /// Name of the file's namespace with a trailing dot, or empty.
+    prefix: str
+    signatures: Vec<Signature>
+    constants: Vec<Constant>
+    function_names: NameTable
+    constant_names: NameTable
+    program: Program
+    bindings: Vec<Binding>
+    slots: u64
+    result: Type
+    /// One entry per enclosing loop, true once a `break` targets it.
+    loops: Vec<bool>
+    /// Number of `return` statements read so far.
+    returns: u64
+    angles: Angles
+    nesting: u64
+    /// Untyped nodes of the current statement in the order of their creation.
+    places: Vec<Place>
+}
+
+/// Longest accepted source in bytes.
+pub const SOURCE_LIMIT: u64 = 1_048_576
+const PARAMETER_LIMIT: u64 = 64
+const NAME_PARTS_LIMIT: u64 = 16
+const NESTING_LIMIT: u64 = 128
+const SCOPE_LIMIT: u64 = 1024
+/// Nodes in the arena, which bounds the memory for lowering and code generation.
+const NODE_LIMIT: u64 = 2_097_152
+
+priv fn Parser.token(p: Parser) -> Token { p.tokens[p.at] }
+
+priv fn Parser.after(p: Parser, distance: u64) -> Token {
+    let i = p.at + distance
+    if i < p.tokens.len() { p.tokens[i] } else { p.tokens[p.tokens.len() - 1] }
+}
+
+priv fn Parser.text(p: Parser, t: Token) -> str { p.source[t.from..t.to] }
+
+priv fn Parser.is_text(p: Parser, t: Token, text: str) -> bool {
+    (t.kind == .Symbol || t.kind == .Name) && p.source[t.from..t.to] == text
+}
+
+priv fn Parser.sees(p: Parser, text: str) -> bool { p.is_text(p.token(), text) }
+
+priv fn Parser.error(p: Parser, message: str) -> SourceError { error_at(p.source, p.token().from, message) }
+
+/// An error about the token that was just read.
+priv fn Parser.value_error(p: Parser, message: str) -> SourceError {
+    let last = if p.at == 0 { 0 } else { p.at - 1 }
+    error_at(p.source, p.tokens[last].from, message)
+}
+
+priv fn Parser.take(mut p: Parser, text: str) -> bool {
+    if p.sees(text) {
+        p.at += 1
+        true
+    } else {
+        false
+    }
+}
+
+priv fn Parser.expect(mut p: Parser, text: str) fails { SourceError } {
+    if !p.take(text) { fail p.error("expected `$text`") }
+}
+
+const KEYWORDS: [str; 46] = ["_", "errdefer", "with_timeout", "fn", "let", "if", "else", "while", "for", "in", "loop", "match", "return", "break", "continue", "true", "false", "pub", "priv", "const", "test", "namespace", "struct", "enum", "trait", "impl", "type", "service", "layer", "provide", "needs", "fails", "fail", "defer", "move", "mut", "is", "assert", "ensures", "recur", "region", "requires", "scope", "self", "Self", "try"]
+
+priv fn Parser.name(mut p: Parser) -> str fails { SourceError } {
+    let t = p.token()
+    if t.kind != .Name { fail p.error("expected a name") }
+    let name = p.text(t).clone()
+    for word in KEYWORDS {
+        if name == word { fail p.error("`$name` is a keyword or an unsupported construct") }
+    }
+    p.at += 1
+    name
+}
+
+/// A name to bind, or an empty one for `_`, which no expression can find.
+priv fn Parser.pattern(mut p: Parser) -> str fails { SourceError } { if p.take("_") { "" } else { p.name()? } }
+
+priv fn Parser.type_name(mut p: Parser) -> Type fails { SourceError } {
+    if p.take("[") {
+        if !p.take("u8") { fail p.error("the only supported slice type is `[u8]`") }
+        p.expect("]")?
+        return .Context
+    }
+    if p.take("u64") { return .U64 }
+    if p.take("u8") { return .U8 }
+    if p.take("bool") { return .Bool }
+    fail p.error("unsupported type; use u64, u8, bool or [u8]")
+}
+
+/// Skips a `{ ... }` group. Its content is checked when the body is compiled.
+priv fn Parser.skip_block(mut p: Parser) fails { SourceError } {
+    p.expect("{")?
+    let depth: u64 = 1
+    while depth > 0 {
+        if p.token().kind == .End { fail p.error("missing `}`") }
+        if p.sees("{") { depth += 1 }
+        if p.sees("}") { depth -= 1 }
+        p.at += 1
+    }
+}
+
+priv fn Parser.qualified_name(mut p: Parser) -> str fails { SourceError } {
+    let name = p.name()?
+    let parts: u64 = 1
+    while p.take(".") {
+        let part = p.name()?
+        name = "$name.$part"
+        parts += 1
+        if parts > NAME_PARTS_LIMIT { fail p.value_error("this name has too many parts") }
+    }
+    name
+}
+
+priv fn Parser.declare(mut p: Parser, is_private: bool) fails { SourceError } {
+    let start = p.token()
+    let name = p.name()?
+    p.expect("(")?
+    let params: Vec<Type> = []
+    let names: Vec<str> = []
+    while !p.sees(")") {
+        let at = p.token()
+        let param = p.pattern()?
+        for other in names {
+            if other == param && param != "" { fail error_at(p.source, at.from, "`$param` is declared twice") }
+        }
+        if params.len() == PARAMETER_LIMIT { fail error_at(p.source, at.from, "a function takes at most $PARAMETER_LIMIT parameters") }
+        p.expect(":")?
+        let ty = p.type_name()?
+        if ty == .Context && params.contains(ty) { fail error_at(p.source, at.from, "a function takes at most one `[u8]` parameter") }
+        params.push(ty)
+        names.push(param)
+        if !p.take(",") { break }
+    }
+    p.expect(")")?
+    let result = if p.take("->") { p.type_name()? } else { Type.Unit }
+    if result == .Context { fail p.error("functions cannot return the context") }
+    if !p.sees("{") { fail p.error("expected `{`; needs, fails and contracts are not supported") }
+    let body = p.at
+    p.skip_block()?
+    p.function_names.add(name, start.from)
+    let is_root = name == "main" && params.is_empty() && !is_private
+    p.signatures.push(Signature { name, params, result, body, param_names: names, is_root })
+}
+
+priv fn Parser.declare_constant(mut p: Parser) fails { SourceError } {
+    let at = p.token()
+    let name = p.name()?
+    p.expect(":")?
+    let ty = p.type_name()?
+    p.expect("=")?
+    let t = p.token()
+    let value: u64 = 0
+    if ty == .Bool && (p.sees("true") || p.sees("false")) {
+        value = if p.sees("true") { 1 } else { 0 }
+        p.at += 1
+    } else if (ty == .U64 || ty == .U8) && (t.kind == .Number || t.kind == .Char) {
+        let literal = p.literal()?
+        let _ = p.unify(literal, ty)?
+        value = t.value
+    } else {
+        fail p.error("a constant needs a literal value")
+    }
+    if !p.token().first_on_line { fail p.error("a constant needs a single literal value") }
+    p.constant_names.add(name, at.from)
+    p.constants.push(Constant { ty, value })
+}
+
+/// Collects every declaration before any body is compiled, so calls may point forward.
+priv fn Parser.collect(mut p: Parser) fails { SourceError } {
+    let is_first = true
+    while p.token().kind != .End {
+        if !p.token().first_on_line { fail p.error("each declaration starts on its own line") }
+        while p.token().kind == .Doc { p.at += 1 }
+        if p.sees("namespace") {
+            if !is_first { fail p.error("only one namespace at the start of the file is supported") }
+            p.at += 1
+            if p.sees("std") { fail p.error("the namespace `std` belongs to the standard library") }
+            p.prefix = "${p.qualified_name()?}."
+        } else {
+            let is_private = p.take("priv")
+            if (is_private || p.take("pub")) && p.token().first_on_line { fail p.error("this belongs on the line above") }
+            if p.take("fn") {
+                p.declare(is_private)?
+            } else if p.take("const") {
+                p.declare_constant()?
+            } else {
+                fail p.error("unsupported declaration; use fn or const")
+            }
+        }
+        is_first = false
+    }
+    if p.function_names.seal() is .Some(from) { fail error_at(p.source, from, "this function is declared twice") }
+    if p.constant_names.seal() is .Some(from) { fail error_at(p.source, from, "this constant is declared twice") }
+    if p.constant_names.shared(p.function_names) is .Some(from) { fail error_at(p.source, from, "a function and a constant have the same name") }
+}
+
+priv fn Parser.add(mut p: Parser, node: Node, ty: Type) -> Value {
+    Value { node: p.program.add(node), ty, from: p.tokens[if p.at == 0 { 0 } else { p.at - 1 }].from }
+}
+
+/// An error about a value.
+priv fn Parser.error_in(p: Parser, v: Value, message: str) -> SourceError { error_at(p.source, v.from, message) }
+
+/// The place of an untyped node, or `other` if it has none.
+priv fn Parser.place(p: Parser, node: u64, other: u64) -> u64 {
+    let low: u64 = 0
+    let high = p.places.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        if p.places[middle].node < node { low = middle + 1 } else { high = middle }
+    }
+    if low < p.places.len() && p.places[low].node == node { p.places[low].from } else { other }
+}
+
+priv fn Parser.unit(mut p: Parser) -> Value { p.add(.Lit(0), .Unit) }
+
+/// Gives `v` the type `expected` or refuses.
+priv fn Parser.unify(mut p: Parser, v: Value, expected: Type) -> Value fails { SourceError } {
+    if v.ty == expected || v.ty == .Never { return Value { node: v.node, ty: expected, from: v.from } }
+    if v.ty.is_open() && (expected == .U64 || expected == .U8) {
+        if p.program.depths[v.node] > DEPTH_LIMIT { fail p.error_in(v, "this expression has too many operators") }
+        return Value { node: p.settle(v.node, expected, v.from)?, ty: expected, from: v.from }
+    }
+    fail p.error_in(v, "expected ${expected.name()}, found ${v.ty.name()}")
+}
+
+/// Rebuilds an expression of untyped numbers with the operators of `ty`. Branches that
+/// leave the expression stay as they are.
+priv fn Parser.settle(mut p: Parser, node: u64, ty: Type, from: u64) -> u64 fails { SourceError } {
+    let place = p.place(node, from)
+    match p.program.nodes[node] {
+        .Lit(value) => {
+            if ty == .U8 && value > 255 { fail error_at(p.source, place, "the number $value does not fit in u8") }
+            node
+        }
+        .Bin(op, x, y) => {
+            p.check_size()?
+            let left = p.settle(x, ty, place)?
+            let right = p.settle(y, ty, place)?
+            p.check_divisor(op, right, p.place(y, place))?
+            if ty == .U8 { p.apply_byte(op, left, right).node } else { p.program.add(.Bin(op, left, right)) }
+        }
+        .Ite(c, x, y) => {
+            let then = p.settle(x, ty, place)?
+            let otherwise = p.settle(y, ty, place)?
+            p.program.add(.Ite(c, then, otherwise))
+        }
+        .Seq(x, y) => {
+            let last = p.settle(y, ty, place)?
+            p.program.add(.Seq(x, last))
+        }
+        _ => node
+    }
+}
+
+/// The official compiler refuses divisors that fold to zero. It folds operators on written
+/// numbers, but no named constants and no conversions. Operands need their final type.
+priv fn Parser.check_divisor(p: Parser, op: BinOp, divisor: u64, from: u64) fails { SourceError } {
+    if (op == .Div || op == .Rem) && p.program.constants[divisor] is .Some(0) { fail error_at(p.source, from, "this divisor is always zero") }
+}
+
+/// Settles both operands on one type. Blood types numbers in an `if` from the outside or from
+/// a left operand, but not from a right one.
+priv fn Parser.same_type(mut p: Parser, x: Value, y: Value) -> (Value, Value) fails { SourceError } {
+    if x.ty.is_open() && y.ty.is_open() {
+        let ty: Type = if x.ty == y.ty { x.ty } else { .Choice }
+        return (Value { node: x.node, ty, from: x.from }, Value { node: y.node, ty, from: y.from })
+    }
+    if x.ty == .Choice { fail p.error_in(x, "give the numbers in this `if` a type, for example 5u64") }
+    if x.ty == .Literal { return (p.unify(x, y.ty)?, y) }
+    if y.ty.is_open() { return (x, p.unify(y, x.ty)?) }
+    if x.ty != y.ty { fail p.error_in(y, "operands differ: ${x.ty.name()} and ${y.ty.name()}") }
+    (x, y)
+}
+
+priv fn Parser.literal(mut p: Parser) -> Value fails { SourceError } {
+    let t = p.token()
+    p.at += 1
+    let ty = match t.suffix {
+        .Absent => Type.Literal
+        .U64 => Type.U64
+        .U8 => Type.U8
+    }
+    if ty == .U8 && t.value > 255 { fail error_at(p.source, t.from, "the number does not fit in u8") }
+    let v = p.add(.Lit(t.value), ty)
+    if ty == .Literal { p.places.push(Place { node: v.node, from: v.from }) }
+    v
+}
+
+/// Turns a boolean value into a branch condition without materializing comparisons.
+priv fn Parser.condition(mut p: Parser, v: Value) -> u64 {
+    match p.program.nodes[v.node] {
+        .Bin(.Compare(c), x, y) => p.program.add(.CndCompare(c, x, y))
+        .Ite(c, x, y) => {
+            let is_and = p.program.nodes[y] is .Lit(0) && p.program.nodes[x] is .Bin(.Compare(_), _, _)
+            if is_and {
+                let right = p.condition(Value { node: x, ty: .Bool, from: v.from })
+                p.program.add(.CndAnd(c, right))
+            } else {
+                p.program.add(.CndTerm(v.node))
+            }
+        }
+        _ => p.program.add(.CndTerm(v.node))
+    }
+}
+
+priv fn opposite(c: Cmp) -> Cmp {
+    match c {
+        .Equal => .NotEqual
+        .NotEqual => .Equal
+        .Less => .GreaterEqual
+        .LessEqual => .Greater
+        .Greater => .LessEqual
+        .GreaterEqual => .Less
+    }
+}
+
+priv fn Parser.enter(mut p: Parser) fails { SourceError } {
+    p.nesting += 1
+    if p.nesting > NESTING_LIMIT { fail p.error("the code is nested too deeply") }
+}
+
+priv fn Parser.find_binding(p: Parser, name: str) -> Option<u64> {
+    let i = p.bindings.len()
+    while i > 0 {
+        i -= 1
+        if p.bindings[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+priv fn Parser.call(mut p: Parser, name: str, at: Token) -> Value fails { SourceError } {
+    let .Some(function) = p.function_names.find(name) else { fail error_at(p.source, at.from, "unknown function `$name`") }
+    if p.signatures[function].is_root { fail error_at(p.source, at.from, "a `main` without parameters starts the program and cannot be called unless it is `priv`") }
+    p.expect("(")?
+    let count = p.signatures[function].params.len()
+    let values: Vec<u64> = []
+    let outer = p.angles
+    p.angles = .Absent
+    for i in 0..count {
+        let expected = p.signatures[function].params[i]
+        if expected == .Context {
+            let argument = p.name()?
+            let found = p.find_binding(argument)
+            let is_context = if found is .Some(b) { p.bindings[b].ty == .Context } else { false }
+            if !is_context { fail p.error("pass the `[u8]` parameter itself as the argument") }
+        } else {
+            let argument = p.expression(0)?
+            if argument.ty == .Never { fail p.error_in(argument, "an argument must have a value") }
+            let v = p.unify(argument, expected)?
+            values.push(v.node)
+        }
+        if i + 1 < count { p.expect(",")? }
+        if p.angles == .InThisArgument { p.angles = .InAnEarlierArgument }
+    }
+    p.angles = outer
+    if count > 0 { let _ = p.take(",") }
+    p.expect(")")?
+    let list = p.program.add(.ArgNil)
+    let i = values.len()
+    while i > 0 {
+        i -= 1
+        list = p.program.add(.ArgCons(values[i], list))
+    }
+    let result = p.signatures[function].result
+    p.add(.Call(function, list), result)
+}
+
+/// A declared constant or a limit from `std`, with or without the file's namespace.
+priv fn Parser.constant(p: Parser, name: str) -> Option<Constant> {
+    if name == "std.u64.MAX" { return .Some(Constant { ty: .U64, value: std.u64.MAX }) }
+    if name == "std.u64.MIN" { return .Some(Constant { ty: .U64, value: 0 }) }
+    if name == "std.u8.MAX" { return .Some(Constant { ty: .U8, value: 255 }) }
+    if name == "std.u8.MIN" { return .Some(Constant { ty: .U8, value: 0 }) }
+    match p.constant_names.find(p.local_name(name)) {
+        .Some(i) => .Some(p.constants[i])
+        .None => .None
+    }
+}
+
+priv fn Parser.local_name(p: Parser, name: str) -> str {
+    if p.prefix != "" && name.starts_with(p.prefix) { name[p.prefix.len()..name.len()].clone() } else { name.clone() }
+}
+
+/// A name in expression position: a local, a constant or a call. A constant ends the name,
+/// so that `LIMIT.to_u8()` converts it.
+priv fn Parser.named(mut p: Parser) -> Value fails { SourceError } {
+    let start = p.token()
+    let name = p.name()?
+    if p.find_binding(name) is .Some(b) {
+        let ty = p.bindings[b].ty
+        let slot = p.bindings[b].slot
+        if ty == .Context { return p.context_use()? }
+        return p.add(.Var(slot), ty)
+    }
+    let parts: u64 = 1
+    loop {
+        if p.constant(name) is .Some(c) {
+            let written = p.program.add(.Lit(c.value))
+            return Value { node: p.program.unfolded(written), ty: c.ty, from: start.from }
+        }
+        if !p.sees(".") || p.token().first_on_line { break }
+        p.at += 1
+        let part = p.name()?
+        name = "$name.$part"
+        parts += 1
+        if parts > NAME_PARTS_LIMIT { fail p.value_error("this name has too many parts") }
+    }
+    if p.sees("(") && !p.token().first_on_line { return p.call(p.local_name(name), start)? }
+    fail error_at(p.source, start.from, "unknown name `$name`")
+}
+
+/// The context supports exactly `ctx.len()` and `ctx[i]`.
+priv fn Parser.context_use(mut p: Parser) -> Value fails { SourceError } {
+    if p.token().first_on_line { fail p.error("use the context as `ctx.len()` or `ctx[i]`") }
+    if p.take(".") {
+        if !p.take("len") { fail p.error("the context only supports `len()` and indexing") }
+        if p.token().first_on_line { fail p.error("this belongs on the line above") }
+        p.expect("(")?
+        p.expect(")")?
+        return p.add(.CtxLen, .U64)
+    }
+    if p.take("[") {
+        let index = p.expression(0)?
+        if index.ty == .Never { fail p.error_in(index, "an index must have a value") }
+        let i = p.unify(index, .U64)?
+        if !p.sees("]") { fail p.error("expected `]`; ranges of the context are not supported") }
+        p.at += 1
+        return p.add(.CtxAt(i.node), .U8)
+    }
+    fail p.error("use the context as `ctx.len()` or `ctx[i]`")
+}
+
+priv fn Parser.primary(mut p: Parser) -> Value fails { SourceError } {
+    let t = p.token()
+    if t.kind == .Number || t.kind == .Char { return p.literal()? }
+    if p.take("true") { return p.add(.Lit(1), .Bool) }
+    if p.take("false") { return p.add(.Lit(0), .Bool) }
+    if p.take("(") {
+        let outer = p.angles
+        p.angles = .Absent
+        let v = p.expression(0)?
+        p.expect(")")?
+        p.angles = outer
+        return v
+    }
+    if p.sees("if") { return p.branch()? }
+    if t.kind == .Name { return p.named()? }
+    fail p.error("expected an expression")
+}
+
+priv fn Parser.postfix(mut p: Parser) -> Value fails { SourceError } {
+    let v = p.primary()?
+    while p.sees(".") && !p.token().first_on_line {
+        p.at += 1
+        let method = p.name()?
+        if method != "to_u64" && method != "to_u8" { fail p.value_error("unsupported method `.$method()`") }
+        let source: Type = if method == "to_u64" { .U8 } else { .U64 }
+        if v.ty != source { fail p.error_in(v, "`.$method()` needs a ${source.name()} value") }
+        if p.token().first_on_line { fail p.error("this belongs on the line above") }
+        p.expect("(")?
+        p.expect(")")?
+        if method == "to_u64" {
+            v = Value { node: p.program.unfolded(v.node), ty: .U64, from: v.from }
+        } else {
+            let mask = p.program.add(.Lit(255))
+            let narrow = p.program.add(.Bin(.And, v.node, mask))
+            v = Value { node: p.program.unfolded(narrow), ty: .U8, from: v.from }
+        }
+        p.check_depth(v)?
+    }
+    if !p.token().first_on_line && (p.sees("[") || p.sees("(") || p.sees("?") || p.sees("{") && v.ty == .Never) {
+        fail p.error("unsupported expression")
+    }
+    v
+}
+
+priv fn Parser.unary(mut p: Parser) -> Value fails { SourceError } {
+    p.enter()?
+    let v = if p.take("!") {
+        let v = p.unary()?
+        if v.ty != .Bool { fail p.error_in(v, "`!` needs a bool") }
+        if p.program.nodes[v.node] is .Bin(.Compare(c), x, y) {
+            p.add(.Bin(.Compare(opposite(c)), x, y), .Bool)
+        } else {
+            let one = p.program.add(.Lit(1))
+            p.add(.Bin(.Xor, v.node, one), .Bool)
+        }
+    } else if p.take("~") {
+        let v = p.unary()?
+        if v.ty != .U64 && v.ty != .U8 { fail p.error_in(v, "`~` needs a u64 or u8") }
+        let ones = p.program.add(.Lit(if v.ty == .U8 { 255 } else { std.u64.MAX }))
+        p.add(.Bin(.Xor, v.node, ones), v.ty)
+    } else {
+        p.postfix()?
+    }
+    p.nesting -= 1
+    v
+}
+
+@derive(Copy)
+priv struct Operator { level: u64, op: Option<BinOp>, is_and: bool }
+
+/// Binding strength of a binary operator, from `||` at 1 to `*` at 9.
+priv fn Parser.operator(p: Parser) -> Option<Operator> {
+    let t = p.token()
+    if t.kind != .Symbol { return .None }
+    let text: view str = p.source[t.from..t.to]
+    let level: u64 = 0
+    let op: Option<BinOp> = .None
+    if text == "||" { return .Some(Operator { level: 1, op: .None, is_and: false }) }
+    if text == "&&" { return .Some(Operator { level: 2, op: .None, is_and: true }) }
+    if text == "==" { level = 3; op = .Some(.Compare(.Equal)) }
+    if text == "!=" { level = 3; op = .Some(.Compare(.NotEqual)) }
+    if text == "<" { level = 3; op = .Some(.Compare(.Less)) }
+    if text == "<=" { level = 3; op = .Some(.Compare(.LessEqual)) }
+    if text == ">" { level = 3; op = .Some(.Compare(.Greater)) }
+    if text == ">=" { level = 3; op = .Some(.Compare(.GreaterEqual)) }
+    if text == "|" { level = 4; op = .Some(.Or) }
+    if text == "^" { level = 5; op = .Some(.Xor) }
+    if text == "&" { level = 6; op = .Some(.And) }
+    if text == "<<" { level = 7; op = .Some(.Shl) }
+    if text == ">>" { level = 7; op = .Some(.Shr) }
+    if text == "+" { level = 8; op = .Some(.Add) }
+    if text == "-" { level = 8; op = .Some(.Sub) }
+    if text == "*" { level = 9; op = .Some(.Mul) }
+    if text == "/" { level = 9; op = .Some(.Div) }
+    if text == "%" { level = 9; op = .Some(.Rem) }
+    if level == 0 { .None } else { .Some(Operator { level, op, is_and: false }) }
+}
+
+/// Builds `u8` operators from 64-bit ones so that they trap for the same operands.
+/// Adding `2^64 - 256` overflows exactly when a sum or product exceeds 255, and
+/// shifting by `count + 56` traps exactly when the count is at least 8.
+priv fn Parser.apply_byte(mut p: Parser, op: BinOp, x: u64, y: u64) -> Value {
+    match op {
+        .Add | .Mul => {
+            let wide = p.program.add(.Bin(op, x, y))
+            let excess = p.program.add(.Lit(std.u64.MAX - 255))
+            let checked = p.program.add(.Bin(.Add, wide, excess))
+            p.add(.Bin(.Sub, checked, excess), .U8)
+        }
+        .Shl => {
+            let high = p.program.add(.Lit(56))
+            let count = p.program.add(.Bin(.Add, y, high))
+            let shifted = p.program.add(.Bin(.Shl, x, count))
+            p.add(.Bin(.Shr, shifted, high), .U8)
+        }
+        .Shr => {
+            let high = p.program.add(.Lit(56))
+            let count = p.program.add(.Bin(.Add, y, high))
+            let shifted = p.program.add(.Bin(.Shl, x, high))
+            p.add(.Bin(.Shr, shifted, count), .U8)
+        }
+        _ => p.add(.Bin(op, x, y), .U8)
+    }
+}
+
+/// Blood reads a left operand `ctx[i]` last: first `i`, then the right operand, then the
+/// bounds check. The order shows when both sides can trap or the right side returns.
+priv fn Parser.delays_left(p: Parser, x: Value, y: Value) -> bool {
+    if x.ty != .U8 || !(p.program.nodes[x.node] is .CtxAt(_)) { return false }
+    if p.program.constants[y.node] is .Some(_) { return false }
+    match p.program.nodes[y.node] {
+        .Lit(_) | .Var(_) | .CtxLen => false
+        _ => true
+    }
+}
+
+priv fn Parser.hidden_slot(mut p: Parser) -> u64 {
+    p.slots += 1
+    p.slots - 1
+}
+
+/// Applies an operator after checking operand types.
+priv fn Parser.apply(mut p: Parser, op: BinOp, left: Value, right: Value) -> Value fails { SourceError } {
+    if left.ty == .Never || right.ty == .Never { fail p.error_in(if left.ty == .Never { left } else { right }, "an operand must have a value") }
+    let (x, y) = p.same_type(left, right)?
+    if !x.ty.is_open() { p.check_divisor(op, y.node, right.from)? }
+    if p.delays_left(x, y) && p.program.nodes[x.node] is .CtxAt(index) {
+        let place = p.hidden_slot()
+        let operand = p.hidden_slot()
+        let first = p.program.add(.Set(place, index))
+        let second = p.program.add(.Set(operand, y.node))
+        let setup = p.program.add(.Seq(first, second))
+        let at = p.program.add(.Var(place))
+        let read = p.program.add(.CtxAt(at))
+        let settled = p.program.add(.Var(operand))
+        let v = p.combine(op, Value { node: read, ty: x.ty, from: x.from }, Value { node: settled, ty: y.ty, from: y.from })?
+        return p.add(.Seq(setup, v.node), v.ty)
+    }
+    p.combine(op, x, y)?
+}
+
+/// Builds the operator for operands of one type that are evaluated from left to right.
+priv fn Parser.combine(mut p: Parser, op: BinOp, x: Value, y: Value) -> Value fails { SourceError } {
+    if op is .Compare(c) {
+        if x.ty.is_open() { fail p.error_in(x, "give one side of the comparison a type, for example 5u64") }
+        let ordered = x.ty == .U64 || x.ty == .U8
+        let equality = c == .Equal || c == .NotEqual
+        if !(ordered || x.ty == .Bool && equality) { fail p.error_in(x, "cannot compare ${x.ty.name()} here") }
+        return p.add(.Bin(op, x.node, y.node), .Bool)
+    }
+    if x.ty == .U8 { return p.apply_byte(op, x.node, y.node) }
+    if x.ty != .U64 && !x.ty.is_open() { fail p.error_in(x, "arithmetic needs numbers, found ${x.ty.name()}") }
+    let v = p.add(.Bin(op, x.node, y.node), x.ty)
+    if x.ty.is_open() { p.places.push(Place { node: v.node, from: x.from }) }
+    v
+}
+
+/// Stops before nodes fill the memory. Every operator and every statement passes this check.
+priv fn Parser.check_size(p: Parser) fails { SourceError } {
+    if p.program.nodes.len() > NODE_LIMIT { fail p.value_error("the program is too large from here on") }
+}
+
+priv fn Parser.check_depth(p: Parser, v: Value) fails { SourceError } {
+    p.check_size()?
+    if p.program.depths[v.node] > DEPTH_LIMIT { fail p.error_in(v, "this expression has too many operators") }
+}
+
+/// Where the current list of arguments has a `<` after a name. Blood reads `g(a < b, c > (d))`
+/// as type arguments of `a`.
+@derive(Copy, Eq)
+priv enum Angles { Absent, InThisArgument, InAnEarlierArgument }
+
+/// Refuses an operator that Blood reads as something else at this place.
+priv fn Parser.check_operator(mut p: Parser) fails { SourceError } {
+    let t = p.token()
+    if p.sees("-") && t.first_on_line && !p.has_space_at(t.to) { fail p.error("a line that starts with `-` continues the line above only with a space after it") }
+    if p.sees("<") && p.at > 0 && p.tokens[p.at - 1].kind == .Name && p.angles == .Absent { p.angles = .InThisArgument }
+    if p.sees(">") && p.angles == .InAnEarlierArgument {
+        let next = p.after(1)
+        if p.source[next.from..next.to] == "(" { fail p.error("Blood reads this as type arguments; put the comparisons in parentheses") }
+    }
+}
+
+priv fn Parser.has_space_at(p: Parser, at: u64) -> bool {
+    if at == p.source.len() { return true }
+    let c = p.source.byte(at)
+    c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+/// Precedence climbing. `minimum` is the weakest operator level this call may consume.
+priv fn Parser.expression(mut p: Parser, minimum: u64) -> Value fails { SourceError } {
+    p.enter()?
+    let start = p.token().from
+    let left = p.unary()?
+    let compared = false
+    while p.operator() is .Some(o) {
+        if o.level < minimum { break }
+        p.check_operator()?
+        if o.level == 3 {
+            if compared { fail p.error("comparisons cannot be chained") }
+            compared = true
+        }
+        p.at += 1
+        let right = p.expression(o.level + 1)?
+        match o.op {
+            .Some(op) => { left = p.apply(op, left, right)? }
+            .None => {
+                if left.ty != .Bool || right.ty != .Bool { fail p.error_in(if left.ty == .Bool { right } else { left }, "`&&` and `||` need bool operands") }
+                let c = p.condition(left)
+                let fixed = p.program.add(.Lit(if o.is_and { 0 } else { 1 }))
+                left = if o.is_and { p.add(.Ite(c, right.node, fixed), .Bool) } else { p.add(.Ite(c, fixed, right.node), .Bool) }
+            }
+        }
+        left.from = start
+        p.check_depth(left)?
+    }
+    p.nesting -= 1
+    left.from = start
+    left
+}
+
+priv fn Parser.condition_header(mut p: Parser) -> u64 fails { SourceError } {
+    let v = p.expression(0)?
+    if v.ty != .Bool { fail p.error_in(v, "a condition must be a bool, found ${v.ty.name()}") }
+    p.condition(v)
+}
+
+priv fn Parser.branch(mut p: Parser) -> Value fails { SourceError } {
+    p.enter()?
+    p.expect("if")?
+    let c = p.condition_header()?
+    let x = p.block()?
+    let y = if p.take("else") {
+        if p.sees("if") { p.branch()? } else { p.block()? }
+    } else {
+        if x.ty != .Unit && x.ty != .Never { fail p.error_in(x, "an `if` with a value needs an `else`") }
+        p.unit()
+    }
+    p.nesting -= 1
+    let (x, y) = if x.ty == .Never || y.ty == .Never { (x, y) } else { p.same_type(x, y)? }
+    let ty = if x.ty == .Never { y.ty } else { x.ty }
+    p.add(.Ite(c, x.node, y.node), if ty.is_open() { .Choice } else { ty })
+}
+
+priv fn Parser.bind(mut p: Parser, name: str, ty: Type, mutable: bool) -> u64 fails { SourceError } {
+    if p.bindings.len() == SCOPE_LIMIT { fail p.value_error("too many variables are in scope") }
+    let slot = p.slots
+    p.slots += 1
+    p.bindings.push(Binding { name: name.clone(), slot, ty, mutable })
+    slot
+}
+
+priv fn Parser.let_statement(mut p: Parser) -> Value fails { SourceError } {
+    if p.take("_") {
+        p.expect("=")?
+        let v = p.expression(0)?
+        if v.ty.is_open() { fail p.error_in(v, "give the number a type, for example 5u64") }
+        return Value { node: v.node, ty: if v.ty == .Never { .Never } else { .Unit }, from: v.from }
+    }
+    let name = p.name()?
+    let declared: Option<Type> = .None
+    if p.take(":") { declared = .Some(p.type_name()?) }
+    p.expect("=")?
+    let v = p.expression(0)?
+    if v.ty == .Never || v.ty == .Unit { fail p.error_in(v, "a `let` needs a value") }
+    let ty = if declared is .Some(t) {
+        if t == .Context { fail p.error("the context cannot be stored in a local") }
+        t
+    } else {
+        if v.ty.is_open() { fail p.error_in(v, "give the number a type, for example `let $name: u64 = 5`") }
+        v.ty
+    }
+    let settled = p.unify(v, ty)?
+    let slot = p.bind(name, ty, true)?
+    p.add(.Set(slot, settled.node), .Unit)
+}
+
+priv fn Parser.while_statement(mut p: Parser) -> Value fails { SourceError } {
+    p.loops.push(false)
+    let c = p.condition_header()?
+    let (body, _) = p.loop_body()?
+    p.add(.Loop(c, body), .Unit)
+}
+
+/// Compiles the body of the innermost loop and tells whether a `break` leaves that loop.
+/// The caller registers the loop, because a `while` condition already belongs to it.
+priv fn Parser.loop_body(mut p: Parser) -> (u64, bool) fails { SourceError } {
+    let body = p.block()?
+    let breaks = p.loops.pop() ?? false
+    if body.ty != .Unit && body.ty != .Never { fail p.error_in(body, "a loop body has no value") }
+    (body.node, breaks)
+}
+
+priv fn Parser.loop_statement(mut p: Parser) -> Value fails { SourceError } {
+    p.loops.push(false)
+    let start = p.at - 1
+    let returns = p.returns
+    let (body, breaks) = p.loop_body()?
+    if !breaks && p.returns == returns { fail error_at(p.source, p.tokens[start].from, "a `loop` needs a `break` or `return`") }
+    let always = p.program.add(.Lit(1))
+    let c = p.program.add(.CndTerm(always))
+    p.add(.Loop(c, body), if breaks { .Unit } else { .Never })
+}
+
+/// `for` keeps its counter in a hidden slot, so `continue` still advances it.
+/// An inclusive range also records that it has reached its limit, so it can end at `std.u64.MAX`.
+priv fn Parser.for_statement(mut p: Parser) -> Value fails { SourceError } {
+    let name = p.pattern()?
+    p.expect("in")?
+    let from = p.expression(0)?
+    let inclusive = p.sees("..=")
+    if !p.take("..=") && !p.take("..") { fail p.error("only ranges like `a..b` can be iterated") }
+    let to = p.expression(0)?
+    if from.ty == .Never || to.ty == .Never { fail p.error_in(if from.ty == .Never { from } else { to }, "a range needs two values") }
+    if from.ty == .Choice || to.ty == .Choice { fail p.error_in(if from.ty == .Choice { from } else { to }, "give the numbers in this `if` a type, for example 5u64") }
+    let first = p.unify(from, .U64)?
+    let last = p.unify(to, .U64)?
+    let scope = p.bindings.len()
+    let counter = p.bind("", .U64, false)?
+    let limit = p.bind("", .U64, false)?
+    let finished = p.bind("", .Bool, false)?
+    let visible = p.bind(name, .U64, false)?
+    p.loops.push(false)
+    let (body, _) = p.loop_body()?
+    p.bindings.truncate(scope)
+    let start = p.program.add(.Set(counter, first.node))
+    let bound = p.program.add(.Set(limit, last.node))
+    let zero = p.program.add(.Lit(0))
+    let one = p.program.add(.Lit(1))
+    let reset = p.program.add(.Set(finished, zero))
+    let count = p.program.add(.Var(counter))
+    let stop = p.program.add(.Var(limit))
+    let copy = p.program.add(.Set(visible, count))
+    let next = p.program.add(.Bin(.Add, count, one))
+    let advance = p.program.add(.Set(counter, next))
+    let c = p.program.add(.CndCompare(if inclusive { .LessEqual } else { .Less }, count, stop))
+    if inclusive {
+        let flag = p.program.add(.Var(finished))
+        let open = p.program.add(.CndCompare(.Equal, flag, zero))
+        c = p.program.add(.CndAnd(c, open))
+        let at_end = p.program.add(.CndCompare(.Equal, count, stop))
+        let finish = p.program.add(.Set(finished, one))
+        advance = p.program.add(.Ite(at_end, finish, advance))
+    }
+    let step = p.program.add(.Seq(copy, advance))
+    let whole = p.program.add(.Seq(step, body))
+    let repeat = p.program.add(.Loop(c, whole))
+    let bounds = p.program.add(.Seq(start, bound))
+    let setup = p.program.add(.Seq(bounds, reset))
+    p.add(.Seq(setup, repeat), .Unit)
+}
+
+const ASSIGNMENTS: [str; 10] = ["+=", "-=", "*=", "/=", "%=", "|=", "&=", "^=", "<<=", ">>="]
+const ASSIGNMENT_OPERATORS: [BinOp; 10] = [.Add, .Sub, .Mul, .Div, .Rem, .Or, .And, .Xor, .Shl, .Shr]
+
+/// Handles `x = e` and `x op= e`; returns nothing when the statement is an expression.
+priv fn Parser.assignment(mut p: Parser) -> Option<Value> fails { SourceError } {
+    let t = p.token()
+    let sign = p.after(1)
+    if t.kind != .Name || sign.kind != .Symbol { return .None }
+    let op: Option<BinOp> = .None
+    for i in 0..ASSIGNMENTS.len() {
+        if p.is_text(sign, ASSIGNMENTS[i]) { op = .Some(ASSIGNMENT_OPERATORS[i]) }
+    }
+    if !(op is .Some(_)) && !p.is_text(sign, "=") { return .None }
+    let name = p.name()?
+    let .Some(b) = p.find_binding(name) else { fail error_at(p.source, t.from, "unknown name `$name`") }
+    if !p.bindings[b].mutable { fail error_at(p.source, t.from, "`$name` cannot be assigned") }
+    let slot = p.bindings[b].slot
+    let ty = p.bindings[b].ty
+    p.at += 1
+    let old = p.add(.Var(slot), ty)
+    let v = p.expression(0)?
+    if v.ty == .Never { fail p.error_in(v, "an assignment needs a value") }
+    let new = if op is .Some(o) { p.apply(o, old, v)? } else { v }
+    let settled = p.unify(new, ty)?
+    .Some(p.add(.Set(slot, settled.node), .Unit))
+}
+
+priv fn Parser.ends_statement(p: Parser) -> bool { p.sees("}") || p.sees(";") || p.token().first_on_line }
+
+priv fn Parser.statement(mut p: Parser) -> Value fails { SourceError } {
+    if p.take("let") { return p.let_statement()? }
+    if p.take("while") { return p.while_statement()? }
+    if p.take("for") { return p.for_statement()? }
+    if p.take("loop") { return p.loop_statement()? }
+    if p.sees("break") || p.sees("continue") {
+        if p.loops.len() == 0 { fail p.error("this is only allowed inside a loop") }
+        let stops = p.sees("break")
+        if stops { p.loops[p.loops.len() - 1] = true }
+        p.at += 1
+        if !p.ends_statement() { fail p.error("`break` and `continue` take no values here") }
+        return p.add(if stops { .Brk } else { .Cont }, .Never)
+    }
+    if p.take("return") {
+        p.returns += 1
+        if p.ends_statement() {
+            if p.result != .Unit { fail p.error("`return` needs a value of type ${p.result.name()}") }
+            let nothing = p.unit()
+            return p.add(.Ret(nothing.node), .Never)
+        }
+        let v = p.expression(0)?
+        if v.ty == .Never { fail p.error_in(v, "`return` needs a value") }
+        let result = p.result_node(v)?
+        return p.add(.Ret(result), .Never)
+    }
+    if p.assignment()? is .Some(v) { return v }
+    p.expression(0)?
+}
+
+/// Joins statements as a balanced tree so that long bodies do not nest deeply.
+priv fn Parser.join(mut p: Parser, nodes: Vec<u64>, from: u64, to: u64) -> u64 {
+    if to - from == 1 { return nodes[from] }
+    let middle = from + (to - from) / 2
+    let left = p.join(nodes, from, middle)
+    let right = p.join(nodes, middle, to)
+    p.program.add(.Seq(left, right))
+}
+
+priv fn Parser.block(mut p: Parser) -> Value fails { SourceError } {
+    p.enter()?
+    p.expect("{")?
+    let scope = p.bindings.len()
+    let nodes: Vec<u64> = []
+    let last = Type.Unit
+    let last_from = p.token().from
+    let separated = true
+    while !p.sees("}") {
+        if p.token().kind == .End { fail p.error("missing `}`") }
+        if nodes.len() > 0 {
+            if !separated { fail p.error("separate statements with a new line or `;`") }
+            if last == .Never { fail p.error("this statement is unreachable") }
+            if last.is_open() { fail error_at(p.source, last_from, "the previous number is unused") }
+        }
+        let start = p.token().from
+        let settled = p.places.len()
+        let v = p.statement()?
+        if !v.ty.is_open() { p.places.truncate(settled) }
+        nodes.push(v.node)
+        p.check_size()?
+        last = v.ty
+        last_from = start
+        separated = p.take(";") || p.token().first_on_line
+    }
+    p.at += 1
+    p.bindings.truncate(scope)
+    p.nesting -= 1
+    if nodes.len() == 0 { return p.unit() }
+    Value { node: p.join(nodes, 0, nodes.len()), ty: last, from: last_from }
+}
+
+/// The node for a result of the current function. A unit result is always zero, not the last
+/// value its expression happened to compute.
+priv fn Parser.result_node(mut p: Parser, v: Value) -> u64 fails { SourceError } {
+    let node = p.unify(v, p.result)?.node
+    if p.result != .Unit || p.program.nodes[node] is .Lit(0) { return node }
+    let nothing = p.program.add(.Lit(0))
+    p.program.add(.Seq(node, nothing))
+}
+
+priv fn Parser.define(mut p: Parser, index: u64) fails { SourceError } {
+    p.bindings.clear()
+    p.slots = 0
+    p.loops.clear()
+    p.nesting = 0
+    p.result = p.signatures[index].result
+    p.at = p.signatures[index].body
+    let count = p.signatures[index].params.len()
+    for i in 0..count {
+        let ty = p.signatures[index].params[i]
+        let name = p.signatures[index].param_names[i].clone()
+        if ty == .Context {
+            p.bindings.push(Binding { name, slot: 0, ty, mutable: false })
+        } else {
+            let _ = p.bind(name, ty, false)?
+        }
+    }
+    let arity = p.slots
+    let body = p.block()?
+    let node = if body.ty == .Never { body.node } else { p.result_node(body)? }
+    if p.program.depths[node] > DEPTH_LIMIT { fail p.error_in(body, "this function has an expression with too many operators") }
+    p.check_size()?
+    let name = p.signatures[index].name.clone()
+    p.program.functions.push(Function { name, arity, locals: p.slots, body: node })
+}
+
+/// Refuses a source file by its length, so that a host need not read a longer one.
+pub fn check_length(length: u64) fails { SourceError } {
+    if length > SOURCE_LIMIT { fail SourceError { line: 1, column: 1, message: "the source exceeds 1 MiB" } }
+}
+
+/// Decodes the bytes of a source file or refuses them with a position.
+pub fn decode(bytes: std.bytes.Bytes) -> str fails { SourceError } {
+    check_length(bytes.len())?
+    bytes.to_str() catch {
+        std.Malformed { at } => fail error_at(bytes.view_of(), at, "the source is not valid UTF-8")
+    }
+}
+
+/// Lowers a source file to the core language or refuses it with a position. This and
+/// `Module.image` need 1 MiB of native stack for the deepest accepted source.
+pub fn lower(source: str) -> Module fails { SourceError } {
+    check_length(source.len())?
+    let tokens = tokenize(source)?
+    let p = Parser {
+        source: source.clone()
+        tokens: move tokens
+        at: 0
+        prefix: ""
+        signatures: []
+        constants: []
+        function_names: NameTable.new()
+        constant_names: NameTable.new()
+        program: Program.new()
+        bindings: []
+        slots: 0
+        result: .Unit
+        loops: []
+        returns: 0
+        angles: .Absent
+        nesting: 0
+        places: []
+    }
+    p.collect()?
+    for i in 0..p.signatures.len() {
+        p.define(i)?
+    }
+    let Parser { program, signatures, .. } = move p
+    let parameters = [s.params.clone() for s in signatures]
+    let results = [s.result for s in signatures]
+    Module { program: move program, parameters, results }
+}

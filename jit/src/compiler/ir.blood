@@ -1,0 +1,268 @@
+namespace jit_blood
+
+/// The core language of `proof/BloodJit/Core.lean`, stored as a flat arena.
+/// Children always precede their parent, so sizes are known when a node is added.
+@derive(Copy, Eq)
+pub enum Cmp { Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual }
+
+@derive(Copy, Eq)
+pub enum BinOp { Add, Sub, Mul, Div, Rem, And, Or, Xor, Shl, Shr, Compare(Cmp) }
+
+@derive(Copy)
+pub enum Node {
+    Lit(u64)
+    Var(u64)
+    CtxLen
+    CtxAt(u64)
+    Bin(BinOp, u64, u64)
+    Set(u64, u64)
+    Seq(u64, u64)
+    Ite(u64, u64, u64)
+    Loop(u64, u64)
+    Ret(u64)
+    Brk
+    Cont
+    Call(u64, u64)
+    ArgNil
+    ArgCons(u64, u64)
+    CndTerm(u64)
+    CndCompare(Cmp, u64, u64)
+    CndAnd(u64, u64)
+}
+
+pub struct Function {
+    pub name: str
+    pub arity: u64
+    pub locals: u64
+    pub body: u64
+}
+
+pub struct Program {
+    pub nodes: Vec<Node>
+    /// Code bytes of each node, `len`, `lenArgs` and `lenCnd` in the proof.
+    pub sizes: Vec<u64>
+    /// Stack words of each node, `need`, `needArgs` and `needCnd` in the proof.
+    pub needs: Vec<u64>
+    /// Nesting of each node, which bounds the recursion of the code generator.
+    pub depths: Vec<u64>
+    /// Value of each node that consists only of literals and does not trap.
+    pub constants: Vec<Option<u64>>
+    pub functions: Vec<Function>
+}
+
+pub fn Program.new() -> Program {
+    Program { nodes: [], sizes: [], needs: [], depths: [], constants: [], functions: [] }
+}
+
+/// Code bytes for an operand that loads into `rcx` in one instruction.
+pub fn atom_size(node: Node) -> Option<u64> {
+    match node {
+        .Lit(_) => .Some(10)
+        .Var(_) => .Some(7)
+        .CtxLen => .Some(3)
+        _ => .None
+    }
+}
+
+pub fn Program.right_size(p: Program, node: u64) -> u64 {
+    atom_size(p.nodes[node]) ?? total([p.sizes[node], 7])
+}
+
+pub fn operator_size(op: BinOp) -> u64 {
+    match op {
+        .Add | .Sub | .Mul => 9
+        .Div => 15
+        .Rem => 18
+        .And | .Or | .Xor => 3
+        .Shl | .Shr => 22
+        .Compare(_) => 16
+    }
+}
+
+/// Sizes stop at the largest `u64`, far above the limit for an image, instead of trapping.
+priv fn total(parts: [u64]) -> u64 {
+    let sum: u64 = 0
+    for part in parts { sum = sum.saturating_add(part) }
+    sum
+}
+
+priv fn node_size(p: Program, node: Node) -> u64 {
+    match node {
+        .Lit(_) => 10
+        .Var(_) => 7
+        .CtxLen => 3
+        .CtxAt(e) => total([p.sizes[e], 14])
+        .Bin(op, x, y) => total([p.sizes[x], p.right_size(y), operator_size(op)])
+        .Set(_, e) => total([p.sizes[e], 7])
+        .Seq(x, y) => total([p.sizes[x], p.sizes[y]])
+        .Ite(c, x, y) => total([p.sizes[c], p.sizes[x], 5, p.sizes[y]])
+        .Loop(c, b) => total([45, p.sizes[c], p.sizes[b]])
+        .Ret(e) => total([p.sizes[e], 5])
+        .Brk | .Cont => 15
+        .Call(_, args) => total([p.sizes[args], 51])
+        .ArgNil => 0
+        .ArgCons(e, rest) => total([p.sizes[e], 2, p.sizes[rest]])
+        .CndTerm(e) => total([p.sizes[e], 9])
+        .CndCompare(_, x, y) => total([p.sizes[x], p.right_size(y), 9])
+        .CndAnd(a, b) => total([p.sizes[a], p.sizes[b]])
+    }
+}
+
+priv fn larger(a: u64, b: u64) -> u64 { if a < b { b } else { a } }
+
+priv fn node_need(p: Program, node: Node) -> u64 {
+    match node {
+        .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .ArgNil => 0
+        .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .CndTerm(e) => p.needs[e]
+        .Bin(_, x, y) | .CndCompare(_, x, y) => larger(p.needs[x], 1 + p.needs[y])
+        .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) => larger(p.needs[x], p.needs[y])
+        .Ite(c, x, y) => larger(p.needs[c], larger(p.needs[x], p.needs[y]))
+        .ArgCons(e, rest) => larger(p.needs[e], 1 + p.needs[rest])
+    }
+}
+
+priv fn node_depth(p: Program, node: Node) -> u64 {
+    match node {
+        .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .ArgNil => 1
+        .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .CndTerm(e) => 1 + p.depths[e]
+        .Bin(_, x, y) | .CndCompare(_, x, y) | .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) | .ArgCons(x, y) => 1 + larger(p.depths[x], p.depths[y])
+        .Ite(c, x, y) => 1 + larger(p.depths[c], larger(p.depths[x], p.depths[y]))
+    }
+}
+
+priv fn fold(op: BinOp, x: u64, y: u64) -> Option<u64> {
+    match op {
+        .Add => if x > std.u64.MAX - y { .None } else { .Some(x + y) }
+        .Sub => if x < y { .None } else { .Some(x - y) }
+        .Mul => if y != 0 && x > std.u64.MAX / y { .None } else { .Some(x * y) }
+        .Div => if y == 0 { .None } else { .Some(x / y) }
+        .Rem => if y == 0 { .None } else { .Some(x % y) }
+        .And => .Some(x & y)
+        .Or => .Some(x | y)
+        .Xor => .Some(x ^ y)
+        .Shl => if y > 63 { .None } else { .Some(x << y) }
+        .Shr => if y > 63 { .None } else { .Some(x >> y) }
+        .Compare(_) => .None
+    }
+}
+
+priv fn node_constant(p: Program, node: Node) -> Option<u64> {
+    match node {
+        .Lit(value) => .Some(value)
+        .Bin(op, x, y) => {
+            let .Some(a) = p.constants[x] else { return .None }
+            let .Some(b) = p.constants[y] else { return .None }
+            fold(op, a, b)
+        }
+        _ => .None
+    }
+}
+
+/// Adds a node and returns its index.
+pub fn Program.add(mut p: Program, node: Node) -> u64 {
+    let size = node_size(p, node)
+    let need = node_need(p, node)
+    let depth = node_depth(p, node)
+    let constant = node_constant(p, node)
+    p.depths.push(depth)
+    p.constants.push(constant)
+    p.nodes.push(node)
+    p.sizes.push(size)
+    p.needs.push(need)
+    p.nodes.len() - 1
+}
+
+/// The same value without its entry in `constants`.
+pub fn Program.unfolded(mut p: Program, node: u64) -> u64 {
+    if p.constants[node] is .None { return node }
+    let copy = p.add(p.nodes[node])
+    p.constants[copy] = .None
+    copy
+}
+
+/// Deepest node nesting the code generator accepts.
+pub const DEPTH_LIMIT: u64 = 1000
+
+/// Stack words of one activation, `Fn.frame` in the proof.
+pub fn Program.frame_words(p: Program, index: u64) -> u64 {
+    let f = p.functions.get_view(index)
+    match f {
+        .Some(f) => total([2, f.locals.saturating_sub(f.arity), p.needs[f.body]])
+        .None => 0
+    }
+}
+
+/// Code bytes of a function, `Fn.len` in the proof.
+pub fn Program.function_size(p: Program, index: u64) -> u64 {
+    match p.functions.get_view(index) {
+        .Some(f) => {
+            let extra = f.locals.saturating_sub(f.arity)
+            total([21, extra, extra, p.sizes[f.body]])
+        }
+        .None => 0
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Shape { Term, Arguments, Condition }
+
+/// What a parent has to know about a node: its kind, the slots its subtree uses and the
+/// length of an argument list.
+@derive(Copy)
+priv struct Summary { shape: Shape, slots: u64, arguments: u64 }
+
+priv fn summarize(known: Vec<Summary>, node: Node) -> Option<Summary> {
+    let shape: Shape = match node {
+        .ArgNil | .ArgCons(_, _) => .Arguments
+        .CndTerm(_) | .CndCompare(_, _, _) | .CndAnd(_, _) => .Condition
+        _ => .Term
+    }
+    let none: Option<(Shape, u64)> = .None
+    let children: [Option<(Shape, u64)>; 3] = match node {
+        .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .ArgNil => [none, none, none]
+        .CtxAt(e) | .Set(_, e) | .Ret(e) | .CndTerm(e) => [.Some((.Term, e)), none, none]
+        .Bin(_, x, y) | .CndCompare(_, x, y) | .Seq(x, y) => [.Some((.Term, x)), .Some((.Term, y)), none]
+        .Ite(c, x, y) => [.Some((.Condition, c)), .Some((.Term, x)), .Some((.Term, y))]
+        .Loop(c, body) => [.Some((.Condition, c)), .Some((.Term, body)), none]
+        .Call(_, arguments) => [.Some((.Arguments, arguments)), none, none]
+        .ArgCons(e, rest) => [.Some((.Term, e)), .Some((.Arguments, rest)), none]
+        .CndAnd(a, b) => [.Some((.Condition, a)), .Some((.Condition, b)), none]
+    }
+    let slots: u64 = match node {
+        .Var(slot) | .Set(slot, _) => if slot == std.u64.MAX { return .None } else { slot + 1 }
+        _ => 0
+    }
+    let arguments: u64 = 0
+    for i in 0..children.len() {
+        if children[i] is .Some(child) {
+            let (expected, index) = child
+            if index >= known.len() || known[index].shape != expected { return .None }
+            slots = larger(slots, known[index].slots)
+            if expected == .Arguments { arguments = known[index].arguments }
+        }
+    }
+    if node is .ArgCons(_, _) { arguments += 1 }
+    .Some(Summary { shape, slots, arguments })
+}
+
+/// `Prog.wf` of the proof for the arena, including the cached size of every node.
+pub fn Program.is_well_formed(p: Program) -> bool {
+    let count = p.nodes.len()
+    if p.sizes.len() != count || p.needs.len() != count || p.depths.len() != count { return false }
+    let known: Vec<Summary> = Vec.with_capacity(count)
+    for i in 0..count {
+        let node = p.nodes[i]
+        let .Some(summary) = summarize(known, node) else { return false }
+        if p.sizes[i] != node_size(p, node) || p.needs[i] != node_need(p, node) || p.depths[i] != node_depth(p, node) { return false }
+        if node is .Call(function, _) {
+            if function >= p.functions.len() || p.functions[function].arity != summary.arguments { return false }
+        }
+        known.push(summary)
+    }
+    for i in 0..p.functions.len() {
+        let body = p.functions[i].body
+        if p.functions[i].arity > p.functions[i].locals || body >= count { return false }
+        if known[body].shape != .Term || known[body].slots > p.functions[i].locals { return false }
+    }
+    true
+}

@@ -1,0 +1,222 @@
+namespace jit_blood
+
+/// A refusal with the position that caused it. Nothing runs after a refusal.
+@derive(Show)
+pub struct SourceError {
+    pub line: u64
+    pub column: u64
+    pub message: str
+}
+
+@derive(Copy, Eq)
+pub enum TokenKind { Name, Number, Char, Text, Symbol, Doc, End }
+
+@derive(Copy)
+pub struct Token {
+    pub kind: TokenKind
+    pub from: u64
+    pub to: u64
+    pub value: u64
+    /// The literal ends with an explicit `u64` or `u8`.
+    pub suffix: Suffix
+    pub first_on_line: bool
+}
+
+@derive(Copy, Eq)
+pub enum Suffix { Absent, U64, U8 }
+
+pub fn error_at(source: [u8], offset: u64, message: str) -> SourceError {
+    let line: u64 = 1
+    let start: u64 = 0
+    for i in 0..offset {
+        if source[i] == '\n' {
+            line += 1
+            start = i + 1
+        }
+    }
+    SourceError { line, column: offset - start + 1, message: message.clone() }
+}
+
+priv fn is_name_start(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' }
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+priv fn is_name_part(c: u8) -> bool { is_name_start(c) || is_digit(c) }
+
+/// Byte at `i`, or zero past the end. A zero byte in the source is refused by the lexer.
+priv fn peek(source: str, i: u64) -> u8 { if i < source.len() { source.byte(i) } else { 0 } }
+
+const SYMBOLS: [str; 21] = ["<<=", ">>=", "..=", "->", "..", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^="]
+
+const SINGLES: str = "(){}[],.:=<>+-*/%&|^!~@?;"
+
+priv fn symbol_length(source: str, at: u64) -> u64 {
+    for s in SYMBOLS {
+        if at + s.len() <= source.len() && peek(source, at) == s.byte(0) && peek(source, at + 1) == s.byte(1) {
+            if s.len() == 2 || peek(source, at + 2) == s.byte(2) { return s.len() }
+        }
+    }
+    let c = source.byte(at)
+    for i in 0..SINGLES.len() {
+        if SINGLES.byte(i) == c { return 1 }
+    }
+    0
+}
+
+priv fn digit_value(c: u8) -> u64 {
+    if is_digit(c) {
+        (c - '0').to_u64()
+    } else if c >= 'a' && c <= 'f' {
+        (c - 'a').to_u64() + 10
+    } else if c >= 'A' && c <= 'F' {
+        (c - 'A').to_u64() + 10
+    } else {
+        99
+    }
+}
+
+priv fn lex_number(source: str, from: u64, first_on_line: bool) -> Token fails { SourceError } {
+    let i = from
+    let base: u64 = 10
+    if peek(source, i) == '0' && (peek(source, i + 1) == 'x' || peek(source, i + 1) == 'b') {
+        base = if peek(source, i + 1) == 'x' { 16 } else { 2 }
+        i += 2
+    }
+    let value: u64 = 0
+    let digits: u64 = 0
+    while digit_value(peek(source, i)) < base || (digits > 0 && peek(source, i) == '_') {
+        let c = peek(source, i)
+        if c != '_' {
+            let digit = digit_value(c)
+            if value > (std.u64.MAX - digit) / base { fail error_at(source, from, "the number does not fit in u64") }
+            value = value * base + digit
+            digits += 1
+        }
+        i += 1
+    }
+    if digits == 0 { fail error_at(source, from, "a number needs at least one digit") }
+    if source.byte(i - 1) == '_' { fail error_at(source, i - 1, "expected a digit after `_`") }
+    let suffix = Suffix.Absent
+    let word = i
+    while is_name_part(peek(source, i)) { i += 1 }
+    if i > word {
+        let name = source[word..i]
+        if name == "u64" {
+            suffix = .U64
+        } else if name == "u8" {
+            suffix = .U8
+        } else {
+            fail error_at(source, word, "only u64 and u8 literals are supported")
+        }
+    }
+    if peek(source, i) == '.' && is_digit(peek(source, i + 1)) { fail error_at(source, from, "floating-point numbers are not supported") }
+    Token { kind: .Number, from, to: i, value, suffix, first_on_line }
+}
+
+priv fn lex_char(source: str, from: u64, first_on_line: bool) -> Token fails { SourceError } {
+    let c = peek(source, from + 1)
+    let end = from + 2
+    let value = c
+    if c == '\\' {
+        end = from + 3
+        value = match peek(source, from + 2) {
+            'n' => '\n'
+            'r' => '\r'
+            't' => '\t'
+            '0' => 0
+            '\\' => '\\'
+            '\'' => '\''
+            '"' => '"'
+            _ => fail error_at(source, from, "unsupported escape in a character literal")
+        }
+    } else if c < 32 || c > 126 || c == '\'' {
+        fail error_at(source, from, "only ASCII character literals are supported")
+    }
+    if peek(source, end) != '\'' { fail error_at(source, from, "unterminated character literal") }
+    Token { kind: .Char, from, to: end + 1, value: value.to_u64(), suffix: .Absent, first_on_line }
+}
+
+priv fn is_escape(c: u8) -> bool { c == 'n' || c == 'r' || c == 't' || c == '0' || c == '\\' || c == '\'' || c == '"' }
+
+priv fn lex_text(source: str, from: u64, first_on_line: bool) -> Token fails { SourceError } {
+    let i = from + 1
+    if peek(source, i) == '"' && peek(source, i + 1) == '"' { fail error_at(source, from, "multi-line strings are not supported") }
+    while peek(source, i) != '"' {
+        let c = peek(source, i)
+        if c == 0 || c == '\n' { fail error_at(source, from, "unterminated string") }
+        let next = peek(source, i + 1)
+        if c == '$' && (next == '{' || is_name_start(next)) { fail error_at(source, i, "string interpolation is not supported") }
+        if c == '\\' {
+            if next == '\n' { fail error_at(source, from, "unterminated string") }
+            if !is_escape(next) { fail error_at(source, i, "unsupported escape in a string") }
+        }
+        i += if c == '\\' || c == '$' && next == '$' { 2 } else { 1 }
+    }
+    Token { kind: .Text, from, to: i + 1, value: 0, suffix: .Absent, first_on_line }
+}
+
+/// Reads a `///` line. Blood refuses an empty line between it and the declaration, also after
+/// other comments.
+priv fn lex_doc(source: str, from: u64, first_on_line: bool) -> Token fails { SourceError } {
+    let end = from
+    while end < source.len() && source.byte(end) != '\n' { end += 1 }
+    let next = end
+    while next < source.len() {
+        next += 1
+        while peek(source, next) == ' ' || peek(source, next) == '\t' || peek(source, next) == '\r' { next += 1 }
+        if next >= source.len() || source.byte(next) == '\n' { fail error_at(source, from, "a `///` comment needs a declaration below it") }
+        if source.byte(next) != '/' || peek(source, next + 1) != '/' || peek(source, next + 2) == '/' { break }
+        while next < source.len() && source.byte(next) != '\n' { next += 1 }
+    }
+    if next >= source.len() { fail error_at(source, from, "a `///` comment needs a declaration below it") }
+    Token { kind: .Doc, from, to: end, value: 0, suffix: .Absent, first_on_line }
+}
+
+/// Splits a source file into tokens. The last token is always `End`.
+pub fn tokenize(source: str) -> Vec<Token> fails { SourceError } {
+    for at in 0..source.len() {
+        if source.byte(at) == 0 { fail error_at(source, at, "a source file cannot contain zero bytes") }
+    }
+    let tokens: Vec<Token> = []
+    let i: u64 = 0
+    let first_on_line = true
+    while i < source.len() {
+        let c = source.byte(i)
+        if c == '\n' {
+            first_on_line = true
+            i += 1
+            continue
+        }
+        if c == ' ' || c == '\t' || c == '\r' {
+            i += 1
+            continue
+        }
+        if c == '/' && peek(source, i + 1) == '/' && peek(source, i + 2) != '/' {
+            while i < source.len() && source.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        let token = if is_name_start(c) {
+            let end = i
+            while is_name_part(peek(source, end)) { end += 1 }
+            if peek(source, end) == '"' || peek(source, end) == '#' { fail error_at(source, i, "raw strings and raw names are not supported") }
+            Token { kind: .Name, from: i, to: end, value: 0, suffix: .Absent, first_on_line }
+        } else if is_digit(c) {
+            lex_number(source, i, first_on_line)?
+        } else if c == '\'' {
+            lex_char(source, i, first_on_line)?
+        } else if c == '"' {
+            lex_text(source, i, first_on_line)?
+        } else if c == '/' && peek(source, i + 1) == '/' {
+            lex_doc(source, i, first_on_line)?
+        } else {
+            let size = symbol_length(source, i)
+            if size == 0 { fail error_at(source, i, "unsupported character") }
+            Token { kind: .Symbol, from: i, to: i + size, value: 0, suffix: .Absent, first_on_line }
+        }
+        tokens.push(token)
+        first_on_line = false
+        i = token.to
+    }
+    tokens.push(Token { kind: .End, from: source.len(), to: source.len(), value: 0, suffix: .Absent, first_on_line: true })
+    tokens
+}
