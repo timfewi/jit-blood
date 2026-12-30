@@ -1,0 +1,6 @@
+literal_length 0: strings 0 1
+literal_length 3: strings 1 5
+literal_after_call 0: strings 0 1
+literal_after_call 3: strings 1 5
+literal_text 0: strings 0 1
+literal_text 3: strings 1 5

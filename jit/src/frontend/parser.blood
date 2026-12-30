@@ -87,7 +87,19 @@ priv struct Signature {
     /// Blood may start a program here, so no function may call it.
     is_root: bool
     variants: Vec<Variant>
+    /// Token index of the errors behind `fails`.
+    clause: Option<u64>
+    /// Positions of these errors in `Parser.errors`.
+    raises: Vec<u64>
 }
+
+/// A struct that a function can fail with.
+priv struct ErrorType { name: str, fields: Vec<str>, types: Vec<Type> }
+
+/// A call that can fail, whose node is still 0 for a result or the number of the error. In a
+/// `clean` one no argument fails itself.
+@derive(Copy)
+priv struct Raised { signature: u64, clean: bool }
 
 /// The number of a compiled function whose text parameter `whole` is always the context. This
 /// parameter needs no argument, and its bytes need a single bounds check.
@@ -99,6 +111,7 @@ priv struct Variant { whole: Option<u64>, function: u64 }
 priv enum Extra { Variant { signature: u64, whole: Option<u64> }, TextReader }
 
 priv fn HostFunction.is_supported(host: HostFunction) -> bool {
+    if host.can_fail { return false }
     for ty in host.parameters {
         if ty != .U64 && ty != .U8 && ty != .Bool && !ty.is_text() { return false }
     }
@@ -107,7 +120,9 @@ priv fn HostFunction.is_supported(host: HostFunction) -> bool {
 
 /// The functions of a module as functions that another program can call.
 pub fn Module.host_functions(m: Module) -> Vec<HostFunction> {
-    [HostFunction { name: m.program.functions[i].name.clone(), parameters: m.parameters[i].clone(), result: m.results[i], lends: m.lends[i].clone() } for i in 0..m.results.len()]
+    let can_fail = [false for _ in m.results]
+    for i in m.fallible { can_fail[i] = true }
+    [HostFunction { name: m.program.functions[i].name.clone(), parameters: m.parameters[i].clone(), result: m.results[i], lends: m.lends[i].clone(), can_fail: can_fail[i] } for i in 0..m.results.len()]
 }
 
 /// `slot` is empty for the context itself. `lender` tells which text a `[u8]` variable shows,
@@ -162,8 +177,8 @@ priv struct Constant { ty: Type, value: u64 }
 /// `main` without parameters, so the program cannot call one. If all texts that it returns are
 /// parts of its arguments, `lends` has their positions. If it is empty, the function also has
 /// texts of its own. Blood does not let a program return a part of an answer that can only be
-/// an empty literal.
-pub struct HostFunction { pub name: str, pub parameters: Vec<Type>, pub result: Type, pub lends: Vec<u64> = [] }
+/// an empty literal. A program cannot call a function that can fail.
+pub struct HostFunction { pub name: str, pub parameters: Vec<Type>, pub result: Type, pub lends: Vec<u64> = [], pub can_fail: bool = false }
 
 /// A lowered source file. Parameter and result types are kept for the host.
 pub struct Module {
@@ -175,6 +190,8 @@ pub struct Module {
     priv results: Vec<Type>
     /// See `HostFunction.lends`.
     priv lends: Vec<Vec<u64>> = []
+    /// The functions that can fail.
+    priv fallible: Vec<u64> = []
 }
 
 priv struct Parser {
@@ -190,6 +207,15 @@ priv struct Parser {
     hosts: Vec<HostFunction>
     host_names: NameTable
     constant_names: NameTable
+    /// The errors of `std` and behind them those of the source.
+    errors: Vec<ErrorType>
+    error_names: NameTable
+    /// Positions of the errors that the current function can fail with.
+    raises: Vec<u64>
+    /// The call that was just read if it can fail. The code around it has to handle the errors.
+    raised: Option<Raised>
+    /// Number of errors that left the current function so far.
+    failures: u64
     program: Program
     /// Number of functions in the source. The extra ones follow them.
     own: u64
@@ -239,10 +265,18 @@ priv struct Parser {
     places: Vec<Place>
 }
 
+/// Number of arguments of the requests that the runtime answers itself: one reads a byte of an
+/// answer, one gives a word away and one takes it.
+pub const INTERNAL_REQUESTS: [u64; 3] = [1, 2, 1]
+/// Words that a function can return this way.
+pub const REGISTERS: u64 = 16
 /// Longest accepted source in bytes.
 pub const SOURCE_LIMIT: u64 = 1_048_576
 const PARAMETER_LIMIT: u64 = 64
 const NAME_PARTS_LIMIT: u64 = 16
+const ERROR_LIMIT: u64 = 16
+/// Number of the errors of `std` in `Parser.errors`.
+const STANDARD_ERRORS: u64 = 3
 const NESTING_LIMIT: u64 = 128
 const SCOPE_LIMIT: u64 = 1024
 /// See `Parser.lender`.
@@ -368,13 +402,80 @@ priv fn Parser.declare(mut p: Parser, is_private: bool) fails { SourceError } {
     p.expect(")")?
     let result = if p.take("->") { p.type_name()? } else { Type.Unit }
     if result == .Text { fail p.value_error("functions cannot return a `str`; return a `[u8]`") }
-    if !p.sees("{") { fail p.error("expected `{`; needs, fails and contracts are not supported") }
+    let clause: Option<u64> = .None
+    if p.take("fails") {
+        clause = .Some(p.at)
+        p.skip_block()?
+    }
+    if !p.sees("{") { fail p.error("expected `{`; needs and contracts are not supported") }
     let body = p.at
     p.skip_block()?
     if p.in_library { p.library_names.add(name, start.from) } else { p.function_names.add(name, start.from) }
     let is_root = name == "main" && params.is_empty() && !is_private
     let variants: Vec<Variant> = if p.in_library { [] } else { [Variant { whole: first_text(params), function: p.signatures.len() }] }
-    p.signatures.push(Signature { name, params, result, body, param_names: names, is_root, variants })
+    p.signatures.push(Signature { name, params, result, body, param_names: names, is_root, variants, clause, raises: [] })
+}
+
+/// Reads the errors behind the `fails` of a signature.
+priv fn Parser.read_clause(mut p: Parser, signature: u64) fails { SourceError } {
+    let .Some(clause) = p.signatures[signature].clause else { return }
+    p.at = clause
+    p.expect("{")?
+    while !p.sees("}") {
+        let error = p.error_type()?
+        if p.signatures[signature].raises.contains(error) { fail p.value_error("this error is listed twice") }
+        if p.signatures[signature].raises.len() == ERROR_LIMIT { fail p.value_error("a function fails with at most $ERROR_LIMIT errors") }
+        p.signatures[signature].raises.push(error)
+        if !p.take(",") { break }
+    }
+    p.expect("}")?
+}
+
+/// Reads the name of an error and returns its position.
+priv fn Parser.error_type(mut p: Parser) -> u64 fails { SourceError } {
+    let start = p.token().from
+    let name = p.qualified_name()?
+    if p.error_names.find(p.local_name(name)) is .Some(i) { return STANDARD_ERRORS + i }
+    for i in 0..STANDARD_ERRORS {
+        if name == p.errors[i].name || i < 2 && "std.$name" == p.errors[i].name { return i }
+    }
+    fail error_at(p.source, start, "unknown error `$name`; declare a struct for it")
+}
+
+/// Whether the list in braces goes on, whose entries a comma or a new line separates.
+priv fn Parser.continues(mut p: Parser) -> bool fails { SourceError } {
+    if p.take(",") || p.sees("}") || p.token().first_on_line { return !p.sees("}") }
+    fail p.error("expected `,`, a new line or `}`")
+}
+
+/// A struct with numbers and bools, which can only serve as an error.
+priv fn Parser.declare_struct(mut p: Parser) fails { SourceError } {
+    let at = p.token()
+    let name = p.name()?
+    if p.host_names.find(name) is .Some(_) { fail error_at(p.source, at.from, "`$name` is also a function of the host") }
+    for known in ["u64", "u8", "bool", "str", "Option", "std"] {
+        if name == known { fail error_at(p.source, at.from, "`$name` has a meaning of its own") }
+    }
+    if p.token().first_on_line { fail p.error("this belongs on the line above") }
+    p.expect("{")?
+    let fields: Vec<str> = []
+    let types: Vec<Type> = []
+    let more = !p.sees("}")
+    while more {
+        if fields.len() == REGISTERS { fail p.error("a struct has at most $REGISTERS fields") }
+        let _ = p.take("pub") || p.take("priv")
+        let field = p.name()?
+        if fields.contains(field) { fail p.value_error("`$field` is declared twice") }
+        p.expect(":")?
+        let ty = p.type_name()?
+        if ty != .U64 && ty != .U8 && ty != .Bool { fail p.value_error("a field can only hold a u64, u8 or bool") }
+        fields.push(field)
+        types.push(ty)
+        more = p.continues()?
+    }
+    p.expect("}")?
+    p.error_names.add(name, at.from)
+    p.errors.push(ErrorType { name, fields, types })
 }
 
 /// The parameter that receives the context if the host starts the function.
@@ -430,15 +531,21 @@ priv fn Parser.collect(mut p: Parser) fails { SourceError } {
                 p.declare(is_private)?
             } else if p.take("const") {
                 p.declare_constant()?
+            } else if p.take("struct") {
+                p.declare_struct()?
             } else {
-                fail p.error("unsupported declaration; use fn or const")
+                fail p.error("unsupported declaration; use fn, const or struct")
             }
         }
         is_first = false
     }
     if p.function_names.seal() is .Some(from) { fail error_at(p.source, from, "this function is declared twice") }
     if p.constant_names.seal() is .Some(from) { fail error_at(p.source, from, "this constant is declared twice") }
+    if p.error_names.seal() is .Some(from) { fail error_at(p.source, from, "this struct is declared twice") }
     if p.constant_names.shared(p.function_names) is .Some(from) { fail error_at(p.source, from, "a function and a constant have the same name") }
+    if p.error_names.shared(p.function_names) is .Some(from) { fail error_at(p.source, from, "a function and a struct have the same name") }
+    if p.error_names.shared(p.constant_names) is .Some(from) { fail error_at(p.source, from, "a constant and a struct have the same name") }
+    for i in 0..p.signatures.len() { p.read_clause(i)? }
 }
 
 priv fn Parser.add(mut p: Parser, node: Node, ty: Type) -> Value {
@@ -609,12 +716,16 @@ priv fn Parser.call(mut p: Parser, written: str, at: Token) -> Value fails { Sou
         if !is_library_name(function) { fail error_at(p.source, at.from, "unknown or unsupported function `$written`") }
         return p.library_call(function, .None)?
     }
+    if written == "std.num.parse_u64" { return p.library_call("parse_u64", .None)? }
     let name = p.local_name(written)
     if p.function_names.find(name) is .Some(signature) {
         if p.signatures[signature].is_root { fail error_at(p.source, at.from, "a `main` without parameters starts the program and cannot be called unless it is `priv`") }
         let params = p.signatures[signature].params.clone()
+        let failures = p.failures
         let values = p.arguments(params, .None, .None)?
-        return p.invoke(signature, values)
+        let v = p.invoke(signature, values)
+        if p.signatures[signature].raises.len() > 0 { p.raised = .Some(Raised { signature, clean: p.failures == failures }) }
+        return v
     }
     let .Some(host) = p.host_names.find(name) else { fail error_at(p.source, at.from, "unknown function `$name`") }
     if name == "main" && p.hosts[host].parameters.is_empty() { fail error_at(p.source, at.from, "a `main` without parameters starts a program and cannot be called") }
@@ -721,9 +832,8 @@ priv fn Parser.invoke(mut p: Parser, signature: u64, arguments: [Value]) -> Valu
     let list = p.argument_list(values)
     let function = p.variant(signature, whole)
     let v = p.add(.Call(function, list), p.signatures[signature].result)
-    if v.ty.is_option() {
-        let none = p.program.add(.Lit(0))
-        let received = p.handed(none)
+    if v.ty.is_option() && p.signatures[signature].raises.is_empty() {
+        let received = p.taken(0)
         return p.option(v.node, received, v.ty)
     }
     if v.ty.is_text() { v.origin = if signature < p.own { p.passed(signature, arguments) } else { arguments[0].origin } }
@@ -754,13 +864,26 @@ priv fn Parser.option(mut p: Parser, tag: u64, content: u64, ty: Type) -> Value 
     p.add(.Seq(setup, last), ty)
 }
 
-/// Gives a word to the runtime, which returns the one it got before. A function returns only
-/// one word, so the content of an `Option` takes this way. The request has a number behind
+/// Gives a word to the runtime, which keeps it in the register `index`. A function returns only
+/// one word, so its caller takes all others from there. The two requests have numbers behind
 /// the functions of the host and the one that reads a byte of an answer.
-priv fn Parser.handed(mut p: Parser, word: u64) -> u64 {
-    while p.program.hosts.len() < p.hosts.len() + 2 { p.program.hosts.push(1) }
-    let list = p.argument_list([word])
+priv fn Parser.given(mut p: Parser, index: u64, word: u64) -> u64 {
+    p.number_requests()
+    let register = p.program.add(.Lit(index))
+    let list = p.argument_list([register, word])
     p.program.add(.Host(p.hosts.len() + 1, list))
+}
+
+/// The word that the runtime keeps in the register `index`.
+priv fn Parser.taken(mut p: Parser, index: u64) -> u64 {
+    p.number_requests()
+    let register = p.program.add(.Lit(index))
+    let list = p.argument_list([register])
+    p.program.add(.Host(p.hosts.len() + 2, list))
+}
+
+priv fn Parser.number_requests(mut p: Parser) {
+    for i in p.program.hosts.len()..p.hosts.len() + INTERNAL_REQUESTS.len() { p.program.hosts.push(INTERNAL_REQUESTS[i - p.hosts.len()]) }
 }
 
 /// Stores an `Option` in the slots of a variable.
@@ -814,6 +937,7 @@ priv fn Parser.load_library(mut p: Parser) -> u64 fails { SourceError } {
         p.declare(true)?
     }
     let _ = p.library_names.seal()
+    for i in first..p.signatures.len() { p.read_clause(i)? }
     p.in_library = in_library
     p.at = at
     p.library = .Some(first)
@@ -832,8 +956,10 @@ priv fn Parser.library_call(mut p: Parser, name: str, receiver: Option<Value>) -
     let params = p.signatures[signature].params.clone()
     if receiver is .Some(Value { ty: .Text, .. }) { params = [.Text for _ in params] }
     let changed: Option<u64> = if name == "next_line" { .Some(1) } else { .None }
+    let failures = p.failures
     let values = p.arguments(params, receiver, changed)?
     let v = p.invoke(signature, values)
+    if p.signatures[signature].raises.len() > 0 { p.raised = .Some(Raised { signature, clean: p.failures == failures }) }
     if changed is .None { return v }
     let .Var(position) = p.program.nodes[values[1].node] else { return v }
     let both = p.hidden_slot()
@@ -1062,6 +1188,11 @@ priv fn Parser.primary(mut p: Parser) -> Value fails { SourceError } {
 priv fn Parser.postfix(mut p: Parser) -> Value fails { SourceError } {
     let lender = p.lender
     let v = p.primary()?
+    if p.raised is .Some(call) {
+        if p.token().first_on_line || !(p.sees("?") || p.sees("??") || p.sees("catch")) { fail p.unhandled(v) }
+        if p.take("?") { v = p.propagated(call, v)? }
+    }
+    if !v.ty.holds_text() { p.lender = lender }
     while !p.token().first_on_line && (p.sees(".") || p.sees("[") && v.ty == .Bytes) {
         v = if p.take("[") {
             p.element(v)?
@@ -1203,6 +1334,7 @@ priv fn Parser.number_method(mut p: Parser, number: Value) -> Value fails { Sour
 
 priv fn Parser.unary(mut p: Parser) -> Value fails { SourceError } {
     p.enter()?
+    let is_operand = p.sees("!") || p.sees("~")
     let v = if p.take("!") {
         let v = p.unary()?
         if v.ty != .Bool { fail p.error_in(v, "`!` needs a bool") }
@@ -1222,6 +1354,7 @@ priv fn Parser.unary(mut p: Parser) -> Value fails { SourceError } {
     } else {
         p.postfix()?
     }
+    if is_operand && p.raised is .Some(_) { fail p.unhandled(v) }
     p.nesting -= 1
     v
 }
@@ -1429,18 +1562,244 @@ priv fn Parser.expression_for(mut p: Parser, ty: Type) -> Value fails { SourceEr
     v
 }
 
+/// Whether a statement follows that leaves the place and can stand for a value.
+priv fn Parser.leaves(p: Parser) -> bool { p.sees("return") || p.sees("break") || p.sees("continue") || p.sees("fail") }
+
 /// `x ?? y`, starting behind the operator, which binds weaker than all others.
 priv fn Parser.fallback(mut p: Parser, option: Value) -> Value fails { SourceError } {
-    let .Some(inner) = option.ty.payload() else { fail p.error_in(option, "`??` needs an `Option`") }
+    let .Some(inner) = option.ty.payload() else { fail p.error_in(option, "`??` needs an `Option` or a call that can fail") }
     p.check_own_type(option)?
-    let before = p.trace()
-    let leaves = p.sees("return") || p.sees("break") || p.sees("continue")
-    let y = if leaves { p.statement()? } else { p.expression_for(inner)? }
-    if y.ty == .Never { p.resume(before) } else { p.merge(before) }
-    let settled = p.unify(y, inner)?
+    let other = p.other_value(inner)?
     let c = p.program.add(.CndTerm(option.node))
     let content = p.content()
-    p.add(.Ite(c, content, settled.node), inner)
+    p.add(.Ite(c, content, other.node), inner)
+}
+
+/// The value behind `??`.
+priv fn Parser.other_value(mut p: Parser, ty: Type) -> Value fails { SourceError } {
+    let before = p.trace()
+    let y = if p.leaves() { p.statement()? } else { p.expression_for(ty)? }
+    if y.ty == .Never { p.resume(before) } else { p.merge(before) }
+    p.convert(y, ty)?
+}
+
+priv fn Parser.unhandled(p: Parser, call: Value) -> SourceError { p.error_in(call, "this call can fail; handle its errors with `?`, `??` or `catch` directly behind it") }
+
+/// The result of a call that did not fail.
+priv fn Parser.received(mut p: Parser, ty: Type) -> u64 {
+    if ty == .Unit { return p.program.add(.Lit(0)) }
+    let first = p.taken(0)
+    if !ty.is_option() { return first }
+    let content = p.taken(1)
+    p.option(first, content, ty).node
+}
+
+/// Whether the word that a call returned stands for a result.
+priv fn Parser.succeeds(mut p: Parser, status: u64) -> u64 {
+    let zero = p.program.add(.Lit(0))
+    p.program.add(.CndCompare(.Equal, status, zero))
+}
+
+/// Refuses an error that the current function does not list.
+priv fn Parser.check_raises(p: Parser, error: u64, from: u64) fails { SourceError } {
+    if !p.raises.contains(error) { fail error_at(p.source, from, "this function does not list `${p.errors[error].name}` in its `fails { ... }`") }
+}
+
+/// `f(x)?`, starting behind the operator. An error leaves the function with its words still in
+/// the registers.
+priv fn Parser.propagated(mut p: Parser, call: Raised, v: Value) -> Value fails { SourceError } {
+    p.raised = .None
+    for error in p.signatures[call.signature].raises { p.check_raises(error, v.from)? }
+    p.returns += 1
+    p.failures += 1
+    let status = p.hidden_slot()
+    let keep = p.program.add(.Set(status, v.node))
+    let word = p.program.add(.Var(status))
+    let c = p.succeeds(word)
+    let result = p.received(v.ty)
+    let leave = p.program.add(.Ret(word))
+    let either = p.program.add(.Ite(c, result, leave))
+    Value { node: p.program.add(.Seq(keep, either)), ty: v.ty, from: v.from, origin: v.origin, source: .Branches }
+}
+
+/// `f(x) ?? y` or `f(x) catch { ... }`, starting at the operator.
+priv fn Parser.rescued(mut p: Parser, call: Raised, v: Value) -> Value fails { SourceError } {
+    p.raised = .None
+    if p.take("catch") { return p.caught(call, v)? }
+    p.at += 1
+    let other = p.other_value(v.ty)?
+    let c = p.succeeds(v.node)
+    let result = p.received(v.ty)
+    let origin = p.either(v.origin, other.origin)
+    Value { node: p.program.add(.Ite(c, result, other.node)), ty: v.ty, from: v.from, origin, source: .Branches }
+}
+
+/// The `?` of the arm `_ => ?`.
+priv fn Parser.pass_on(mut p: Parser, status: u64) -> Value {
+    p.at += 1
+    p.returns += 1
+    p.failures += 1
+    p.add(.Ret(status), .Never)
+}
+
+/// Binds the fields of an error that the pattern of an arm names.
+priv fn Parser.bind_fields(mut p: Parser, error: u64, mut setup: Vec<u64>) fails { SourceError } {
+    if p.token().first_on_line || !p.take("{") { return }
+    let scope = p.bindings.len()
+    let seen: Vec<str> = []
+    let more = !p.sees("}")
+    while more {
+        if p.take("..") {
+            let _ = p.take(",")
+            break
+        }
+        let field = p.name()?
+        let index = p.field(error, field, seen)?
+        let name = if p.take(":") { p.pattern()? } else { field.clone() }
+        for i in scope..p.bindings.len() {
+            if p.bindings[i].name == name { fail p.value_error("`$name` is bound twice") }
+        }
+        if name != "" {
+            let slot = p.bind(name, p.errors[error].types[index], false)?
+            let word = p.taken(index)
+            setup.push(p.program.add(.Set(slot, word)))
+        }
+        seen.push(field)
+        more = p.continues()?
+    }
+    p.expect("}")?
+}
+
+/// The position of a field that is not among those already `seen`.
+priv fn Parser.field(p: Parser, error: u64, name: str, seen: Vec<str>) -> u64 fails { SourceError } {
+    if seen.contains(name) { fail p.value_error("`$name` appears twice") }
+    for i in 0..p.errors[error].fields.len() {
+        if p.errors[error].fields[i] == name { return i }
+    }
+    fail p.value_error("`${p.errors[error].name}` has no field `$name`")
+}
+
+/// `fail E { field: x }`, starting behind `fail`. All values are there before the first word goes
+/// to the runtime.
+priv fn Parser.fail_statement(mut p: Parser) -> Value fails { SourceError } {
+    let start = p.token()
+    if start.first_on_line { fail p.error("this belongs on the line above") }
+    let error = p.error_type()?
+    p.check_raises(error, start.from)?
+    if p.token().first_on_line { fail p.error("this belongs on the line above") }
+    p.expect("{")?
+    let lender = p.lender
+    let outer = p.angles
+    p.angles = .Absent
+    let seen: Vec<str> = []
+    let steps: Vec<u64> = []
+    let gives: Vec<u64> = [0 for _ in p.errors[error].fields]
+    let more = !p.sees("}")
+    while more {
+        let at = p.at
+        let field = p.name()?
+        let index = p.field(error, field, seen)?
+        let ty = p.errors[error].types[index]
+        if !p.take(":") {
+            if p.find_binding(field) is .None { fail p.value_error("unknown name `$field`") }
+            if !(p.sees(",") || p.sees("}") || p.token().first_on_line) { fail p.error("expected `:`, `,` or `}`") }
+            p.at = at
+        }
+        let v = if p.at == at { p.named()? } else { p.expression_for(ty)? }
+        if v.ty == .Never { fail p.error_in(v, "a field needs a value") }
+        let settled = p.unify(v, ty)?
+        let slot = p.hidden_slot()
+        steps.push(p.program.add(.Set(slot, settled.node)))
+        gives[index] = p.program.add(.Var(slot))
+        seen.push(field)
+        p.check_size()?
+        more = p.continues()?
+    }
+    if seen.len() < gives.len() { fail p.error("`${p.errors[error].name}` needs all of its fields") }
+    p.expect("}")?
+    p.lender = lender
+    p.angles = outer
+    p.returns += 1
+    p.failures += 1
+    for i in 0..gives.len() { steps.push(p.given(i, gives[i])) }
+    let number = p.program.add(.Lit(error + 1))
+    let status = p.after_setup(steps, number)
+    p.add(.Ret(status), .Never)
+}
+
+/// The arms behind `catch`. Each error of the call has one, or the last arm is for all others.
+priv fn Parser.caught(mut p: Parser, call: Raised, v: Value) -> Value fails { SourceError } {
+    if !call.clean { fail p.error_in(v, "an argument of this call fails itself; compute it in a statement of its own") }
+    p.enter()?
+    p.expect("{")?
+    let wanted = p.wanted
+    p.wanted = v.ty
+    let open = p.signatures[call.signature].raises.clone()
+    let status = p.hidden_slot()
+    let word = p.program.add(.Var(status))
+    let before = p.trace()
+    let after = p.trace()
+    let whole = Value { node: v.node, ty: v.ty, from: v.from, origin: v.origin, source: .Branches }
+    let errors: Vec<u64> = []
+    let nodes: Vec<u64> = []
+    while open.len() > 0 {
+        if p.sees("}") { fail p.error("this `catch` misses `${p.errors[open[0]].name}`") }
+        let scope = p.bindings.len()
+        let setup: Vec<u64> = []
+        let error = open[0]
+        let passes = false
+        if p.take("_") {
+            passes = p.is_text(p.after(1), "?")
+            if passes {
+                for passed in open { p.check_raises(passed, p.token().from)? }
+            }
+            open.clear()
+        } else {
+            error = p.error_type()?
+            let place = open.len()
+            for i in 0..open.len() {
+                if open[i] == error { place = i }
+            }
+            if place == open.len() { fail p.value_error("this error does not reach this arm") }
+            open = [other for other in open if other != error]
+            p.bind_fields(error, mut setup)?
+        }
+        p.expect("=>")?
+        if p.token().first_on_line { fail p.error("this belongs on the line above") }
+        p.resume(before)
+        let arm = if passes { p.pass_on(word) } else { p.arm_value()? }
+        p.bindings.truncate(scope)
+        if arm.ty != .Never {
+            p.merge(after)
+            after = p.trace()
+            whole.origin = p.either(whole.origin, arm.origin)
+            whole.loose = whole.loose || p.waits_for_type(arm)
+            if v.ty == .Bytes && arm.ty.holds_text() && arm.ty != .Bytes { whole.ty = .Mixed } else { arm = p.unify(arm, v.ty)? }
+        }
+        errors.push(error)
+        nodes.push(p.after_setup(setup, arm.node))
+        p.check_size()?
+        if !p.continues()? { break }
+    }
+    if open.len() > 0 { fail p.error("this `catch` misses `${p.errors[open[0]].name}`") }
+    if !p.take("}") { fail p.error("the arms above already handle all errors of this call") }
+    p.resume(after)
+    let last = nodes[nodes.len() - 1]
+    let i = nodes.len() - 1
+    while i > 0 {
+        i -= 1
+        let number = p.program.add(.Lit(errors[i] + 1))
+        let is_error = p.program.add(.CndCompare(.Equal, word, number))
+        last = p.program.add(.Ite(is_error, nodes[i], last))
+    }
+    let c = p.succeeds(word)
+    let result = p.received(v.ty)
+    let chosen = p.program.add(.Ite(c, result, last))
+    let keep = p.program.add(.Set(status, v.node))
+    whole.node = p.program.add(.Seq(keep, chosen))
+    p.wanted = wanted
+    p.nesting -= 1
+    whole
 }
 
 /// Precedence climbing. `minimum` is the weakest operator level this call may consume.
@@ -1453,7 +1812,14 @@ priv fn Parser.expression(mut p: Parser, minimum: u64) -> Value fails { SourceEr
     p.binds = false
     let left = p.unary()?
     let compared = false
-    loop {
+    let is_rescued = false
+    if p.raised is .Some(call) {
+        if minimum > 0 { fail p.unhandled(left) }
+        is_rescued = true
+        left = p.rescued(call, left)?
+        p.check_depth(left)?
+    }
+    while !is_rescued {
         if minimum <= 3 && !compared && left.ty.is_option() && !p.token().first_on_line && p.take("is") {
             compared = true
             left = p.is_pattern(left, binds)?
@@ -1688,8 +2054,7 @@ priv fn Parser.arm(mut p: Parser, ty: Type, slot: u64, earlier: Option<bool>) ->
     }
     p.expect("=>")?
     if p.token().first_on_line { fail p.error("this belongs on the line above") }
-    let leaves = p.sees("return") || p.sees("break") || p.sees("continue")
-    let v = if p.sees("{") { p.block()? } else if leaves { p.statement()? } else { p.expression(0)? }
+    let v = p.arm_value()?
     p.bindings.truncate(scope)
     if start is .Some(set) {
         let node = p.program.add(.Seq(set, v.node))
@@ -1697,6 +2062,8 @@ priv fn Parser.arm(mut p: Parser, ty: Type, slot: u64, earlier: Option<bool>) ->
     }
     (some, v)
 }
+
+priv fn Parser.arm_value(mut p: Parser) -> Value fails { SourceError } { if p.sees("{") { p.block()? } else if p.leaves() { p.statement()? } else { p.expression(0)? } }
 
 priv fn Parser.waits_for_type(p: Parser, v: Value) -> bool { v.loose || v.ty.is_open() && !(p.program.nodes[v.node] is .Lit(_)) }
 
@@ -1985,6 +2352,7 @@ priv fn Parser.statement(mut p: Parser) -> Value fails { SourceError } {
         p.lender = lender
         return p.add(.Ret(result), .Never)
     }
+    if p.take("fail") { return p.fail_statement()? }
     if p.assignment()? is .Some(v) { return v }
     p.expression(0)?
 }
@@ -2049,23 +2417,28 @@ priv fn Parser.block(mut p: Parser) -> Value fails { SourceError } {
 }
 
 /// The node for a result of the current function. A unit result is always zero, not the last
-/// value its expression happened to compute.
+/// value its expression happened to compute. A function that can fail returns zero and gives its
+/// result to the runtime.
 priv fn Parser.result_node(mut p: Parser, v: Value) -> u64 fails { SourceError } {
     if p.result == .Bytes && p.lender > 0 { fail p.error_in(v, "a function cannot return the text of its `str` variables or constants; declare them as `[u8]`") }
     if p.traced is .Some(results) { p.link(v.origin, results) }
     let node = p.kept(v, p.result)?.node
-    if p.result.is_option() {
-        let held = p.hidden_slot()
-        let keep = p.program.add(.Set(held, node))
-        let content = p.content()
-        let give = p.handed(content)
-        let tag = p.program.add(.Var(held))
-        let last = p.program.add(.Seq(give, tag))
-        return p.program.add(.Seq(keep, last))
-    }
-    if p.result != .Unit || p.program.nodes[node] is .Lit(0) { return node }
+    if p.result == .Unit && p.program.nodes[node] is .Lit(0) { return node }
+    let fallible = p.raises.len() > 0
+    if !fallible && p.result != .Unit && !p.result.is_option() { return node }
     let nothing = p.program.add(.Lit(0))
-    p.program.add(.Seq(node, nothing))
+    if p.result == .Unit { return p.program.add(.Seq(node, nothing)) }
+    if !p.result.is_option() {
+        let give = p.given(0, node)
+        return p.program.add(.Seq(give, nothing))
+    }
+    let held = p.hidden_slot()
+    let tag = p.program.add(.Var(held))
+    let steps: Vec<u64> = [p.program.add(.Set(held, node))]
+    let content = p.content()
+    if fallible { steps.push(p.given(0, tag)) }
+    steps.push(p.given(if fallible { 1 } else { 0 }, content))
+    p.after_setup(steps, if fallible { nothing } else { tag })
 }
 
 /// Compiles the function of a signature with the context as its text parameter `whole`.
@@ -2077,6 +2450,7 @@ priv fn Parser.define(mut p: Parser, index: u64, whole: Option<u64>) fails { Sou
     p.lender = 0
     p.in_library = index >= p.own
     p.result = p.signatures[index].result
+    p.raises = p.signatures[index].raises.clone()
     p.wanted = p.result
     p.binds = false
     p.content = .None
@@ -2145,6 +2519,15 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         hosts: hosts.clone()
         host_names: move host_names
         constant_names: NameTable.new()
+        errors: [
+            ErrorType { name: "std.NotFound", fields: [], types: [] }
+            ErrorType { name: "std.Malformed", fields: ["at"], types: [.U64] }
+            ErrorType { name: "std.Overflow", fields: [], types: [] }
+        ]
+        error_names: NameTable.new()
+        raises: []
+        raised: .None
+        failures: 0
         program: Program.new(arities)
         own: 0
         extras: []
@@ -2196,6 +2579,7 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
     p.check_size()?
     let parameters = [p.signatures[i].params.clone() for i in 0..p.own]
     let results = [p.signatures[i].result for i in 0..p.own]
+    let fallible: Vec<u64> = [i for i in 0..p.own if p.signatures[i].raises.len() > 0]
     let Parser { program, texts, hosts: kept, .. } = move p
-    Module { program: move program, texts: move texts, hosts: move kept, parameters, results, lends: move lends }
+    Module { program: move program, texts: move texts, hosts: move kept, parameters, results, lends: move lends, fallible }
 }

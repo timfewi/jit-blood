@@ -1,0 +1,12 @@
+namespace cases
+
+pub fn noted(a: u64) -> u64 { a + 1 }
+
+pub fn letters(n: u64) -> [u8] { if n > 5 { "xyz" } else { "ab" } }
+
+pub fn halves(n: u64) -> u64 { halved(n) ?? 1000 }
+
+fn halved(n: u64) -> u64 fails { std.NotFound } {
+    if n % 2 == 1 { fail std.NotFound { } }
+    n / 2
+}

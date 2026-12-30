@@ -1,0 +1,6 @@
+reads_own 3: call kept 0 x6162 take 0 byte 1
+reads_in_field 0: call byte 1 kept 0 98 take 0
+reads_in_field 1: call byte 1 kept 0 98 take 0
+reads_in_field 9: call byte 2 byte 0 kept 0 120 kept 1 1 kept 2 1 take 0
+reads_in_field 10: call byte 2 byte 0 kept 0 120 kept 1 1 kept 2 1 take 0
+reads_behind 10: call byte 2

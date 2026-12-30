@@ -1,0 +1,21 @@
+namespace cases
+
+struct At { at: u64 }
+
+const BYTES: [u8] = b"a"
+
+fn kept(d: [u8], n: u64) -> [u8] fails { At } {
+    if n > 3 { fail At { at: n } }
+    if n == 3 { return "other" }
+    d
+}
+
+pub fn literal_length(n: u64) -> u64 { (kept(BYTES, n) ?? "failed").len() }
+
+pub fn literal_after_call(n: u64) -> u64 { noted((kept(BYTES, n) ?? "failed").len()) }
+
+pub fn literal_text(n: u64) -> [u8] { kept(BYTES, n) ?? "failed" }
+
+pub fn literal_option(n: u64) -> bool { let found = BYTES; let .Some(x) = one(n) else { return found.is_empty() }; x }
+
+fn one(n: u64) -> Option<bool> { if n > 3 { .None } else { .Some(n == 3) } }

@@ -105,7 +105,7 @@ reason. A refused program never runs. Limits keep hostile sources from exhaustin
 host: 1 MiB of source, 128 levels of nesting, where a parenthesis counts twice, a depth of
 1000 for lowered expressions, where one `u8` operator can add three, 64 parameters, 1024
 variables in scope, where a `for` loop takes up to three more than its own, 16 parts in a
-name and about two million nodes of the lowered program. A function counts again for each
+name, 16 fields of a struct, 16 errors of a function and about two million nodes of the lowered program. A function counts again for each
 parameter that takes the whole context instead of another text. In functions that return a
 `[u8]`, the JIT follows where the texts come from. The places where a variable can change
 and the ways between them have a limit of the same size each. Every loop takes up to one
@@ -137,6 +137,12 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
   `let .Some(name) = x else { ... }`, `match` with one arm for each case, `==`, `!=`,
   `is_some`, `is_none` and `unwrap_or`. Entry functions and functions of the host cannot
   take or return one
+- Functions that fail with `fails { E, ... }`, `fail E { field: x }`, and behind their calls
+  `?`, `?? y` and `catch { E { field, .. } => a, _ => b }`, also with `_ => ?`. An error is
+  a `struct` of the program with fields of the types `u64`, `u8` and `bool`, or
+  `std.NotFound`, `std.Malformed` or `std.Overflow`. `std.num.parse_u64` reads a number
+  from a `str`. Entry functions have to handle all errors, and a program cannot call
+  functions of the host that fail
 - On a `[u8]` slices like `s[a..b]`, `s[i]`, `len`, `is_empty`, `==`, `!=` and from
   `std.bytes`, as functions or methods, `eq`, `starts_with`, `ends_with`, `find_byte`,
   `find`, `rfind_byte`, `rfind`, `count_byte`, `next_line`, `trim_ascii`,
@@ -145,9 +151,9 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
 - On a `str` `len`, `is_empty`, `==`, `!=`, `eq`, `starts_with`, `ends_with` and
   `contains`. It passes as a `[u8]` where Blood allows that
 
-There are no arrays, structs, enums, signed or floating-point numbers, heap values,
-effects or imports yet, no `Option` of a text or of another `Option` and no function that
-fails, such as `parse_u64`. Strings cannot be interpolated, raw or span lines. A
+There are no arrays, enums, signed or floating-point numbers, heap values, effects or
+imports yet, no `Option` of a text or of another `Option` and no structs besides errors.
+Strings cannot be interpolated, raw or span lines. A
 program cannot build a new text, but the host can answer with one. A file with `test`
 blocks is refused as well, because the JIT could not check them. A carriage return is
 accepted only in front of a line feed, because Blood ends a line, and with it a comment,
@@ -161,6 +167,10 @@ these types, and neither can the index behind a `[u8]` variable or the right sid
 comparison behind an `Option` variable. The right side of `??` can, because it only runs
 after the variable was read. An `Option` in a branch needs a declared type, as in
 `let x: Option<u64> = if c { .Some(1) } else { y }`, even if the other branch has one.
+
+The errors of a call have to be handled directly behind it, so `(f(x)) ?? y` and
+`try f(x)` are refused. Blood lets a `catch` also handle the errors of the arguments, which
+the JIT refuses. An arm names one error without conditions on its fields.
 
 A function whose results can only be empty literals is refused altogether, because Blood
 lets no caller return a part of such a result. Blood also looks into the functions of the
@@ -184,8 +194,11 @@ therefore pays once more for the check that ends it, and `while false { }` needs
 The host's call of the entry function is free. The functions of `std.bytes` and `==`
 between texts cost one to three units for each byte that they look at. Reading a byte of a
 string costs one unit, and so does a byte of an answer, which the runtime delivers like a
-host function. A function returns one machine word, so the content of an `Option` result
-takes two such requests, one to hand it over and one to fetch it, which cost one unit each.
+host function. A function returns one machine word. The content of an `Option` result, the
+result of a function that can fail and each field of an error go through the runtime
+instead. Handing one over takes a request, and so does fetching it, which cost one unit
+each. The caller of an error fetches only the fields that an arm names, and `?` passes an
+error on without requests.
 
 `Image.fuel_for(code_bytes)` returns fuel that keeps every run within a budget of executed
 code bytes, without the work of the host. It is a conservative estimate and returns
@@ -253,8 +266,8 @@ function of the host traps, the record ends with its call, and the certificate d
 tell the trap. A text appears there as the machine word. So the certificate vouches for
 the position and the length of a returned string, not for its bytes. Every byte of an
 answer that the program reads is a request to a further function, behind those of the
-host, and so are the two that pass on the content of an `Option` result. An `Option`
-argument needs none. The checker takes the answers to these requests as recorded. The
+host. Two more functions keep the words that pass from a function to its caller besides
+its result and return them. An `Option` argument needs none. The checker takes the answers to these requests as recorded. The
 command line records at most 4096 requests of all kinds. The replay takes far longer than
 the run itself, so choose a small `--fuel` for unknown programs. A replay whose calls nest
 too deeply is rejected. `run` does not call the checker.
@@ -291,7 +304,8 @@ too deeply is rejected. `run` does not call the checker.
 The order of evaluation is tested as well. Random programs contain operands that trap,
 assign variables, return or leave a loop, and [fixed cases](tests/order/cases.blood) let
 two operands compete. Others cover [texts](tests/texts/cases.blood),
-[numbers](tests/numbers/cases.blood) and [options](tests/options/cases.blood). All of
+[numbers](tests/numbers/cases.blood), [options](tests/options/cases.blood),
+[errors](tests/errors/cases.blood) and [literals](tests/literals/cases.blood). All of
 them also call functions of a host file, which the official compiler compiles as a part of
 the program. A second official build
 traces these calls, and their order and arguments have to match the requests of the JIT.

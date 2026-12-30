@@ -1,0 +1,24 @@
+namespace cases
+
+fn show(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+    std.sys.Stdio.write_out("\n")?
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { std.sys.Stdio.write_out("${literal_length(0)}\n")? }
+    if run == 1 { std.sys.Stdio.write_out("${literal_length(3)}\n")? }
+    if run == 2 { std.sys.Stdio.write_out("${literal_length(4)}\n")? }
+    if run == 3 { std.sys.Stdio.write_out("${literal_after_call(0)}\n")? }
+    if run == 4 { std.sys.Stdio.write_out("${literal_after_call(3)}\n")? }
+    if run == 5 { std.sys.Stdio.write_out("${literal_after_call(4)}\n")? }
+    if run == 6 { show(literal_text(0))? }
+    if run == 7 { show(literal_text(3))? }
+    if run == 8 { show(literal_text(4))? }
+    if run == 9 { std.sys.Stdio.write_out("${literal_option(0)}\n")? }
+    if run == 10 { std.sys.Stdio.write_out("${literal_option(3)}\n")? }
+    if run == 11 { std.sys.Stdio.write_out("${literal_option(4)}\n")? }
+}

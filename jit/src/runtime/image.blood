@@ -55,16 +55,16 @@ pub fn Module.certificate(m: Module, entry: str, image: Image) -> str fails { Un
     certificate(m.program, index, image.bytes)
 }
 
-/// Whether the program expects the host functions of the module and behind them at most the one
-/// that reads a byte of an answer and the one that keeps a word. The runtime takes the arguments of a request by these numbers.
+/// Whether the program expects the host functions of the module and behind them at most the
+/// `INTERNAL_REQUESTS`. The runtime takes the arguments of a request by these numbers.
 priv fn Module.has_signatures(m: Module) -> bool {
     let arities = m.program.hosts
     for i in 0..m.hosts.len() {
         if i >= arities.len() || arities[i] != m.hosts[i].parameters.len() { return false }
     }
-    if arities.len() > m.hosts.len() + 2 { return false }
+    if arities.len() > m.hosts.len() + INTERNAL_REQUESTS.len() { return false }
     for i in m.hosts.len()..arities.len() {
-        if arities[i] != 1 { return false }
+        if arities[i] != INTERNAL_REQUESTS[i - m.hosts.len()] { return false }
     }
     true
 }
@@ -83,6 +83,7 @@ priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
     }
     if texts > 1 { fail Unsupported { reason: "an entry function takes at most one `[u8]` or `str`" } }
     if m.results[index].is_option() || has_option(m.parameters[index]) { fail Unsupported { reason: "an entry function cannot take or return an `Option`" } }
+    if m.fallible.contains(index) { fail Unsupported { reason: "an entry function cannot fail; handle the errors inside of it" } }
     if !m.has_signatures() { fail Unsupported { reason: "the program and its host functions disagree" } }
     Image {
         bytes: assemble(m.program, index)?

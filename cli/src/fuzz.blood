@@ -33,7 +33,21 @@ priv fn is_option(k: Kind) -> bool { inner(k) != k }
 @derive(Copy)
 priv struct Variable { id: u64, kind: Kind, mutable: bool }
 
-priv struct Callable { name: str, params: Vec<Kind>, result: Kind }
+priv struct Callable { name: str, params: Vec<Kind>, result: Kind, raises: Vec<u64> }
+
+/// The errors that functions can fail with. Those with a name in `std` need no declaration.
+const ERRORS: [str; 5] = ["Plain", "Full", "std.NotFound", "std.Malformed", "std.Overflow"]
+
+/// The fields of an error with the names `a`, `b` and so on. The one of `std.Malformed` is `at`.
+priv fn error_fields(error: u64) -> Vec<Kind> {
+    match error {
+        1 => [.U64, .U8, .Bool]
+        3 => [.U64]
+        _ => []
+    }
+}
+
+priv fn field_name(error: u64, field: u64) -> str { if error == 3 { "at" } else { ["a", "b", "c"][field].clone() } }
 
 priv struct Generator {
     state: u64
@@ -55,6 +69,11 @@ priv struct Generator {
     /// Number of enclosing operands that must not assign a `[u8]` or `Option` variable, because
     /// one is read before them.
     calm: u64
+    /// The errors that the current function lists.
+    raises: Vec<u64>
+    /// Number of enclosing calls in front of a `catch`, which would also get the errors of
+    /// their arguments.
+    guarded: u64
 }
 
 priv fn Generator.next(mut g: Generator) -> u64 {
@@ -353,8 +372,77 @@ priv fn Generator.call(mut g: Generator, k: Kind, depth: u64) -> Option<str> {
     }
     if found.len() == 0 { return .None }
     let index = found[g.pick(found.len())]
+    let raises = g.callables[index].raises.clone()
+    if raises.is_empty() { return .Some("${g.callables[index].name}(${g.arguments(index, depth)})") }
+    let form = g.pick(5)
+    if form < 2 && g.passes(raises) { return .Some("${g.callables[index].name}(${g.arguments(index, depth)})?") }
+    if form < 3 {
+        let arguments = g.arguments(index, depth)
+        let other = if g.chance(25) { g.leave(depth) } else { g.expression(k, depth) }
+        return .Some("(${g.callables[index].name}($arguments) ?? $other)")
+    }
+    g.guarded += 1
     let arguments = g.arguments(index, depth)
-    .Some("${g.callables[index].name}($arguments)")
+    g.guarded -= 1
+    let name = g.callables[index].name.clone()
+    .Some("($name($arguments) catch { ${g.arms(raises, k, depth)} })")
+}
+
+/// Whether the current place may leave the function with each of these errors.
+priv fn Generator.passes(g: Generator, errors: Vec<u64>) -> bool {
+    if g.guarded > 0 { return false }
+    for error in errors {
+        if !g.raises.contains(error) { return false }
+    }
+    true
+}
+
+/// A statement that leaves the function and can stand for a value.
+priv fn Generator.leave(mut g: Generator, depth: u64) -> str {
+    if g.guarded == 0 && g.raises.len() > 0 && g.chance(50) { return g.failure() }
+    "return ${g.declared(g.result, depth)}"
+}
+
+/// `fail` with one of the errors of the current function. The comparison needs all of it in one
+/// line without other braces.
+priv fn Generator.failure(mut g: Generator) -> str {
+    let error = g.raises[g.pick(g.raises.len())]
+    let kinds = error_fields(error)
+    let first = if kinds.is_empty() { 0 } else { g.pick(kinds.len()) }
+    let parts: Vec<str> = []
+    for i in 0..kinds.len() {
+        let field = (first + i) % kinds.len()
+        parts.push("${field_name(error, field)}: ${g.leaf(kinds[field])}")
+    }
+    "fail ${ERRORS[error]} { ${std.text.join(parts, ", ")} }"
+}
+
+/// The arms of a `catch` for these errors in a random order.
+priv fn Generator.arms(mut g: Generator, raises: Vec<u64>, k: Kind, depth: u64) -> str {
+    let parts: Vec<str> = []
+    let first = g.pick(raises.len())
+    for i in 0..raises.len() {
+        let open = [raises[(first + j) % raises.len()] for j in i..raises.len()]
+        if g.chance(25) {
+            parts.push(if g.chance(50) && g.passes(open) { "_ => ?" } else { "_ => ${g.expression(k, depth)}" })
+            break
+        }
+        let kinds = error_fields(open[0])
+        let scope = g.variables.len()
+        let fields: Vec<str> = []
+        for field in 0..kinds.len() {
+            if g.chance(30) { continue }
+            let id = g.fresh
+            g.fresh += 1
+            fields.push("${field_name(open[0], field)}: v$id")
+            g.variables.push(Variable { id, kind: kinds[field], mutable: false })
+        }
+        if g.chance(30) { fields.push("..") }
+        let value = if g.chance(20) { g.leave(depth) } else { g.expression(k, depth) }
+        g.variables.truncate(scope)
+        parts.push("${ERRORS[open[0]]} { ${std.text.join(fields, ", ")} } => $value")
+    }
+    std.text.join(parts, ", ")
 }
 
 /// A divisor that can be zero at run time. Both compilers refuse one that is zero as written.
@@ -426,12 +514,21 @@ priv fn Generator.effect(mut g: Generator, k: Kind, depth: u64) -> str {
     if g.loops > 0 && !g.condition && g.chance(25) {
         return "(if $c { ${if g.chance(50) { "break" } else { "continue" }} } else { $y })"
     }
-    if g.chance(25) { return "(if $c { return ${g.declared(g.result, depth - 1)} } else { $y })" }
+    if g.chance(25) { return "(if $c { ${g.leave(depth - 1)} } else { $y })" }
     let other = g.any_kind()
     if (other == .Bytes || is_option(other)) && g.calm > 0 { return y }
     let .Some(id) = g.variable(other, true) else { return y }
     let value = if is_option(other) { g.declared(other, depth - 1) } else { g.expression(other, depth - 1) }
     "(if $c { v$id = $value; $y } else { ${g.expression(k, depth - 1)} })"
+}
+
+/// A number from a text, which often is none.
+priv fn Generator.parsed(mut g: Generator, depth: u64) -> str {
+    let text = if g.chance(60) { "\"${["", "+", "12x"][g.pick(3)]}${g.pick(300)}\"" } else if g.chance(30) { "\"1844674407370955161${g.pick(10)}\"" } else { g.name() }
+    let raises: Vec<u64> = [3, 4]
+    if g.chance(50) && g.passes(raises) { return "std.num.parse_u64($text)?" }
+    if g.chance(50) { return "(std.num.parse_u64($text) ?? ${g.expression(.U64, depth - 1)})" }
+    "(std.num.parse_u64($text) catch { ${g.arms(raises, .U64, depth - 1)} })"
 }
 
 priv fn Generator.expression(mut g: Generator, k: Kind, depth: u64) -> str {
@@ -472,6 +569,7 @@ priv fn Generator.expression(mut g: Generator, k: Kind, depth: u64) -> str {
             if g.chance(15) { return "(${g.expression(.U8, depth - 1)}).to_u64()" }
             if g.chance(12) { return g.search(depth) }
             if g.chance(8) { return "${g.expression(.Bytes, depth - 1)}.len()" }
+            if !g.apart && g.chance(5) { return g.parsed(depth) }
             g.arithmetic(k, depth)
         }
         .Bytes | .Shown => g.bytes(depth)
@@ -706,9 +804,8 @@ priv fn Generator.statement(mut g: Generator) {
             if g.loops > 0 && g.chance(70) {
                 g.line("if $c { ${if g.chance(50) { "break" } else { "continue" }} }")
             } else {
-                let k = g.result
-                let value = g.declared(k, 2)
-                g.line("if $c && ${g.expression(.Bool, 1)} { return $value }")
+                let leave = g.leave(2)
+                g.line("if $c && ${g.expression(.Bool, 1)} { $leave }")
             }
         }
         _ => {
@@ -735,6 +832,13 @@ priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) 
     }
     for _ in 0..left { params.push(.Bytes) }
     g.result = if g.apart || runs { g.kind() } else { g.any_kind() }
+    g.raises.clear()
+    if !g.apart && !runs && g.chance(70) {
+        for error in 0..ERRORS.len() {
+            if g.chance(50) { g.raises.push(error) }
+        }
+    }
+    let clause = if g.raises.is_empty() { "" } else { " fails { ${std.text.join([ERRORS[error].clone() for error in g.raises], ", ")} }" }
     g.variables.clear()
     g.statements = 6 + g.pick(14)
     let parts: Vec<str> = []
@@ -742,7 +846,7 @@ priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) 
         let id = g.bind(k, false)
         parts.push("v$id: ${kind_name(k)}")
     }
-    g.line("pub fn $name(${std.text.join(parts, ", ")}) -> ${kind_name(g.result)} {")
+    g.line("pub fn $name(${std.text.join(parts, ", ")}) -> ${kind_name(g.result)}$clause {")
     let count = 3 + g.pick(6)
     g.indent += 1
     for _ in 0..count { g.statement() }
@@ -753,7 +857,8 @@ priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) 
     g.indent -= 1
     g.line("}\n")
     let result = g.result
-    g.callables.push(Callable { name: name.clone(), params, result })
+    let raises = g.raises.clone()
+    g.callables.push(Callable { name: name.clone(), params, result, raises })
 }
 
 /// The multiplication spreads small seeds. Xorshift never leaves zero, so the one seed that
@@ -797,6 +902,8 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         statements: 0
         apart: true
         calm: 0
+        raises: []
+        guarded: 0
     }
     for _ in 0..20 { let _ = g.next() }
     g.line("namespace cases\n")
@@ -813,6 +920,18 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     let bytes = g.literal(.Bytes)
     g.line("const WORD: u64 = $word\nconst BYTE: u8 = $byte\nconst FLAG: bool = $flag\nconst NAME: str = $name\nconst BYTES: [u8] = $bytes\n")
     for name in ["u64", "u8", "bool"] { g.line("fn maybe_$name(x: $name, c: bool) -> Option<$name> { if c { .Some(x) } else { .None } }\n") }
+    g.line("struct Plain { }\nstruct Full { a: u64, b: u8, c: bool }\n")
+    for k in [Kind.U64, .U8, .Bool, .Bytes] {
+        let name = ["u64", "u8", "bool", "bytes"][match k {
+            .U64 => 0
+            .U8 => 1
+            .Bool => 2
+            _ => 3
+        }]
+        g.line("fn try_$name(x: ${kind_name(k)}, n: u64) -> ${kind_name(k)} fails { Plain, Full } {")
+        g.line("    if n % 4 == 1 { fail Plain { } }\n    if n % 4 == 2 { fail Full { a: n, b: n.to_u8(), c: n > 9 } }\n    x\n}\n")
+        g.callables.push(Callable { name: "try_$name", params: [k, .U64], result: k, raises: [0, 1] })
+    }
     for i in 0..HELPERS { g.function("helper_$i", 1 + i, false) }
     for i in 0..CASES { g.function("case_$i", 1, true) }
     std.sys.Fs.write("$directory/cases.blood", g.out.view_of().to_vec())?
@@ -832,7 +951,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     g.line("    let run = std.num.parse_u64(words[0])?")
     g.line("    let ctx = std.sys.Fs.read(words[1])?")
     for i in 0..CASES {
-        let index = HOSTS + HELPERS + i
+        let index = g.callables.len() - CASES + i
         for r in 0..RUNS {
             let shown: Vec<str> = []
             let plain: Vec<str> = []
