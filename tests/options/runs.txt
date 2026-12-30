@@ -1,0 +1,228 @@
+passes 0
+passes 1
+passes 2
+passes 4
+passes 9
+passes 300
+nests 0
+nests 1
+nests 2
+nests 4
+nests 9
+nests 300
+descends 0
+descends 1
+descends 5
+descends 39
+descends 40
+descends 60
+falls_back 0 0
+falls_back 0 2
+falls_back 2 0
+falls_back 2 2
+falls_back 2 3
+falls_back 3 4
+falls_back 4 3
+falls_back_twice 0 0
+falls_back_twice 0 2
+falls_back_twice 2 0
+falls_back_twice 2 2
+falls_back_twice 2 3
+falls_back_twice 3 4
+falls_back_twice 4 3
+binds_weakly 0
+binds_weakly 1
+binds_weakly 2
+binds_weakly 4
+binds_weakly 9
+binds_weakly 300
+grouped 0
+grouped 1
+grouped 2
+grouped 4
+grouped 9
+grouped 300
+skips_other 0
+skips_other 1
+skips_other 2
+skips_other 4
+skips_other 9
+skips_other 300
+takes_other 0
+takes_other 1
+takes_other 2
+takes_other 4
+takes_other 9
+takes_other 300
+always_computes 0 0
+always_computes 0 2
+always_computes 2 0
+always_computes 2 2
+always_computes 2 3
+always_computes 3 4
+always_computes 4 3
+computes_if_empty 0 0
+computes_if_empty 0 2
+computes_if_empty 2 0
+computes_if_empty 2 2
+computes_if_empty 2 3
+computes_if_empty 3 4
+computes_if_empty 4 3
+leaves 0
+leaves 1
+leaves 2
+leaves 4
+leaves 9
+leaves 300
+leaves_loop 0
+leaves_loop 3
+leaves_loop 7
+leaves_loop 8
+leaves_loop 9
+leaves_loop 12
+keeps_old 0
+keeps_old 1
+keeps_old 2
+keeps_old 4
+keeps_old 9
+keeps_old 300
+changes_itself 0
+changes_itself 1
+changes_itself 2
+changes_itself 4
+changes_itself 9
+changes_itself 300
+changes_in_fallback 0
+changes_in_fallback 1
+changes_in_fallback 2
+changes_in_fallback 4
+changes_in_fallback 9
+changes_in_fallback 300
+compares 0 0
+compares 0 2
+compares 2 0
+compares 2 2
+compares 2 3
+compares 3 4
+compares 4 3
+differs 0 0
+differs 0 2
+differs 2 0
+differs 2 2
+differs 2 3
+differs 3 4
+differs 4 3
+compares_literal 0
+compares_literal 1
+compares_literal 2
+compares_literal 4
+compares_literal 9
+compares_literal 300
+compares_in_order 0
+compares_in_order 3
+compares_in_order 5
+compares_in_order 8
+asks_left_first 0
+asks_left_first 1
+passes_in_order 0
+passes_in_order 3
+passes_in_order 6
+passes_in_order 7
+is_some 0
+is_some 1
+is_some 2
+is_some 4
+is_some 9
+is_some 300
+has_content 0
+has_content 1
+reads_if_empty 0
+reads_if_empty 7
+reads_in_match 0
+reads_in_match 1
+reads_in_match 2
+reads_in_order 0
+reads_in_order 1
+is_none 0
+is_none 1
+is_none 2
+is_none 4
+is_none 9
+is_none 300
+chains 0 0
+chains 0 2
+chains 2 0
+chains 2 2
+chains 2 3
+chains 3 4
+chains 4 3
+shadows 0
+shadows 1
+shadows 2
+shadows 4
+shadows 9
+shadows 300
+repeats 0
+repeats 1
+repeats 5
+repeats 30
+matches 0
+matches 1
+matches 2
+matches 4
+matches 9
+matches 300
+matches_rest 0
+matches_rest 1
+matches_rest 2
+matches_rest 4
+matches_rest 9
+matches_rest 300
+matches_text 0
+matches_text 1
+matches_text 8
+matches_text 9
+matches_name 97
+matches_name 0
+matches_nested 0 0
+matches_nested 0 2
+matches_nested 2 0
+matches_nested 2 2
+matches_nested 2 3
+matches_nested 3 4
+matches_nested 4 3
+last_byte 97
+last_byte 44
+last_byte 10
+last_byte 120
+last_text 0
+last_text 1
+last_text 2
+last_text 3
+last_text 4
+last_text 5
+last_of_strings 0
+last_of_strings 1
+last_of_strings 3
+last_of_strings 4
+last_of_strings 6
+last_of_strings 7
+cuts
+host_halves 0
+host_halves 1
+host_halves 2
+host_halves 4
+host_halves 9
+host_halves 300
+host_last 97
+host_last 120
+host_last 121
+bytes_add 0
+bytes_add 255
+bytes_add 256
+uses_byte 0
+uses_byte 3
+uses_byte 63
+uses_byte 64
+uses_byte 127
+uses_byte 128

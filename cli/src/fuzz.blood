@@ -13,7 +13,22 @@ priv enum Kind {
     Name
     /// A `[u8]` that shows the text of such a `str`.
     Shown
+    MaybeU64
+    MaybeU8
+    MaybeBool
 }
+
+/// The kind inside of an `Option`, or the kind itself.
+priv fn inner(k: Kind) -> Kind {
+    match k {
+        .MaybeU64 => .U64
+        .MaybeU8 => .U8
+        .MaybeBool => .Bool
+        _ => k
+    }
+}
+
+priv fn is_option(k: Kind) -> bool { inner(k) != k }
 
 @derive(Copy)
 priv struct Variable { id: u64, kind: Kind, mutable: bool }
@@ -27,15 +42,18 @@ priv struct Generator {
     variables: Vec<Variable>
     fresh: u64
     callables: Vec<Callable>
+    /// Number of enclosing loops that a `break` or `continue` may leave or repeat.
     loops: u64
+    /// Number of all enclosing loops.
+    depth: u64
     /// True inside a `while` condition, where `continue` could loop forever.
     condition: bool
     result: Kind
     statements: u64
     /// True for functions of the host, which do not see the constants.
     apart: bool
-    /// Number of enclosing operands that must not assign a `[u8]` variable, because one is
-    /// read before them.
+    /// Number of enclosing operands that must not assign a `[u8]` or `Option` variable, because
+    /// one is read before them.
     calm: u64
 }
 
@@ -49,6 +67,15 @@ priv fn Generator.next(mut g: Generator) -> u64 {
 priv fn Generator.pick(mut g: Generator, n: u64) -> u64 { (g.next() >> 11) % n }
 
 priv fn Generator.chance(mut g: Generator, percent: u64) -> bool { g.pick(100) < percent }
+
+/// A kind that can also be an `Option`.
+priv fn Generator.any_kind(mut g: Generator) -> Kind { if g.chance(18) { g.option_kind() } else { g.kind() } }
+
+/// Functions of the host only have `Option` values that a search returns.
+priv fn Generator.option_kind(mut g: Generator) -> Kind {
+    if g.apart || g.chance(50) { return .MaybeU64 }
+    if g.chance(50) { .MaybeU8 } else { .MaybeBool }
+}
 
 priv fn Generator.kind(mut g: Generator) -> Kind {
     match g.pick(12) {
@@ -66,6 +93,9 @@ priv fn kind_name(k: Kind) -> str {
         .Bool => "bool"
         .Bytes | .Shown => "[u8]"
         .Text | .Name => "str"
+        .MaybeU64 => "Option<u64>"
+        .MaybeU8 => "Option<u8>"
+        .MaybeBool => "Option<bool>"
     }
 }
 
@@ -78,6 +108,7 @@ priv fn Generator.literal(mut g: Generator, k: Kind) -> str {
         .U64 => if g.chance(20) { "${EDGES[g.pick(EDGES.len())]}u64" } else { "${g.pick(40)}u64" }
         .Bytes | .Shown => if g.chance(50) { "b\"${g.piece()}${g.pieces(3)}\"" } else { "\"${g.pieces(4)}\"" }
         .Text | .Name => "\"${g.pieces(4)}\""
+        .MaybeU64 | .MaybeU8 | .MaybeBool => if g.chance(30) { ".None" } else { ".Some(${g.literal(inner(k))})" }
     }
 }
 
@@ -97,7 +128,95 @@ priv fn Generator.variable(mut g: Generator, k: Kind, mutable: bool) -> Option<u
     .Some(found[g.pick(found.len())])
 }
 
+/// A text that has its type without a place for it.
+priv fn Generator.option(mut g: Generator, k: Kind, depth: u64) -> str {
+    if g.chance(60) || depth == 0 {
+        if g.variable(k, false) is .Some(id) { return "v$id" }
+    }
+    let less = if depth == 0 { 0 } else { depth - 1 }
+    if k == .MaybeU64 && (g.apart || g.chance(40)) {
+        g.calm += 1
+        defer g.calm -= 1
+        let v = g.viewed()
+        if g.chance(50) { return "$v.rfind_byte(${if g.chance(50) { "','" } else { g.expression(.U8, less) }})" }
+        return "$v.rfind(${g.given(less, false)})"
+    }
+    let name = match k {
+        .MaybeU64 => "maybe_u64"
+        .MaybeU8 => "maybe_u8"
+        _ => "maybe_bool"
+    }
+    "$name(${g.expression(inner(k), less)}, ${g.expression(.Bool, less)})"
+}
+
+/// Takes the value out of an `Option`, or uses another one.
+priv fn Generator.taken(mut g: Generator, k: Kind, depth: u64) -> str {
+    let source = g.option_kind()
+    let option = g.option(source, depth - 1)
+    let scope = g.variables.len()
+    let id = g.fresh
+    g.fresh += 1
+    let other = g.expression(k, depth - 1)
+    match g.pick(3) {
+        0 => {
+            g.variables.push(Variable { id, kind: inner(source), mutable: false })
+            let more = if g.chance(40) { " && ${g.expression(.Bool, depth - 1)}" } else { "" }
+            let x = g.expression(k, depth - 1)
+            g.variables.truncate(scope)
+            "(if $option is .Some(v$id)$more { $x } else { $other })"
+        }
+        1 => {
+            g.variables.push(Variable { id, kind: inner(source), mutable: false })
+            let x = g.expression(k, depth - 1)
+            g.variables.truncate(scope)
+            if g.chance(50) { "(match $option { .Some(v$id) => $x, .None => $other })" } else { "(match $option { .None => $other, .Some(v$id) => $x })" }
+        }
+        _ => {
+            let c = g.expression(.Bool, depth - 1)
+            "(if $c && $option is ${if g.chance(50) { ".None" } else { ".Some(_)" }} { $other } else { ${g.expression(k, depth - 1)} })"
+        }
+    }
+}
+
+/// The content of an `Option` of this very kind, or another value.
+priv fn Generator.content(mut g: Generator, k: Kind, depth: u64) -> str {
+    let source: Kind = if k == .U8 { .MaybeU8 } else if k == .Bool { .MaybeBool } else { .MaybeU64 }
+    if g.apart && k != .U64 { return g.leaf(k) }
+    let option = g.option(source, depth - 1)
+    match g.pick(3) {
+        0 => {
+            g.calm += 1
+            defer g.calm -= 1
+            "$option.unwrap_or(${g.expression(k, depth - 1)})"
+        }
+        1 => {
+            let leave = if g.loops > 0 && !g.condition && g.chance(50) { "continue" } else { "return ${g.declared(g.result, depth - 1)}" }
+            "($option ?? $leave)"
+        }
+        _ => "($option ?? ${g.expression(k, depth - 1)})"
+    }
+}
+
+/// A question about an `Option`.
+priv fn Generator.presence(mut g: Generator, depth: u64) -> str {
+    let k = g.option_kind()
+    let x = g.option(k, depth - 1)
+    match g.pick(6) {
+        0 => "$x.is_some()"
+        1 => "$x.is_none()"
+        2 => "($x is .None)"
+        3 => "($x is .Some(_))"
+        _ => {
+            g.calm += 1
+            defer g.calm -= 1
+            let y = if g.chance(50) { g.option(k, depth - 1) } else { g.literal(k) }
+            "($x ${if g.chance(60) { "==" } else { "!=" }} $y)"
+        }
+    }
+}
+
 priv fn Generator.leaf(mut g: Generator, k: Kind) -> str {
+    if is_option(k) { return g.option(k, 0) }
     if g.chance(75) {
         if g.variable(k, false) is .Some(id) { return "v$id" }
     }
@@ -149,7 +268,18 @@ priv fn Generator.given(mut g: Generator, depth: u64, declared: bool) -> str {
 priv fn Generator.name(mut g: Generator) -> str { if g.variable(.Name, false) is .Some(id) { "v$id" } else { g.leaf(.Text) } }
 
 /// An expression for a declared variable or a result.
-priv fn Generator.declared(mut g: Generator, k: Kind, depth: u64) -> str { if k == .Bytes { g.given(depth, true) } else { g.expression(k, depth) } }
+priv fn Generator.declared(mut g: Generator, k: Kind, depth: u64) -> str {
+    if k == .Bytes { return g.given(depth, true) }
+    if is_option(k) && g.chance(60) {
+        if depth > 0 && g.chance(30) {
+            let c = g.expression(.Bool, depth - 1)
+            return "if $c { ${g.declared(k, depth - 1)} } else { ${g.declared(k, depth - 1)} }"
+        }
+        if g.chance(20) { return ".None" }
+        return ".Some(${g.expression(inner(k), depth)})"
+    }
+    g.expression(k, depth)
+}
 
 /// A position in the text `v`, which lies inside or at the end unless it is risky.
 priv fn Generator.position(mut g: Generator, v: str, depth: u64) -> str {
@@ -211,7 +341,7 @@ priv fn Generator.arguments(mut g: Generator, index: u64, depth: u64) -> str {
     defer g.calm -= 1
     for i in 0..g.callables[index].params.len() {
         let k = g.callables[index].params[i]
-        parts.push(if k == .Bytes { g.given(depth, false) } else { g.expression(k, depth) })
+        parts.push(if k == .Bytes { g.given(depth, false) } else { g.declared(k, depth) })
     }
     std.text.join(parts, ", ")
 }
@@ -297,10 +427,10 @@ priv fn Generator.effect(mut g: Generator, k: Kind, depth: u64) -> str {
         return "(if $c { ${if g.chance(50) { "break" } else { "continue" }} } else { $y })"
     }
     if g.chance(25) { return "(if $c { return ${g.declared(g.result, depth - 1)} } else { $y })" }
-    let other = g.kind()
-    if other == .Bytes && g.calm > 0 { return y }
+    let other = g.any_kind()
+    if (other == .Bytes || is_option(other)) && g.calm > 0 { return y }
     let .Some(id) = g.variable(other, true) else { return y }
-    let value = g.expression(other, depth - 1)
+    let value = if is_option(other) { g.declared(other, depth - 1) } else { g.expression(other, depth - 1) }
     "(if $c { v$id = $value; $y } else { ${g.expression(k, depth - 1)} })"
 }
 
@@ -310,6 +440,9 @@ priv fn Generator.expression(mut g: Generator, k: Kind, depth: u64) -> str {
     if g.chance(12) {
         if g.call(k, depth - 1) is .Some(text) { return text }
     }
+    if g.chance(6) { return g.taken(k, depth) }
+    if (k == .U64 || k == .U8 || k == .Bool) && g.chance(8) { return g.content(k, depth) }
+    if k == .Bool && g.chance(8) { return g.presence(depth) }
     if g.chance(10) {
         let c = g.expression(.Bool, depth - 1)
         let x = g.expression(k, depth - 1)
@@ -343,6 +476,7 @@ priv fn Generator.expression(mut g: Generator, k: Kind, depth: u64) -> str {
         }
         .Bytes | .Shown => g.bytes(depth)
         .Text | .Name => g.leaf(k)
+        .MaybeU64 | .MaybeU8 | .MaybeBool => g.option(k, depth)
     }
 }
 
@@ -369,8 +503,12 @@ priv fn Generator.body(mut g: Generator, count: u64) {
 }
 
 priv fn Generator.assign(mut g: Generator) {
-    let k = g.kind()
+    let k = g.any_kind()
     let .Some(id) = g.variable(k, true) else { return }
+    if is_option(k) {
+        g.line("v$id = ${g.declared(k, 2)}")
+        return
+    }
     let value = g.expression(k, 2)
     if k == .Bool || k == .Bytes || g.chance(60) {
         g.line("v$id = $value")
@@ -396,16 +534,23 @@ priv fn Generator.assign(mut g: Generator) {
     }
 }
 
+/// Where a loop over the bytes of a text starts. An inner loop only sees the end of its text,
+/// which makes it rare that a run has more requests than a certificate can record. The
+/// comparison reports such a run as a failure.
+priv fn Generator.first(g: Generator, text: str) -> str { if g.depth > 1 { "$text.len() - $text.len() % 3" } else { "0" } }
+
 priv fn Generator.repeat(mut g: Generator) {
     g.loops += 1
+    g.depth += 1
     let scope = g.variables.len()
     let count = 1 + g.pick(3)
     let bound = g.pick(5)
-    match g.pick(6) {
+    let form = g.pick(6)
+    match if form == 5 && g.depth > 1 { 4 } else { form } {
         4 => {
             let text = g.viewed()
             let byte = g.bind(.U8, false)
-            g.line("for v$byte in $text[0..] {")
+            g.line("for v$byte in $text[${g.first(text)}..] {")
             g.body(count)
         }
         5 => {
@@ -463,12 +608,70 @@ priv fn Generator.repeat(mut g: Generator) {
     g.line("}")
     g.variables.truncate(scope)
     g.loops -= 1
+    g.depth -= 1
 }
 
 priv fn Generator.statement(mut g: Generator) {
     if g.statements == 0 { return }
     g.statements -= 1
-    match g.pick(13) {
+    match g.pick(16) {
+        13 => {
+            let k = g.option_kind()
+            let option = g.option(k, 2)
+            let leave = if g.loops > 0 && g.chance(50) { "break" } else { "return ${g.declared(g.result, 1)}" }
+            let id = g.bind(inner(k), true)
+            g.line("let .Some(v$id) = $option else { $leave }")
+        }
+        14 => {
+            let k = g.option_kind()
+            let some = g.chance(50)
+            let looped = some && g.chance(30)
+            let outer = g.condition
+            g.condition = looped
+            let option = g.option(k, 2)
+            let scope = g.variables.len()
+            let id = g.fresh
+            g.fresh += 1
+            if some { g.variables.push(Variable { id, kind: inner(k), mutable: false }) }
+            let more = if g.chance(40) { " && ${g.expression(.Bool, 1)}" } else { "" }
+            g.line("${if looped { "while" } else { "if" }} $option is ${if some { ".Some(v$id)" } else { ".None" }}$more {")
+            g.condition = outer
+            let loops = g.loops
+            if looped {
+                g.loops = 0
+                g.depth += 1
+            }
+            g.body(2)
+            if looped {
+                g.loops = loops
+                g.depth -= 1
+                g.line("    break")
+            }
+            g.variables.truncate(scope)
+            if !looped && g.chance(50) {
+                g.line("} else {")
+                g.body(2)
+            }
+            g.line("}")
+        }
+        15 => {
+            let k = g.option_kind()
+            g.line("match ${g.option(k, 2)} {")
+            let id = g.fresh
+            g.fresh += 1
+            let first = g.chance(50)
+            for some in [first, !first] {
+                let scope = g.variables.len()
+                if some { g.variables.push(Variable { id, kind: inner(k), mutable: false }) }
+                g.indent += 1
+                g.line("${if some { ".Some(v$id)" } else if some == first || g.chance(50) { ".None" } else { "_" }} => {")
+                g.body(2)
+                g.line("}")
+                g.indent -= 1
+                g.variables.truncate(scope)
+            }
+            g.line("}")
+        }
         12 => {
             let c = g.expression(.Bool, 1)
             let value = if g.chance(50) { g.leaf(.Text) } else { "if $c { ${g.leaf(.Text)} } else { ${g.literal(.Name)} }" }
@@ -481,7 +684,7 @@ priv fn Generator.statement(mut g: Generator) {
             }
         }
         0 | 1 | 2 => {
-            let k = g.kind()
+            let k = g.any_kind()
             let value = g.declared(k, 3)
             let id = g.bind(k, true)
             g.line("let v$id: ${kind_name(k)} = $value")
@@ -497,7 +700,7 @@ priv fn Generator.statement(mut g: Generator) {
             }
             g.line("}")
         }
-        8 | 9 => { if g.loops < 2 { g.repeat() } }
+        8 | 9 => { if g.depth < 2 { g.repeat() } }
         10 => {
             let c = g.expression(.Bool, 2)
             if g.loops > 0 && g.chance(70) {
@@ -509,7 +712,7 @@ priv fn Generator.statement(mut g: Generator) {
             }
         }
         _ => {
-            let k = g.kind()
+            let k = g.any_kind()
             if g.call(k, 1) is .Some(text) { g.line("let _ = $text") }
         }
     }
@@ -522,7 +725,7 @@ priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) 
     let params: Vec<Kind> = []
     let left = if g.chance(70) { texts } else { 0 }
     for _ in 0..g.pick(5) + left {
-        let k = g.kind()
+        let k = if g.apart || runs { g.kind() } else { g.any_kind() }
         if k != .Bytes {
             params.push(k)
         } else if left > 0 {
@@ -531,7 +734,7 @@ priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) 
         }
     }
     for _ in 0..left { params.push(.Bytes) }
-    g.result = g.kind()
+    g.result = if g.apart || runs { g.kind() } else { g.any_kind() }
     g.variables.clear()
     g.statements = 6 + g.pick(14)
     let parts: Vec<str> = []
@@ -588,6 +791,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
         fresh: 0
         callables: []
         loops: 0
+        depth: 0
         condition: false
         result: .U64
         statements: 0
@@ -608,6 +812,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     let name = g.literal(.Text)
     let bytes = g.literal(.Bytes)
     g.line("const WORD: u64 = $word\nconst BYTE: u8 = $byte\nconst FLAG: bool = $flag\nconst NAME: str = $name\nconst BYTES: [u8] = $bytes\n")
+    for name in ["u64", "u8", "bool"] { g.line("fn maybe_$name(x: $name, c: bool) -> Option<$name> { if c { .Some(x) } else { .None } }\n") }
     for i in 0..HELPERS { g.function("helper_$i", 1 + i, false) }
     for i in 0..CASES { g.function("case_$i", 1, true) }
     std.sys.Fs.write("$directory/cases.blood", g.out.view_of().to_vec())?

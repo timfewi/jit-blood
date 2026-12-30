@@ -19,7 +19,7 @@ test "address and length of a text share a word" {
 }
 
 test "the library has the names of its functions" {
-    let expected = ["count_byte", "ends_with", "eq", "find", "find_byte", "is_space", "next_line", "starts_with", "trim_ascii", "trim_ascii_end", "trim_ascii_start"]
+    let expected = ["count_byte", "ends_with", "eq", "find", "find_byte", "is_space", "next_line", "rfind", "rfind_byte", "starts_with", "trim_ascii", "trim_ascii_end", "trim_ascii_start"]
     assert LIBRARY_NAMES.len() == expected.len()
     for name in expected {
         assert is_library_name(name)

@@ -1,0 +1,5 @@
+reads_if_empty 0: call kept 0 byte 1
+reads_in_match 1: call kept 1 byte 1
+reads_in_match 2: call kept 2 byte 0
+reads_in_order 0: call call kept 0 byte 1 byte 1
+reads_in_order 1: call call kept 1 byte 4 byte 0

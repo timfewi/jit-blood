@@ -999,10 +999,63 @@ test "later arguments cannot change texts" {
     let start = "fn main(d: [u8]) -> u64 {\n    let s = d\n    let t = d\n"
     let change = "if true { t = d[1..]; 1 } else { 2 }"
     for call in ["f(s, $change)", "f(t, $change)", "s[$change].to_u64()"] {
-        assert refusal("$program$start    $call + t.len()\n}").contains("changes a `[u8]` variable")
+        assert refusal("$program$start    $call + t.len()\n}").contains("changes a `[u8]` or `Option` variable")
     }
     for call in ["g($change, s)", "g($change, t)", "f(d[1..], $change)"] {
         let _ = lower("$program$start    $call + t.len()\n}")?
+    }
+}
+
+test "later operands cannot change options" {
+    let program = "fn f(a: Option<u64>, b: u64) -> u64 { (a ?? 100) + b }\nfn g(b: u64, a: Option<u64>) -> u64 { (a ?? 100) + b }\nfn h(a: u64, b: Option<u64>, c: u64) -> u64 { a + (b ?? 100) + c }\n"
+    let start = "fn main() -> u64 {\n    let s: Option<u64> = .Some(7)\n    let t = s\n"
+    let change = "(if true { t = .None; 1u64 } else { 2u64 })"
+    for call in ["f(t, $change)", "f(s, $change)", "f((t), $change)", "h(1, t, $change)", "t.unwrap_or($change)", "(if t == .Some($change) { 1 } else { 2 })"] {
+        assert refusal("$program$start    $call + t.unwrap_or(0)\n}").contains("changes a `[u8]` or `Option` variable")
+    }
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in [("g($change, t)", 101u64), ("t ?? $change", 7), ("f(if true { t } else { s }, $change)", 8), ("h($change, s, 1)", 9)] {
+                let (call, expected) = case
+                assert outcome("$program$start    $call\n}", [])? == .Returned(expected)
+            }
+        }
+    }
+}
+
+test "a skipped fallback reads no byte of an answer" {
+    let host = HostFunction { name: "words", parameters: [], result: .Bytes }
+    let program = "fn some(n: u64) -> Option<u64> { if n > 0 { .Some(n) } else { .None } }\nfn main(n: u64) -> u64 { let b = words()\nsome(n) ?? b[0].to_u64() }"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower_with(program, [host])?.image("main")?, 10, 1_048_576)?
+            defer release(move loaded)?
+            loaded.record(10)
+            for case in [(7u64, 7u64, 0u64), (0, 65, 1)] {
+                let (n, expected, reads) = case
+                assert loaded.run_with([n], "", 100) { _ => .Text([65]) }?.outcome == .Returned(expected)
+                let found: u64 = 0
+                for exchange in loaded.exchanges() ?? [] {
+                    if exchange.function == 1 { found += 1 }
+                }
+                assert found == reads
+            }
+        }
+    }
+}
+
+test "an empty option holds no earlier content" {
+    let program = "fn discard(x: u64) -> Option<u64> { let v: Option<u64> = .Some(x)\nv = .None\nv }\nfn main(x: u64) -> bool { discard(x) is .None }"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(program)?.image("main")?, 10, 1_048_576)?
+            defer release(move loaded)?
+            loaded.record(10)
+            assert loaded.run([77], "", 100)?.outcome == .Returned(1)
+            let exchanges = loaded.exchanges() ?? []
+            assert exchanges.len() == 2
+            for exchange in exchanges { assert exchange.arguments == [0] && exchange.answer == .Some(0) }
+        }
     }
 }
 
@@ -1421,4 +1474,66 @@ test "functions that only return empty literals are refused" {
         let source = "const EMPTY: [u8] = \"\"\nfn f(a: u64, d: [u8]) -> [u8] { let z: [u8] = \"\"; $body }\nfn g(a: u64, d: [u8]) -> [u8] { f(a, d) }\nfn h(a: u64, d: [u8]) -> [u8] { if a > 1 { f(a, d) } else { d } }\nfn first(x: [u8], y: [u8]) -> [u8] { if y.len() > 2 { first(x, \"\") } else { x[0..] } }"
         let _ = lower_with(source, [HostFunction { name: "ask", parameters: [], result: .Bytes }])?
     }
+}
+
+const OPTIONS: str = "fn some(n: u64) -> Option<u64> { if n > 0 { .Some(n) } else { .None } }\nfn small(n: u64) -> Option<u8> { if n > 255 { .None } else { .Some(n.to_u8()) } }\nfn truth(n: u64) -> Option<bool> { if n > 1 { .None } else { .Some(n == 1) } }\n"
+
+test "options keep their content across calls" {
+    let cases = [
+        ("some(n) ?? 5", 0u64, 5u64), ("some(n) ?? 5", 7, 7), ("some(n) ?? some(n + 3) ?? 5", 0, 3), ("some(n) ?? 1 + 1", 0, 2), ("(some(n) ?? 1) + 1", 7, 8)
+        ("some(n).unwrap_or(4)", 0, 4), ("some(n).unwrap_or(4)", 9, 9), ("(small(n) ?? 9).to_u64()", 300, 9), ("(small(n) ?? 9).to_u64()", 255, 255)
+        ("if truth(n) ?? true { 1 } else { 2 }", 0, 2), ("if truth(n) ?? true { 1 } else { 2 }", 2, 1), ("if some(n) == .Some(3) { 1 } else { 2 }", 3, 1), ("if some(n) == .Some(3) { 1 } else { 2 }", 0, 2)
+        ("if some(n) == .None { 1 } else { 2 }", 0, 1), ("if some(n) != some(n + 1) { 1 } else { 2 }", 0, 1), ("if some(n) is .Some(x) && some(x + 1) is .Some(y) { x * 10 + y } else { 0 }", 4, 45)
+        ("match some(n) { .None => 1, .Some(x) => x * 2 }", 0, 1), ("match some(n) { .None => 1, .Some(x) => x * 2 }", 6, 12), ("match some(n) { .Some(x) => x, _ => 8 }", 0, 8)
+        ("let .Some(x) = some(n) else { return 77 }\nx += 1\nx", 0, 77), ("let .Some(x) = some(n) else { return 77 }\nx += 1\nx", 1, 2), ("let v: Option<u64> = .None\nv = some(n)\nlet w = v\nv = .None\n(w ?? 0) * 10 + (v ?? 3)", 4, 43)
+        ("let sum: u64 = 0\nlet v = some(n)\nwhile v is .Some(x) {\n    sum += x\n    v = some(x - 1)\n}\nsum", 4, 10), ("for i in 0..n { let _ = some(i) ?? continue\nreturn i }\n99", 3, 1)
+    ]
+    let wrong: Vec<str> = []
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in cases {
+                let (body, n, expected) = case
+                let end = outcome("${OPTIONS}fn main(n: u64) -> u64 {\n$body\n}", [n])?
+                if end != .Returned(expected) { wrong.push("$body with $n") }
+            }
+        }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "the last position of a text is found" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in [("b\"bc\"", 4u64), ("d[..0]", 6), ("b\"abcabcd\"", 99), ("b\"x\"", 99), ("b\"abcabc\"", 0)] {
+                let (needle, expected) = case
+                assert report("fn main(d: [u8]) -> u64 { d.rfind($needle) ?? 99 }", [], "abcabc", 1_000, 10)?.outcome == .Returned(expected)
+            }
+            assert report("fn main(d: [u8], c: u8) -> u64 { d.rfind_byte(c) ?? 99 }", [97], "abcabc", 1_000, 10)?.outcome == .Returned(3)
+            assert report("fn main(d: [u8], c: u8) -> u64 { std.bytes.rfind_byte(d, c) ?? 99 }", [97], "", 1_000, 10)?.outcome == .Returned(99)
+        }
+    }
+}
+
+test "options stay inside of a program" {
+    let reason = "an entry function cannot take or return an `Option`"
+    let module = lower("${OPTIONS}fn taking(a: Option<u8>) { }\nfn main() { }")?
+    for name in ["some", "small", "truth", "taking"] {
+        let refused = module.image(name) catch {
+            Unsupported { reason: found } => {
+                assert found == reason
+                continue
+            }
+            _ => ?
+        }
+        assert refused.code_size() == 0
+    }
+    let host = HostFunction { name: "ask", parameters: [.MaybeU64], result: .U64 }
+    assert host_refusal("fn main() -> u64 { ask(.None) }", [host]).contains("needs unsupported types")
+}
+
+test "many options stop early" {
+    let deep = "Option<"
+    assert refusal(repeated("fn main(a: ", deep, "u64", ">", ") { }", 50_000)).contains("can only hold a u64, u8 or bool")
+    assert refusal(repeated("${OPTIONS}fn main(n: u64) -> u64 { ", "some(n) ?? ", "1", "", " }", 5_000)).contains("too")
+    assert refusal(repeated("${OPTIONS}fn main(n: u64) -> u64 { ", "match some(n) { .None => 1, .Some(_) => ", "1", " }", " }", 5_000)).contains("too deeply")
 }

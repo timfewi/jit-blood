@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Runs random programs and the fixed cases in tests/order, tests/texts and tests/numbers through
-# the JIT, the official compiler and the Lean interpreter. The official compiler sees the functions
-# of the host as part of the program and writes a trace of every call to them, which has to match
-# the requests and answers in the certificate. Every invocation gets its own directory below the
-# work directory and keeps it after a failure.
+# Runs random programs and the fixed cases in tests/order, tests/texts, tests/numbers and
+# tests/options through the JIT, the official compiler and the Lean interpreter. The official
+# compiler sees the functions of the host as part of the program and writes a trace of every
+# call to them, which has to match the requests and answers in the certificate. Every invocation
+# gets its own directory below the work directory and keeps it after a failure.
 # usage: scripts/differential.sh [FIRST_SEED] [GROUPS] [WORK_DIRECTORY]
 set -euo pipefail
 
@@ -114,6 +114,38 @@ END
 }
 export -f trace_host
 
+# Prints a version of the program `$1` for the official compiler that traces the content of every
+# `Option` that a function returns, with 0 for `.None`. The searches of the library belong to
+# these functions, but only with a named text in front of them.
+trace_options() {
+  local names
+  if grep -E '[^A-Za-z0-9_]\.rfind|std\.bytes\.rfind' "$1" >&2; then
+    echo 'a search from the end needs a named text in front of it' >&2
+    return 1
+  fi
+  names=$(sed -nE 's/^(pub |priv )?fn ([a-z0-9_]+)\(.*\) -> Option<.*/\2/p' "$1" | paste -sd '|')
+  sed -E "s/^((pub |priv )?fn )(${names:-none})\(/\1untraced_\3(/; s/\b([A-Za-z0-9_]+)\.(rfind(_byte)?)\(/traced_\2(\1, /g" "$1"
+  cat <<'END'
+
+fn untraced_traced_rfind(d: [u8], needle: [u8]) -> Option<u64> { d.rfind(needle) }
+fn untraced_traced_rfind_byte(d: [u8], c: u8) -> Option<u64> { d.rfind_byte(c) }
+END
+  { cat "$1" && printf 'fn traced_rfind(d: [u8], needle: [u8]) -> Option<u64> {\nfn traced_rfind_byte(d: [u8], c: u8) -> Option<u64> {\n'; } |
+    awk '/^(pub |priv )?fn .*\) -> Option<(u64|u8|bool)> \{/ {
+      head = $0
+      sub(/^(pub |priv )?fn /, "", head)
+      sub(/ *\{.*/, "", head)
+      name = list = head
+      sub(/\(.*/, "", name)
+      sub(/^[^(]*\(/, "", list)
+      sub(/\).*/, "", list)
+      gsub(/: [^,]*/, "", list)
+      empty = head ~ /<bool>$/ ? "false" : "0"
+      printf "\nfn %s {\n    let traced = untraced_%s(%s)\n    let _ = dbg(\"kept ${traced ?? %s}\")\n    traced\n}\n", head, name, list, empty
+    }'
+}
+export -f trace_options
+
 # Prints how many functions the file `$2` declares before the function `$1`. Certificates number
 # them in this order.
 position() {
@@ -168,16 +200,45 @@ export -f certified_text
 # Prints the calls of host functions in the certificate `$1`, whose host has `$2` functions,
 # in the form of the trace `$3`, which tells the texts from the numbers. The context `$4` and
 # the strings `$5` are those of `certified_text`. Behind the functions of the host follows one
-# that reads a byte of an answer. No trace shows its calls, so they are checked here. A call
-# can only name bytes of earlier answers, and a text that the host answers follows them.
+# that reads a byte of an answer and one that keeps a word and returns the one before. No trace
+# shows their calls, so they are checked here. A call can only name bytes of earlier answers, and
+# a text that the host answers follows them. The words come in pairs: a function gives one away
+# and its caller fetches it directly afterwards by giving a zero, which costs one unit of fuel. The file `$1.events` gets
+# the words, the positions of the bytes read and the calls of host functions in their order. No
+# official trace shows which bytes a program reads. So the bytes in random programs are only
+# checked for their positions and values, and a needless read in one goes unnoticed. Fixed cases
+# with a file `reads.txt` compare them with expected ones.
 certified_calls() {
-  local words traced answers='' read_at='' i
+  local words traced answers='' read_at='' kept=0 given='' waits='' i
   if [ -n "$(tail -c 1 "$1")" ]; then echo "the last line of the certificate is incomplete"; fi
   sed -n '/^ask /p; /^answer /p' "$1" >"$1.calls" || return 1
+  : >"$1.events" || return 1
   while read -r -a words; do
     if [ "${words[0]}" = ask ] && [ -n "$read_at" ]; then echo "no answer for byte $read_at of the answers"; fi
+    if [ "${words[0]}" = ask ] && [ -n "$given" ]; then echo "no answer for the kept word $given"; fi
+    if [ "${words[0]}" = ask ] && ((words[2] >= $2)) && [ ${#words[@]} != 4 ]; then echo "a kept word or a byte has ${#words[@]} fields: ${words[*]}"; fi
+    if [ "${words[0]}" = answer ] && [ ${#words[@]} != 2 ]; then echo "an answer to a kept word or another call has ${#words[@]} fields"; fi
+    if [ "${words[0]}" = ask ] && [ "${words[2]}" = "$(($2 + 1))" ]; then
+      given=${words[3]}
+      if [ -n "$waits" ] && [ "$given" != 0 ]; then echo "a caller fetches a kept word with $given"; fi
+      if [ -n "$waits" ] && [ "${words[1]}" != "$((waits - 1))" ]; then echo "something runs before the caller fetches the kept word $kept"; fi
+      if [ -n "$waits" ]; then waits=; else
+        waits=${words[1]}
+        echo "kept $given" >>"$1.events"
+      fi
+      continue
+    fi
+    if [ "${words[0]}" = answer ] && [ -n "$given" ]; then
+      if [ "${words[1]}" != "$kept" ]; then echo "the kept word is ${words[1]} instead of $kept"; fi
+      kept=$given
+      given=
+      continue
+    fi
+    if [ -n "$waits" ]; then echo "nobody fetches the kept word $kept"; fi
+    waits=
     if [ "${words[0]}" = ask ] && [ "${words[2]}" = "$2" ]; then
       read_at=$((${words[3]} - 2147483648))
+      echo "byte $read_at" >>"$1.events"
       continue
     fi
     if [ "${words[0]}" = answer ] && [ -n "$read_at" ]; then
@@ -186,6 +247,7 @@ certified_calls() {
       continue
     fi
     read_at=
+    if [ "${words[0]}" = ask ]; then echo call >>"$1.events"; fi
     read -r -a traced <&3 || traced=()
     if [ "${words[0]}" = answer ] && [[ ${traced[1]:-} == x* ]]; then
       if [ "${words[1]}" != "$(printf '%u' $(((2147483648 + ${#answers} / 2) << 32 | (${#traced[1]} - 1) / 2)))" ]; then echo "an answer does not follow the earlier ones"; fi
@@ -197,6 +259,8 @@ certified_calls() {
     echo "${words[*]}"
   done <"$1.calls" 3<"$3"
   if [ -n "$read_at" ]; then echo "no answer for byte $read_at of the answers"; fi
+  if [ -n "$given" ]; then echo "no answer for the kept word $given"; fi
+  if [ -n "$waits" ]; then echo "nobody fetches the kept word $kept"; fi
 }
 export -f certified_calls
 
@@ -213,12 +277,15 @@ check_group() {
   elif [ "$seed" = numbers ]; then
     cp "$root"/tests/numbers/* "$dir/" || return 1
     expected=273
+  elif [ "$seed" = options ]; then
+    cp "$root"/tests/options/* "$dir/" || return 1
+    expected=228
   elif ! "$fuzz" "$seed" "$dir" || [ ! -s "$dir/runs.txt" ]; then
     echo "seed $seed: the generator failed"
     return 1
   fi
   rm -f "$dir/cases"
-  mkdir -p "$dir/traced" && cp "$dir"/{cases,main,package}.blood "$dir/traced/" && trace_host "$dir/host.blood" >"$dir/traced/host.blood" || return 1
+  mkdir -p "$dir/traced" && cp "$dir"/{main,package}.blood "$dir/traced/" && trace_options "$dir/cases.blood" >"$dir/traced/cases.blood" && trace_host "$dir/host.blood" >"$dir/traced/host.blood" || return 1
   if ! (cd "$dir" && blood build cases.main -o cases >build.log 2>&1); then
     echo "seed $seed: the official compiler refuses the program, see $dir/build.log"
     return 1
@@ -231,7 +298,7 @@ check_group() {
   context=${context:--}
   functions=$(grep -c '^pub fn ' "$dir/host.blood")
   while read -r entry arguments || [ -n "$entry" ]; do
-    local status observed certificate traced answers strings kind=number
+    local status observed certificate traced answers strings events kind=number
     if grep -q "^pub fn $entry(.*) -> \[u8\] {" "$dir/cases.blood"; then kind=text; fi
     rm -f "$dir"/{official,jit,traced}.{out,err} "$dir/$run.cert"
     (cd "$dir" && timeout -k 5 120 ./cases "$run" context.bin >official.out 2>official.err)
@@ -284,8 +351,9 @@ check_group() {
     fi
     (cd "$dir/traced" && timeout -k 5 120 ./cases "$run" ../context.bin >../traced.out 2>../traced.err)
     traced=$?
-    if ! sed -E '/^blood (blame|trap)/,$!{/^host\.blood:[0-9]+: (ask|answer) /d}' "$dir/traced.err" >"$dir/traced.trap" ||
+    if ! sed -E '/^blood (blame|trap)/,$!{/^(host\.blood:[0-9]+: (ask|answer)|cases\.blood:[0-9]+: kept) /d}' "$dir/traced.err" >"$dir/traced.trap" ||
       ! sed -nE 's/^host\.blood:[0-9]+: ((ask|answer) .*)$/\1/p' "$dir/traced.err" | sed 's/ true\b/ 1/g; s/ false\b/ 0/g' >"$dir/$run.traced" ||
+      ! sed -nE 's/^cases\.blood:[0-9]+: (kept .*)$/\1/p; s/^host\.blood:[0-9]+: ask .*$/call/p' "$dir/traced.err" | sed 's/ true$/ 1/; s/ false$/ 0/' >"$dir/$run.kept" ||
       ! sed -nE '/^(ask|answer) /p' "$dir/jit.err" >"$dir/jit.calls" ||
       ! sed -E 's/^ask [0-9]+ /ask /' "$dir/jit.calls" >"$dir/$run.asked" ||
       ! certified_calls "$dir/$run.cert" "$functions" "$dir/jit.calls" "$context" "$strings" >"$dir/certificate.calls" ||
@@ -299,6 +367,18 @@ check_group() {
       mismatches=$((mismatches + 1))
     fi
     requests=$((requests + $(grep -c '^ask ' "$dir/$run.asked")))
+    if [ -e "$dir/reads.txt" ]; then
+      events=
+      if grep -q '^byte ' "$dir/$run.cert.events"; then events=$(paste -sd ' ' "$dir/$run.cert.events"); fi
+      if [ "$events" != "$(sed -n "s/^$entry $arguments: //p" "$dir/reads.txt")" ]; then
+        echo "seed $seed run $run ($entry $arguments): the requests '$events' differ from reads.txt"
+        mismatches=$((mismatches + 1))
+      fi
+    fi
+    if ! sed '/^byte /d' "$dir/$run.cert.events" | cmp -s "$dir/$run.kept" -; then
+      echo "seed $seed run $run ($entry $arguments): the contents of options differ, see $dir/$run.kept and $dir/$run.cert.events"
+      mismatches=$((mismatches + 1))
+    fi
     if ! cmp -s "$dir/$run.traced" "$dir/$run.asked"; then
       echo "seed $seed run $run ($entry $arguments): the host calls differ, see $dir/$run.traced and $dir/$run.asked"
       mismatches=$((mismatches + 1))
@@ -355,10 +435,29 @@ check_name_trap() {
   [ "$status" = 2 ]
 }
 
+# Checks that `certified_calls` accepts a pair of kept words and names each kind of mistake. The
+# host has three functions here, so the fourth number reads bytes and the fifth keeps words.
+check_kept_words() {
+  local sample=$work/kept.txt none=$work/no_trace.txt case found
+  : >"$none"
+  printf 'ask 9 4 7\nanswer 0\nask 8 4 0\nanswer 7\n' >"$sample"
+  [ -z "$(certified_calls "$sample" 3 "$none" - '')" ] && [ "$(cat "$sample.events")" = 'kept 7' ] || return 1
+  for case in 'ask 9 4 1\nanswer 0\n' 'ask 9 4 7 42\nanswer 0\nask 8 4 0\nanswer 7\n' 'ask 9 4 7\nanswer 0\nask 8 4 0 42\nanswer 7\n' 'ask 9 4 7\nanswer 0 1\nask 8 4 0\nanswer 7\n' 'ask 9 4 7\nanswer 0\nask 7 4 0\nanswer 7\n' 'ask 9 4 7\nanswer 0\nask 8 4 5\nanswer 7\n' 'ask 9 4 7\nanswer 0\nask 8 4 0\nanswer 6\n' \
+    'ask 9 4 7\nanswer 3\nask 8 4 0\nanswer 7\n' 'ask 9 4 7\nanswer 0\nask 8 4 0\n' 'ask 9 4 7\nanswer 0\nask 8 1 0\nanswer 5\nask 7 4 0\nanswer 7\n'; do
+    printf '%b' "$case" >"$sample"
+    found=$(certified_calls "$sample" 3 "$none" - '')
+    [[ $found == *'kept word'* ]] || return 1
+  done
+}
+
 if ! check_name_trap; then
   echo 'the check of official diagnostics is broken' >&2
   exit 1
 fi
+if ! check_kept_words; then
+  echo 'the check of kept words is broken' >&2
+  exit 1
+fi
 
-{ echo order && echo texts && echo numbers && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
+{ echo order && echo texts && echo numbers && echo options && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
 rm -r "$work"
