@@ -293,6 +293,7 @@ operand `ctx[i]` after the right operand, which the lowering reproduces.
 | [scripts/differential.sh](scripts/differential.sh) | Comparison with the official compiler               |
 | [scripts/limits.sh](scripts/limits.sh)             | Certificates at the limits of the JIT               |
 | [scripts/acceptance.sh](scripts/acceptance.sh)     | Programs that both compilers have to refuse         |
+| [verify.yml](.github/workflows/verify.yml)         | All checks on GitHub for changes of the code        |
 
 A change to the generated code belongs in
 [Compile.lean](proof/BloodJit/Compile.lean) and
