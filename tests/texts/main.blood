@@ -119,4 +119,34 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 107 { show(part_of_longest(ctx))? }
     if run == 108 { show(part_of_passed(ctx, 200))? }
     if run == 109 { show(part_of_passed(ctx, 3))? }
+    if run == 110 { std.sys.Stdio.write_out("${decodes(ctx, 0, 21)}\n")? }
+    if run == 111 { std.sys.Stdio.write_out("${decodes(ctx, 0, 14)}\n")? }
+    if run == 112 { std.sys.Stdio.write_out("${decodes(ctx, 0, 11)}\n")? }
+    if run == 113 { std.sys.Stdio.write_out("${decodes(ctx, 14, 21)}\n")? }
+    if run == 114 { std.sys.Stdio.write_out("${decodes(ctx, 13, 15)}\n")? }
+    if run == 115 { std.sys.Stdio.write_out("${decodes(ctx, 5, 5)}\n")? }
+    if run == 116 { std.sys.Stdio.write_out("${decodes(ctx, 13, 14)}\n")? }
+    if run == 117 { std.sys.Stdio.write_out("${decodes(ctx, 9, 30)}\n")? }
+    if run == 118 { std.sys.Stdio.write_out("${decodes_or(ctx, 2, 4)}\n")? }
+    if run == 119 { std.sys.Stdio.write_out("${decodes_or(ctx, 1, 3)}\n")? }
+    if run == 120 { std.sys.Stdio.write_out("${decodes_or(ctx, 13, 14)}\n")? }
+    if run == 121 { std.sys.Stdio.write_out("${decodes_or(ctx, 5, 40)}\n")? }
+    if run == 122 { std.sys.Stdio.write_out("${decodes_each(ctx, 0)}\n")? }
+    if run == 123 { std.sys.Stdio.write_out("${decodes_each(ctx, 14)}\n")? }
+    if run == 124 { std.sys.Stdio.write_out("${decodes_each(ctx, 21)}\n")? }
+    if run == 125 { std.sys.Stdio.write_out("${decodes_each(ctx, 22)}\n")? }
+    if run == 126 { std.sys.Stdio.write_out("${decodes_passing(ctx, 0)}\n")? }
+    if run == 127 { std.sys.Stdio.write_out("${decodes_passing(ctx, 14)}\n")? }
+    if run == 128 { std.sys.Stdio.write_out("${decodes_passing(ctx, 15)}\n")? }
+    if run == 129 { std.sys.Stdio.write_out("${decodes_passing(ctx, 13)}\n")? }
+    if run == 130 { std.sys.Stdio.write_out("${decodes_passing(ctx, 22)}\n")? }
+    if run == 131 { std.sys.Stdio.write_out("${decodes_number(0)}\n")? }
+    if run == 132 { std.sys.Stdio.write_out("${decodes_number(1)}\n")? }
+    if run == 133 { std.sys.Stdio.write_out("${decodes_number(3)}\n")? }
+    if run == 134 { std.sys.Stdio.write_out("${decodes_number(6)}\n")? }
+    if run == 135 { std.sys.Stdio.write_out("${decodes_number(8)}\n")? }
+    if run == 136 { std.sys.Stdio.write_out("${decodes_number(9)}\n")? }
+    if run == 137 { std.sys.Stdio.write_out("${decodes_first(ctx, 0)}\n")? }
+    if run == 138 { std.sys.Stdio.write_out("${decodes_first(ctx, 5)}\n")? }
+    if run == 139 { std.sys.Stdio.write_out("${decodes_first(ctx, 14)}\n")? }
 }

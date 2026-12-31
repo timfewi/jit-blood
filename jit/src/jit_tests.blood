@@ -815,14 +815,36 @@ test "programs that misuse host functions are refused" {
     assert host_refusal("fn main() { none() }", odd) == "1:13 the host function `none` needs unsupported types"
     odd.push(HostFunction { name: "none", parameters: [], result: .U64 })
     let started = "1:14 a `main` without parameters starts a program and cannot be called"
-    assert host_refusal("fn other() { main() }", lower("pub fn main() { }")?.host_functions()) == started
-    assert host_refusal("fn other() { main() }", lower("priv fn main() { }")?.host_functions()) == started
-    assert host_refusal("fn other() { main(1) }", lower("pub fn main(a: u64) { }")?.host_functions()) == "accepted"
-    for name in ["", "other.main", "api.read", "demo.ask", "2nd", "a b", "a\n", "ä"] {
+    assert host_refusal("fn other() { main() }", lower("pub fn main() { }")?.host_functions()?) == started
+    assert host_refusal("fn other() { main() }", lower("priv fn main() { }")?.host_functions()?) == started
+    assert host_refusal("fn other() { main(1) }", lower("pub fn main(a: u64) { }")?.host_functions()?) == "accepted"
+    for name in ["", "other.main", "api.read", "demo.ask", "2nd", "a b", "a\n", "ä", "fn", "_"] {
         let hosts: Vec<HostFunction> = [HostFunction { name: name.clone(), parameters: [], result: .Unit }]
         assert host_refusal("fn main() { }", hosts) == "1:1 the name of a host function is not a plain identifier"
     }
     assert host_refusal("fn main() { }", odd) == "1:1 two functions of the host have the same name"
+}
+
+test "the errors of host functions have limited space" {
+    let name = "f"
+    while name.len() < 16384 { name.push(name.clone()) }
+    let error = ErrorType { name: "E", fields: [name.clone()], types: [.U64] }
+    let hosts: Vec<HostFunction> = [HostFunction { name: "f$i", parameters: [], result: .Unit, errors: [error.clone()] } for i in 0..1017]
+    assert host_refusal("fn main() { f7() ?? return }", hosts) == "accepted"
+    let source = "struct E { $name: u64 }\n"
+    for i in 0..1017 { source.push("fn f$i() fails { E } { }\n") }
+    let exported = lower(source)?.host_functions()?
+    assert exported.len() == 1017 && exported[1016].errors == [error.clone()]
+    source.push("fn g() fails { E } { }\n")
+    let refusal = "1:1 the errors of the host functions need more than 16 MiB"
+    match try lower(source)?.host_functions() {
+        .Ok(_) => fail std.NotFound { }
+        .Err(e) => assert "${e.line}:${e.column} ${e.message}" == refusal
+    }
+    hosts.push(HostFunction { name: "g", parameters: [], result: .Unit, errors: [error.clone()] })
+    assert host_refusal("fn main() { }", hosts) == refusal
+    let many: Vec<HostFunction> = [HostFunction { name: "f", parameters: [], result: .Unit, errors: [ErrorType { name: "E$i" } for i in 0..17] }]
+    assert host_refusal("fn main() { }", many) == "1:1 a function of the host fails with at most 16 errors"
 }
 
 test "fuel pays for the way to the host" {
@@ -1105,6 +1127,41 @@ test "errors carry their fields to the arm that names them" {
     }
 }
 
+test "a `catch` does not hide errors of the value in front of a method" {
+    let program = """
+        fn text(n: u64) -> [u8] fails { std.Malformed } {
+            if n == 1 { fail std.Malformed { at: 7 } }
+            let accented: [u8] = "\u{e9}"
+            if n == 2 { accented[..1] } else { b"abc" }
+        }
+
+        fn list(n: u64) -> Vec<u64> fails { std.Malformed } {
+            if n == 1 { fail std.Malformed { at: 8 } }
+            if n == 2 { [] } else { [5] }
+        }
+
+        fn inner(n: u64) -> u64 fails { std.Malformed } { BODY }
+
+        fn main(n: u64) -> u64 { inner(n) ?? 100 }
+
+        """
+    let refused = "an argument of this call or the value in front of it fails itself; compute it in a statement of its own"
+    for body in ["(text(n)?.to_str() catch { _ => \"\" }).len()", "(text(n)?[1..].to_str() catch { _ => \"\" }).len()", "(std.bytes.to_str(text(n)?) catch { _ => \"\" }).len()", "list(n)?.get(0) catch { _ => 50 }"] {
+        assert refusal(program.replace("BODY", body)).ends_with(refused)
+    }
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in [("(text(n)?.to_str() ?? \"caught\").len()", 6u64, 3u64), ("list(n)?.get(0) ?? 50", 50, 5), ("text(n)?.to_str()?.len()", 100, 3)] {
+                let (body, second, third) = case
+                let source = program.replace("BODY", body)
+                assert outcome(source, [1])? == .Returned(100)
+                assert outcome(source, [2])? == .Returned(second)
+                assert outcome(source, [3])? == .Returned(third)
+            }
+        }
+    }
+}
+
 test "only the words that a caller needs cost fuel" {
     let program = "struct At { a: u64, b: u64 }\nfn get(n: u64) -> u64 fails { At } { if n > 1 { fail At { b: n, a: n + 1 } }\nn }\nfn pass(n: u64) -> u64 fails { At } { get(n)? }\nfn main(n: u64) -> u64 { pass(n) catch { ARM } }"
     provide { std.Unsafe } {
@@ -1122,16 +1179,186 @@ test "only the words that a caller needs cost fuel" {
     }
 }
 
-test "a function that can fail neither starts a program nor answers one" {
-    let source = "fn half(n: u64) -> u64 fails { std.NotFound } { if n % 2 == 1 { fail std.NotFound { } }\nn / 2 }\nfn main(n: u64) -> u64 { half(n) ?? 0 }"
-    let module = lower(source)?
-    let reason = try { let _ = module.image("half")?; "none" } catch {
-        UnknownEntry { .. } => "no function"
-        Unsupported { reason } => reason
+test "an entry function can fail" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "struct Odd { at: u64, small: bool }\nfn main(d: [u8], n: u64) -> [u8] fails { std.NotFound, Odd } {\n    if n == 0 { fail std.NotFound { } }\n    if n % 2 == 1 { fail Odd { small: n < 5, at: n } }\n    d[n..]\n}\nfn check(n: u64) fails { std.Overflow } { if n > 3 { fail std.Overflow { } } }\nfn half(n: u64) -> u64 fails { std.NotFound } { if n % 2 == 1 { fail std.NotFound { } }\n    n / 2 }"
+            let module = lower(source)?
+            let image = module.image("main")?
+            assert image.error_types().len() == 2 && image.error_types()[0].name == "std.NotFound"
+            assert image.error_types()[1] == ErrorType { name: "Odd", fields: ["at", "small"], types: [.U64, .Bool] }
+            let loaded = load(image, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            for (n, expected, fields) in [(0u64, 0u64, ""), (3, 1, " 3 1"), (7, 1, " 7 0")] {
+                let end = loaded.run([n], "abcd", FUEL)?
+                let shown = std.text.join([" $field" for field in end.fields()], "")
+                assert end.outcome == .Failed(expected) && shown == fields && end.text().is_empty()
+            }
+            let end = loaded.run([2], "abcd", FUEL)?
+            assert end.text() == b"cd" && end.fields().is_empty()
+            let check = load(module.image("check")?, 5, STACK_LIMIT)?
+            defer release(move check)?
+            assert check.run([4], "", FUEL)?.outcome == .Failed(0) && check.run([3], "", FUEL)?.outcome == .Returned(0)
+            let half = load(module.image("half")?, 5, STACK_LIMIT)?
+            defer release(move half)?
+            assert half.run([5], "", FUEL)?.outcome == .Failed(0) && half.run([14], "", FUEL)?.outcome == .Returned(7)
+        }
     }
-    assert reason == "an entry function cannot fail; handle the errors inside of it"
-    let _ = module.image("main")?
-    assert host_refusal("fn start(n: u64) -> u64 { half(n) }", module.host_functions()).ends_with("the host function `half` needs unsupported types")
+}
+
+priv fn failing_hosts() -> Vec<HostFunction> {
+    let full = ErrorType { name: "Full", fields: ["used", "last"], types: [.U64, .Bool] }
+    [
+        HostFunction { name: "ask", parameters: [.Bytes], result: .Bytes, errors: [full.clone(), ErrorType { name: "std.NotFound" }] }
+        HostFunction { name: "count", parameters: [.U64], result: .U8, errors: [ErrorType { name: "Closed" }, ErrorType { name: "std.Malformed", fields: ["at"], types: [.U64] }, full] }
+        HostFunction { name: "tell", parameters: [.U64], result: .Unit, errors: [ErrorType { name: "Closed" }] }
+    ]
+}
+
+test "a function of the host can fail" {
+    let unhandled = "this call can fail; handle its errors with `?`, `??` or `catch` directly behind it"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let cases: Vec<(str, Vec<Answer>, str)> = [
+                ("let a = ask(d) ?? b\"none\"\n    a.len()", [.Text([1, 2])], "2")
+                ("let a = ask(d) ?? b\"none\"\n    a.len()", [.Failed(0, [7, 1])], "4")
+                ("let a = ask(d) ?? b\"none\"\n    a.len()", [.Failed(1, [])], "4")
+                ("let a = ask(d) catch { Full { used, last } => return used * 10 + (if last { 1 } else { 0 }), std.NotFound {} => return 5 }\n    a[1].to_u64()", [.Failed(0, [7, 1])], "71")
+                ("let a = ask(d) catch { Full { used, last } => return used * 10 + (if last { 1 } else { 0 }), std.NotFound {} => return 5 }\n    a[1].to_u64()", [.Failed(1, [])], "5")
+                ("let a = ask(d) catch { Full { used, last } => return used * 10 + (if last { 1 } else { 0 }), std.NotFound {} => return 5 }\n    a[1].to_u64()", [.Text([8, 9])], "9")
+                ("let a = count(n) catch { Closed { } => 1, std.Malformed { at } => return at, Full { last, .. } => if last { 3 } else { 4 } }\n    a.to_u64()", [.Failed(0, [])], "1")
+                ("let a = count(n) catch { Closed { } => 1, std.Malformed { at } => return at, Full { last, .. } => if last { 3 } else { 4 } }\n    a.to_u64()", [.Failed(1, [900])], "900")
+                ("let a = count(n) catch { Closed { } => 1, std.Malformed { at } => return at, Full { last, .. } => if last { 3 } else { 4 } }\n    a.to_u64()", [.Failed(2, [900, 0])], "4")
+                ("let a = count(n) catch { Closed { } => 1, std.Malformed { at } => return at, Full { last, .. } => if last { 3 } else { 4 } }\n    a.to_u64()", [.Number(200)], "200")
+                ("tell(n) ?? return 9\n    1", [.Done], "1")
+                ("tell(n) ?? return 9\n    1", [.Failed(0, [])], "9")
+                ("both(d) catch { Closed { } => 1, Full { used, .. } => used, _ => 3 }", [.Text([1]), .Failed(0, [])], "1")
+                ("both(d) catch { Closed { } => 1, Full { used, .. } => used, _ => 3 }", [.Failed(0, [8, 0])], "8")
+                ("both(d) catch { Closed { } => 1, Full { used, .. } => used, _ => 3 }", [.Text([1]), .Failed(2, [6, 0])], "6")
+                ("both(d) catch { Closed { } => 1, Full { used, .. } => used, _ => 3 }", [.Text([1]), .Failed(1, [6])], "3")
+                ("both(d) catch { Closed { } => 1, Full { used, .. } => used, _ => 3 }", [.Text([1, 2, 3]), .Number(4)], "34")
+                ("let x = ask(d) == b\"a\"\n    1", [], unhandled.clone())
+                ("ask(d).len()", [], unhandled.clone())
+                ("let a = ask(d) ?? \"\"\n    1", [.Number(1)], "the answer of `ask` is not a [u8]")
+                ("let a = ask(d) ?? \"\"\n    1", [.Failed(2, [])], "`ask` cannot fail with an error number 2")
+                ("let a = ask(d) ?? \"\"\n    1", [.Failed(1, [1])], "the fields of `std.NotFound` have other types")
+                ("let a = ask(d) ?? \"\"\n    1", [.Failed(0, [1, 2])], "the fields of `Full` have other types")
+                ("let a = ask(d) ?? \"\"\n    1", [.Failed(0, [1])], "the fields of `Full` have other types")
+                ("let a = count(n) ?? 1\n    1", [.Number(256)], "the answer of `count` is not a u8")
+            ]
+            for (body, answers, expected) in cases {
+                let source = "namespace demo\nfn both(d: [u8]) -> u64 fails { std.NotFound, demo.Full, Closed, std.Malformed } {\n    let a = ask(d)?\n    a.len() * 10 + count(a.len())?.to_u64()\n}\npub fn main(d: [u8], n: u64) -> u64 {\n    $body\n}"
+                let next: u64 = 0
+                let shown = attempt(source, failing_hosts(), [3], "ab", 5, STACK_LIMIT) { _ =>
+                    next += 1
+                    answers[next - 1].clone()
+                } catch {
+                    SourceError { message, .. } => message
+                    _ => ?
+                }
+                assert shown == expected
+                assert next == answers.len()
+            }
+        }
+    }
+}
+
+test "a call that fails in the host pays for the words that it takes" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(n: u64) -> u64 {\n    let a = count(n) catch { Closed { } => 1, std.Malformed { .. } => 2, Full { used, last } => return if last { used } else { 0 } }\n    a.to_u64()\n}"
+            let loaded = load(lower_with(source, failing_hosts())?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let answers: Vec<(Answer, u64, u64)> = [(.Number(9), 9, 2), (.Failed(0, []), 1, 1), (.Failed(1, [5]), 2, 1), (.Failed(2, [70, 1]), 70, 3), (.Failed(2, [70, 0]), 0, 3)]
+            for (given, expected, fuel) in answers {
+                let end = loaded.run_with([3], "", fuel) { _ => given.clone() }?
+                assert end.outcome == .Returned(expected) && end.fuel_left == 0
+                assert loaded.run_with([3], "", fuel - 1) { _ => given.clone() }?.outcome == .Trapped(.Fuel)
+            }
+        }
+    }
+}
+
+test "the errors of the host have plain names and no others" {
+    let hosts = failing_hosts()
+    assert host_refusal("struct Full { a: u64 }\nfn start() -> u64 { 1 }", hosts) == "1:8 this is also the name of an error of the host"
+    assert host_refusal("fn Closed() -> u64 { 1 }\nfn start() -> u64 { 1 }", hosts) == "1:4 this is also the name of an error of the host"
+    assert host_refusal("const Closed: u64 = 1\nfn start() -> u64 { 1 }", hosts) == "1:7 this is also the name of an error of the host"
+    assert host_refusal("fn start(n: u64) -> u8 fails { Closed } { count(n)? }", hosts) == "1:50 this function does not list `std.Malformed` in its `fails { ... }`"
+    assert host_refusal("fn start(n: u64) -> u8 { count(n) catch { Closed { } => 1 } }", hosts).ends_with("this `catch` misses `std.Malformed`")
+    assert host_refusal("fn start(n: u64) -> u8 { count(n) catch { Closed { a } => 1, _ => 2 } }", hosts).ends_with("`Closed` has no field `a`")
+    assert host_refusal("fn start(n: u64) -> u64 fails { std.Full } { 1 }", hosts).ends_with("unknown error `std.Full`; declare a struct for it")
+    let invalid = "an error of the host has to be `std.NotFound`, `std.Malformed`, `std.Overflow` or a struct with at most 16 fields that hold a u64, u8 or bool"
+    let twice = "a function of the host lists an error twice"
+    let other = "two errors with the same name have different fields"
+    let many: Vec<ErrorType> = [ErrorType { name: "E$i" } for i in 0..17]
+    let wide = ErrorType { name: "Wide", fields: ["f$i" for i in 0..17], types: [.U64 for _ in 0..17] }
+    let cases: Vec<(Vec<ErrorType>, str)> = [
+        ([ErrorType { name: "a b" }], invalid.clone())
+        ([ErrorType { name: "" }], invalid.clone())
+        ([ErrorType { name: "Vec" }], invalid.clone())
+        ([ErrorType { name: "fn" }], invalid.clone())
+        ([ErrorType { name: "_" }], invalid.clone())
+        ([ErrorType { name: "A", fields: ["match"], types: [.U64] }], invalid.clone())
+        ([ErrorType { name: "A", fields: ["_"], types: [.U64] }], invalid.clone())
+        ([ErrorType { name: "std.Other" }], invalid.clone())
+        ([ErrorType { name: "A", fields: ["a"] }], invalid.clone())
+        ([ErrorType { name: "A", fields: ["a", "a"], types: [.U64, .U64] }], invalid.clone())
+        ([ErrorType { name: "A", fields: ["1"], types: [.U64] }], invalid.clone())
+        ([ErrorType { name: "A", fields: ["a"], types: [.Bytes] }], invalid.clone())
+        ([wide], invalid.clone())
+        ([ErrorType { name: "std.NotFound", fields: ["a"], types: [.U64] }], other.clone())
+        ([ErrorType { name: "Closed", fields: ["a"], types: [.U64] }], other.clone())
+        ([ErrorType { name: "A" }, ErrorType { name: "A" }], twice)
+        ([ErrorType { name: "last" }], "a function and an error of the host have the same name")
+        (many, "a function of the host fails with at most 16 errors")
+    ]
+    for (errors, expected) in cases {
+        let all = failing_hosts()
+        all.push(HostFunction { name: "last", parameters: [], result: .Unit, errors: errors.clone() })
+        assert host_refusal("fn start() -> u64 { 1 }", all) == "1:1 $expected"
+    }
+    let source = "struct Odd { at: u64 }\nfn first() fails { std.NotFound } { }\nfn second() -> u64 fails { Odd, std.NotFound } { 1 }\nfn third() { }"
+    let errors = [std.text.join([error.name.clone() for error in host.errors], " ") for host in lower(source)?.host_functions()?]
+    assert std.text.join(errors, ", ") == "std.NotFound, Odd std.NotFound, "
+}
+
+test "`to_str` accepts and refuses bytes like `std.bytes`" (seed: u64, bytes: [u8; 12]) {
+    let edges: [u8; 24] = [0, 65, 127, 128, 143, 144, 159, 160, 191, 192, 193, 194, 223, 224, 225, 236, 237, 238, 239, 240, 241, 244, 245, 255]
+    let programs = [
+        "fn main(d: [u8]) -> u64 { let s = d.to_str() catch { std.Malformed { at } => return 1000 + at }\n    s.len() }"
+        "fn main(d: [u8]) -> u64 { let s: str = std.bytes.to_str(d) catch { std.Malformed { at } => return 1000 + at }\n    s.len() }"
+        "fn main(d: [u8]) -> u64 { let s: [u8] = std.text.from_utf8_slice(d) catch { std.Malformed { at } => return 1000 + at }\n    s.len() }"
+    ]
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(programs[seed % 3])?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            for length in 0..13 {
+                for text in [[edges[bytes[i].to_u64() % 24] for i in 0..length], [if i % 4 == 0 { 240 - bytes[i] % 3 * 16 } else { 128 + bytes[i] % 64 } for i in 0..length]] {
+                    let expected = try { let s = std.bytes.to_str(text)?; s.len() } catch { std.Malformed { at } => 1000 + at }
+                    assert loaded.run([], text, FUEL)?.outcome == .Returned(expected)
+                }
+            }
+        }
+    }
+}
+
+test "a new `str` stays in its function" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for (body, expected) in [("std.num.parse_u64(d[1..3].to_str() ?? \"0\") ?? 7", 12u64), ("let s = d.to_str() ?? \"\"\n    let t: [u8] = s\n    if s.contains(\"12\") { t.len() } else { 9 }", 4), ("let q: [u8] = d[1..].to_str() ?? \"\"\n    q[0].to_u64()", 49), ("let q = d\n    if d.len() > 1 { q = same(d[2..].to_str() ?? \"\") }\n    q.len()", 2), ("(d.to_str() ?? return 5).len()", 4)] {
+                assert report("fn main(d: [u8]) -> u64 {\n    $body\n}\nfn same(d: [u8]) -> [u8] { d }", [], "a12b", FUEL, 5)?.outcome == .Returned(expected)
+            }
+        }
+    }
+    let escapes = "a function cannot return the text of its `str` variables or constants; declare them as `[u8]`"
+    for (body, expected) in [("d.to_str() ?? \"\"", escapes.clone()), ("let s = d.to_str() ?? \"\"\n    s", "this text ends with the block of its `str` variable; declare the variable as `[u8]`"), ("let s: [u8] = d.to_str() ?? \"\"\n    s", escapes.clone()), ("same(d.to_str() ?? \"\")", escapes), ("let q = d\n    q = same(d.to_str() ?? \"\")\n    d", "this text comes from a `str` variable or constant; declare it as `[u8]`")] {
+        assert refusal("fn main(d: [u8]) -> [u8] {\n    $body\n}\nfn same(d: [u8]) -> [u8] { d }").ends_with(expected)
+    }
+    assert refusal("fn main(d: [u8]) -> u64 { d.to_str().len() }").ends_with("directly behind it")
+    assert refusal("fn main(d: str) -> u64 { let s = d.to_str() ?? \"\"\n    1 }").ends_with("unsupported method `.to_str()` of str")
+    assert refusal("fn main(d: [u8]) -> u64 { let q = d\n    q = d.to_str() ?? \"\"\n    1 }").ends_with("give the text to a new variable")
 }
 
 test "`parse_u64` reads numbers like `std.num`" (seed: u64, bytes: [u8; 6], zeros: u64) {
@@ -1419,7 +1646,7 @@ test "texts do not outlive their variables" {
 test "a reader without strings returns zero" {
     let p = Program.new([])
     p.add_text_reader("")
-    let module = Module { program: move p, texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64]], results: [.U64] }
+    let module = Module { program: move p, texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64]], results: [.U64], raises: [[]], host_raises: [] }
     provide { std.Unsafe } {
         provide { Memory, Code } {
             let loaded = load(build_image(module, 0)?, 1, STACK_LIMIT)?
@@ -1490,7 +1717,7 @@ test "a carriage return only ends a line together with a line feed" {
 priv fn text_of_word(word: u64) -> str needs { Memory, Code, std.Unsafe } fails { Unsupported, std.os.Errno, BadArguments, std.Malformed } {
     let texts = std.bytes.Bytes.new()
     texts.push_bytes("text")
-    let module = Module { program: with_body(.Lit(word)), texts: move texts, hosts: [], parameters: [[.U64]], results: [.Bytes] }
+    let module = Module { program: with_body(.Lit(word)), texts: move texts, hosts: [], parameters: [[.U64]], results: [.Bytes], raises: [[]], host_raises: [] }
     let loaded = load(build_image(module, 0)?, 1, STACK_LIMIT)?
     defer release(move loaded)?
     let report = loaded.run([0], "context", FUEL)?
@@ -1510,7 +1737,7 @@ test "empty texts at the end of a region belong to no other one" {
 
 test "answers of the host can only be empty as well" {
     let host = "fn echo(a: u64, x: [u8], y: str) -> [u8] { if a > 1 { echo(1, x, \"\") } else { x } }\nfn either(x: [u8], y: str) -> [u8] { if x.is_empty() { y } else { x[1..] } }\nfn own(x: [u8]) -> [u8] { if x.is_empty() { \"own\" } else { x } }"
-    let hosts = lower(host)?.host_functions()
+    let hosts = lower(host)?.host_functions()?
     assert hosts[0].lends == [1] && hosts[1].lends == [0, 1] && hosts[2].lends.is_empty()
     for body in ["echo(5, \"\", \"a\")", "let s = echo(5, \"\", \"a\"); s[0..]", "either(echo(5, \"\", \"a\"), \"\")"] {
         assert host_refusal("fn main() -> [u8] { $body }", hosts).starts_with("1:19 `main` can only return an empty literal")
@@ -1741,25 +1968,16 @@ test "elements that wait for a later value are refused" {
     for body in ["v[v[0]] + n", "v[w[0]] + one(n)", "v[0] + one(n)", "(d[w[0]] + one(n).to_u8()).to_u64()", "let x: Vec<u64> = [v[0], n, v[1], 3]\n1", "let x: Vec<u64> = [v[0] + 1, one(n)]\n1"] { let _ = lower("$start$body\n}")? }
 }
 
-test "a run without a host reports too large lists as unsupported" {
+test "a run with too large lists ends without memory" {
     let source = "fn main(n: u64) -> u64 {\n    let v: Vec<u64> = []\n    for i in 0..n { v.push(i) }\n    v.len()\n}"
     provide { std.Unsafe } {
         provide { Memory, Code } {
             let loaded = load(lower(source)?.image("main")?, 10, 1_048_576)?
             defer release(move loaded)?
-            let reason = "the lists of the program need more than 64 MiB"
             let most = 8_388_600
             assert loaded.run([most], "", 100_000_000)?.outcome == .Returned(most) && loaded.list_bytes() == 67_108_864
-            let alone = try { let _ = loaded.run([most + 1], "", 100_000_000)?; "none" } catch {
-                Unsupported { reason } => reason
-                BadArguments { reason } => "arguments: $reason"
-            }
-            let hosted = try { let _ = loaded.run_with([most + 1], "", 100_000_000) { _ => .Done }?; "none" } catch {
-                BadAnswer { reason } => reason
-                BadArguments { reason } => "arguments: $reason"
-                Unsupported { reason } => "unsupported: $reason"
-            }
-            assert alone == reason && hosted == reason
+            let end = loaded.run([most + 1], "", 100_000_000)?
+            assert end.outcome == .OutOfMemory && end.fuel_left > 0 && end.fuel_left < 100_000_000 && end.text().is_empty() && end.fields().is_empty()
             assert loaded.run([3], "", 100)?.outcome == .Returned(3) && loaded.list_bytes() == 88
         }
     }
@@ -1775,11 +1993,7 @@ test "an assignment of a list frees the elements before" {
             assert loaded.run([1000, 0], "", 100_000)?.outcome == .Returned(11_000) && loaded.list_bytes() == 8 * (2 * 8 + 2000)
             let half = 4_200_000
             assert loaded.run([half, 1], "", 100_000_000)?.outcome == .Returned(half)
-            let kept = try { let _ = loaded.run([half, 0], "", 100_000_000)?; "none" } catch {
-                Unsupported { reason } => reason
-                BadArguments { reason } => "arguments: $reason"
-            }
-            assert kept == "the lists of the program need more than 64 MiB"
+            assert loaded.run([half, 0], "", 100_000_000)?.outcome == .OutOfMemory
             let cleared = load(lower("fn grown(n: u64) -> Vec<u64> {\n    let v: Vec<u64> = []\n    for i in 0..n { v.push(i) }\n    v.clear()\n    v\n}\nfn main(n: u64) -> u64 {\n    let v: Vec<u64> = []\n    v = grown(n)\n    let w: Vec<u64> = []\n    for i in 0..n { w.push(i) }\n    v.len() * 10 + w.len()\n}")?.image("main")?, 10, 1_048_576)?
             defer release(move cleared)?
             assert cleared.run([1000], "", 100_000)?.outcome == .Returned(1000) && cleared.list_bytes() == 8 * (3 * 8 + 2000)

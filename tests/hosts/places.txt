@@ -1,0 +1,8 @@
+entry_passes 0: answers 0 13
+entry_passes 3: answers 0 0
+entry_passes 4: answers 0 28
+entry_passes 5: answers 0 8
+decodes_answer 0: answers 0 13
+decodes_answer 1: strings 22 2
+decodes_answer 3: answers 0 0
+decodes_answer 4: answers 0 28

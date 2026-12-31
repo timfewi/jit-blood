@@ -108,3 +108,33 @@ part_of_found 3
 part_of_longest
 part_of_passed 200
 part_of_passed 3
+decodes 0 21
+decodes 0 14
+decodes 0 11
+decodes 14 21
+decodes 13 15
+decodes 5 5
+decodes 13 14
+decodes 9 30
+decodes_or 2 4
+decodes_or 1 3
+decodes_or 13 14
+decodes_or 5 40
+decodes_each 0
+decodes_each 14
+decodes_each 21
+decodes_each 22
+decodes_passing 0
+decodes_passing 14
+decodes_passing 15
+decodes_passing 13
+decodes_passing 22
+decodes_number 0
+decodes_number 1
+decodes_number 3
+decodes_number 6
+decodes_number 8
+decodes_number 9
+decodes_first 0
+decodes_first 5
+decodes_first 14

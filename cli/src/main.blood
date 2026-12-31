@@ -12,6 +12,8 @@ const WORK_LIMIT: u64 = 100_000_000_000
 const RECORD_LIMIT: u64 = 4096
 const TOO_MANY_REQUESTS: str = "a certificate records at most 4096 calls of host functions"
 
+const LISTS_FULL: str = "the lists of the program need more than 64 MiB"
+
 /// The program was accepted, but its run or the output broke off.
 pub struct Unfinished { pub reason: str }
 
@@ -90,7 +92,9 @@ priv fn answer(host: jit_blood.Module, name: str, request: jit_blood.Request, op
                 .Bytes => .Text(jit_blood.Report.into_text(move report))
                 _ => .Number(value)
             }
+            .Failed(error) => .Failed(error, report.fields().to_vec())
             .Trapped(trap) => fail HostTrapped { trap }
+            .OutOfMemory => fail Unfinished { reason: "cannot run `$name`: $LISTS_FULL" }
         }
     } catch {
         std.os.Errno { .. } => fail Unfinished { reason: "the system refused executable memory for `$name`" }
@@ -104,8 +108,13 @@ priv fn answer(host: jit_blood.Module, name: str, request: jit_blood.Request, op
 priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_blood.Memory, jit_blood.Code, std.Unsafe } fails { Unfinished, std.sys.IoError, std.os.Errno, Refused, jit_blood.SourceError, jit_blood.UnknownEntry, jit_blood.Unsupported, jit_blood.BadArguments, jit_blood.BadAnswer } {
     let started = std.perf.now_ns()
     let host = if options.host is .Some(path) { compile(path, [])? } else { jit_blood.lower("")? }
-    let functions = host.host_functions()
+    let functions = host.host_functions()?
     let module = compile(options.file, functions)?
+    let called = module.host_calls()
+    for i in 0..functions.len() {
+        let texts = [ty for ty in functions[i].parameters if ty.is_text()]
+        if called[i] && texts.len() > 1 { fail Refused { reason: "the program can only call functions of a host file with at most one `[u8]` or `str`, unlike `${functions[i].name}`" } }
+    }
     let image = module.image(options.entry)?
     let compiled = std.perf.now_ns()
     let fuel = options.fuel ?? image.fuel_for(WORK_LIMIT) ?? 0
@@ -158,10 +167,16 @@ priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_b
             if report is .Some(end) { print_result(image.result_type(), value, end.text())? }
             0
         }
+        .Failed(error) => {
+            if options.trace && report is .Some(end) { print_error("fields${std.text.join([" $field" for field in end.fields()], "")}\n")? }
+            print_error("failure: ${image.error_types()[error].name}\n")?
+            FAILED
+        }
         .Trapped(trap) => {
             print_error("trap: ${trap.name()}\n")?
             TRAPPED
         }
+        .OutOfMemory => fail Unfinished { reason: LISTS_FULL }
     }
 }
 

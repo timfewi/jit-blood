@@ -1,0 +1,167 @@
+namespace cases
+
+struct Own { at: u64 }
+
+pub fn falls_back(d: [u8], n: u64) -> u64 { (ask(d, n) ?? b"none").len() }
+
+pub fn falls_back_to_context(d: [u8], n: u64) -> [u8] {
+    let a: [u8] = ask(d, n) ?? d
+    a
+}
+
+pub fn falls_back_to_string(d: [u8], n: u64) -> [u8] { ask(d, n) ?? b"none" }
+
+pub fn falls_back_to_answer(d: [u8], n: u64) -> [u8] { ask(d, n) ?? ask(d, n + 2) ?? b"neither" }
+
+pub fn falls_back_to_length(d: [u8], n: u64) -> u64 { count(n) ?? d.len() }
+
+pub fn catches(d: [u8], n: u64) -> u64 {
+    let a = ask(d, n) catch {
+        Refused { } => return 1
+        Busy { seconds, again, code } => return seconds * 1000 + code.to_u64() * 10 + (if again { 1 } else { 0 })
+    }
+    a.len() + a[0].to_u64()
+}
+
+pub fn catches_some(d: [u8], n: u64) -> u64 { (small(n * 100) catch { Refused { } => 1 }).to_u64() }
+
+pub fn catches_fields(n: u64) -> u64 {
+    ready(n) catch { Busy { code, .. } => return code.to_u64() + 70 }
+    let again = ready(n + 1) catch { Busy { again, .. } => again }
+    if again { 1 } else { 2 }
+}
+
+pub fn catches_numbers(n: u64) -> u64 { count(n) catch { std.Malformed { at } => at, std.NotFound { } => 1000, std.Overflow { } => 2000 } }
+
+pub fn catches_rest(n: u64) -> u64 { count(n) catch { NotFound { } => 1000, _ => 3000 } }
+
+pub fn catches_wide(n: u64) -> u64 { wide(n) catch { Wide { p, n, a, o, .. } => (if p { 100u64 } else { 200 }) + n * 10000 + a * 1000 + o } }
+
+pub fn catches_always(n: u64) -> u64 { always(n) catch { Refused { } => n + 3 } }
+
+pub fn catches_never(n: u64) -> u64 { never(n) catch { Refused { } => 500 } }
+
+pub fn statements(n: u64) -> u64 {
+    tell(n) catch { Refused { } => return 20, std.NotFound { } => return 10 }
+    tell(n / 2) ?? return 30
+    let _ = small(n * 30) ?? 0
+    40
+}
+
+pub fn passed(d: [u8], n: u64) -> u64 { asks(d, n) catch { Busy { seconds, .. } => seconds, Refused { } => 77, Own { at } => at + 900 } }
+
+fn asks(d: [u8], n: u64) -> u64 fails { Own, Refused, Busy } {
+    let a = ask(d, n)?
+    if a.len() > 11 { fail Own { at: a.len() } }
+    a.len() * 100 + small(a.len())?.to_u64()
+}
+
+pub fn passed_twice(d: [u8], n: u64) -> u64 { asks_again(d, n) catch { Refused { } => 1, Own { at } => at, Busy { code, again, .. } => if again { code.to_u64() } else { 0 } } }
+
+fn asks_again(d: [u8], n: u64) -> u64 fails { Busy, Own, Refused } { asks(d, n)? + 1 }
+
+pub fn renamed(n: u64) -> u64 { renames(n) catch { Own { at } => at, std.NotFound { } => 5 } }
+
+fn renames(n: u64) -> u64 fails { Own, std.NotFound } { count(n) catch { std.Malformed { at } => fail Own { at: at + 1 }, std.NotFound { } => fail std.NotFound { }, std.Overflow { } => fail Own { at: 0 } } }
+
+pub fn fails_like_host(n: u64) -> u64 { like_host(n) catch { Busy { seconds, again, code } => seconds * 100 + code.to_u64() * 10 + (if again { 1 } else { 0 }) } }
+
+fn like_host(n: u64) -> u64 fails { Busy } {
+    if n == 2 { fail Busy { code: 9, seconds: n, again: false } }
+    if ready(n)? { 50000 } else { 60000 }
+}
+
+pub fn nested(n: u64) -> u64 { never(never(n) ?? 1) ?? 2 }
+
+pub fn nested_failure(n: u64) -> u64 { count(count(n) ?? 8) ?? count(n + 1) ?? 9 }
+
+pub fn nested_passing(n: u64) -> u64 { passes_nested(n) ?? 400 }
+
+fn passes_nested(n: u64) -> u64 fails { std.Malformed, std.NotFound, std.Overflow } { count(count(n)? + count(n * 2)?)? }
+
+pub fn both_answers(d: [u8], n: u64) -> [u8] {
+    let first = ask(d, n) ?? b"-first-"
+    let second = ask(first, n + 1) ?? first
+    if first == second { return d[..2] }
+    second
+}
+
+pub fn in_loop(n: u64) -> u64 {
+    let sum: u64 = 0
+    for i in 0..n {
+        sum += count(i) ?? continue
+        if sum > 2 { break }
+    }
+    let i: u64 = 0
+    while (ready(i) catch { Busy { seconds, .. } => return sum * 100 + seconds }) || i < n { i += 1 }
+    sum * 10 + i
+}
+
+pub fn in_condition(n: u64) -> u64 { conditions(n) catch { Busy { seconds, .. } => seconds + 40, Refused { } => 30 } }
+
+fn conditions(n: u64) -> u64 fails { Refused, Busy } {
+    if ready(n)? && small(n * 70)? > 60 || n == 3 { 1 } else { 2 }
+}
+
+pub fn in_option(n: u64) -> u64 {
+    let o: Option<u64> = if n > 8 { .None } else { .Some(count(n) ?? 6) }
+    let p = halves(n) ?? .Some(11)
+    (o ?? 100) * 1000 + (p ?? 12)
+}
+
+fn halves(n: u64) -> Option<u64> fails { std.NotFound, std.Overflow, std.Malformed } {
+    let c = count(n)?
+    if c == 1 { .None } else { .Some(c) }
+}
+
+pub fn in_list(n: u64) -> u64 {
+    let v: Vec<u64> = [count(n) ?? 9, plain(n)]
+    v.push(count(n + 1) ?? 8)
+    for i in 0..n { v[i % 3] += never(i) ?? 0 }
+    let sum: u64 = 0
+    for x in v { sum = sum * 10 + x }
+    sum
+}
+
+pub fn in_sum(n: u64) -> u64 { plain(n) + (count(n) ?? 5) * plain(n + 1) - (never(n) ?? 0) }
+
+pub fn after_words(n: u64) -> u64 { later(n) catch { Own { at } => at, Refused { } => 3 } }
+
+fn later(n: u64) -> u64 fails { Own, Refused } {
+    let a = never(n)?
+    let b = plain(a)
+    if n > 3 { fail Own { at: never(b)? + a } }
+    b + a
+}
+
+pub fn decodes_answer(d: [u8], n: u64) -> u64 {
+    let answer = ask(d, n) ?? b"12"
+    std.num.parse_u64(std.text.from_utf8_slice(answer) ?? "99") ?? answer.len() + 500
+}
+
+pub fn entry_passes(d: [u8], n: u64) -> [u8] fails { Refused, Busy } { ask(d, n)? }
+
+pub fn entry_numbers(n: u64) -> u64 fails { Own, std.NotFound, std.Malformed, std.Overflow } {
+    if n > 9 { fail Own { at: n } }
+    count(n)?
+}
+
+pub fn entry_flag(n: u64) -> bool fails { Busy } { !ready(n)? }
+
+pub fn entry_byte(n: u64) -> u8 fails { Refused } { small(n)? + 200 }
+
+pub fn entry_of_entry(n: u64) -> u64 fails { std.Overflow, Own, std.Malformed } { entry_numbers(n) catch { std.NotFound { } => 60, _ => ? } }
+
+pub fn entry_fails(d: [u8]) -> u64 fails { Wide } { fail Wide { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, k: 11, l: 12, m: 13, n: 14, o: d.len(), p: true } }
+
+pub fn entry_checks(n: u64) fails { std.Overflow, Busy } {
+    if n > 9 { fail std.Overflow { } }
+    let _ = ready(n)?
+}
+
+pub fn entry_tells(n: u64) fails { Refused, std.NotFound } { tell(n)? }
+
+pub fn entry_ends(n: u64) {
+    if plain(n) > 2 { return }
+    let _ = plain(n + 5)
+}

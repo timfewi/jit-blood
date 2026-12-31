@@ -109,7 +109,11 @@ pub linear struct Loaded {
     priv is_truncated: bool
     priv parameters: Vec<Type>
     priv result: Type
+    /// See `Image`.
+    priv errors: Vec<ErrorType>
+    priv raises: Vec<u64>
     priv hosts: Vec<HostFunction>
+    priv host_raises: Vec<Vec<u64>>
     priv arity: u64
     priv depth: u64
     priv code: u64
@@ -121,10 +125,20 @@ pub linear struct Loaded {
     priv block: u64
 }
 
+/// `Failed` has the position of the error in `Image.error_types`. `OutOfMemory` is the end of a
+/// run whose lists need more than 64 MiB.
 @derive(Copy, Eq)
-pub enum Outcome { Returned(u64), Trapped(Trap) }
+pub enum Outcome { Returned(u64), Failed(u64), Trapped(Trap), OutOfMemory }
 
-pub struct Report { pub outcome: Outcome, pub fuel_left: u64, priv text: std.bytes.Bytes }
+/// The lists of a run have no room left.
+@derive(Copy)
+priv struct NoRoom { }
+
+/// `word` is what the machine code returned.
+pub struct Report { pub outcome: Outcome, pub fuel_left: u64, priv text: std.bytes.Bytes, priv word: u64, priv fields: Vec<u64> = [] }
+
+/// The fields of the error that the function failed with, a `bool` as 0 or 1.
+pub fn Report.fields(report: Report) -> [u64] { report.fields.view_of() }
 
 /// The result of an entry function that returns a `[u8]`. It is empty in every other case.
 pub fn Report.text(report: Report) -> [u8] { report.text.view_of() }
@@ -138,8 +152,8 @@ pub fn Report.into_text(move report: Report) -> Vec<u8> {
 /// Refused before the program starts.
 pub struct BadArguments { pub reason: str }
 
-/// The host gave an answer that the program cannot take, or the lists of the program need too
-/// much memory. Both end the run.
+/// The host gave an answer that the program cannot take, which ends the run. Lists that need too
+/// much memory end it with `Outcome.OutOfMemory` instead.
 pub struct BadAnswer { pub reason: str }
 
 /// A call that the host has to answer. `function` is the position in the list of host
@@ -149,8 +163,9 @@ pub struct Request { pub function: u64, pub arguments: Vec<u64>, pub fuel_left: 
 /// The bytes of argument `i`, or none if it is not a text.
 pub fn Request.text(request: Request, i: u64) -> [u8] { request.texts[i] }
 
-/// What a host function returns: nothing, a number (0 or 1 for a `bool`) or a `[u8]`.
-pub enum Answer { Done, Number(u64), Text(Vec<u8>) }
+/// What a host function returns: nothing, a number (0 or 1 for a `bool`) or a `[u8]`. If it
+/// fails, it answers with the position of the error in `HostFunction.errors` and its fields.
+pub enum Answer { Done, Number(u64), Text(Vec<u8>), Failed(u64, Vec<u64>) }
 
 priv fn map_pages(bytes: u64, protection: i32) -> u64 needs { Memory } fails { std.os.Errno } {
     Memory.map(0, bytes, protection, PRIVATE_ANONYMOUS, -1, 0)?.to_u64()
@@ -206,7 +221,10 @@ pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory
         is_truncated: false
         parameters: image.parameters.clone()
         result: image.result
+        errors: image.errors.clone()
+        raises: image.raises.clone()
         hosts: image.hosts.clone()
+        host_raises: image.host_raises.clone()
         arity: image.arity
         depth
         code
@@ -313,7 +331,9 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
         } else if function == loaded.hosts.len() + 2 {
             loaded.registers[words[0]]
         } else if function > loaded.hosts.len() {
-            loaded.serve_list(function - loaded.hosts.len(), words)?
+            loaded.serve_list(function - loaded.hosts.len(), words) catch {
+                NoRoom { } => return Report { outcome: .OutOfMemory, fuel_left: block.read_at(9), text: std.bytes.Bytes.new(), word: 0 }
+            }
         } else {
             let texts: Vec<[u8]> = []
             for i in 0..words.len() {
@@ -327,15 +347,17 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
         let _ = Code.enter(loaded.stubs + RESUME_ENTRY, loaded.block, context)
     }
     let status = block.read_at(11)
-    let outcome = if Trap.of_code(status) is .Some(trap) {
-        Outcome.Trapped(trap)
-    } else {
-        assert status == 0
-        Outcome.Returned(block.read_at(12))
-    }
+    let fuel_left = block.read_at(9)
     let text = std.bytes.Bytes.new()
-    if status == 0 && loaded.result == .Bytes { text.push_bytes(loaded.text_at(block.read_at(12), context)) }
-    Report { outcome, fuel_left: block.read_at(9), text: move text }
+    if Trap.of_code(status) is .Some(trap) { return Report { outcome: .Trapped(trap), fuel_left, text: move text, word: 0 } }
+    assert status == 0
+    let word = block.read_at(12)
+    for i in 0..loaded.raises.len() {
+        if word == loaded.raises[i] + 1 { return Report { outcome: .Failed(i), fuel_left, text: move text, word, fields: loaded.registers.slice(0, loaded.errors[i].fields.len()) } }
+    }
+    let value = if loaded.raises.is_empty() || loaded.result == .Unit { word } else { loaded.registers[0] }
+    if loaded.result == .Bytes { text.push_bytes(loaded.text_at(value, context)) }
+    Report { outcome: .Returned(value), fuel_left, text: move text, word }
 }
 
 /// The arguments of a waiting program for a host function. Behind the functions of the host
@@ -348,7 +370,7 @@ priv fn Loaded.asked(loaded: Loaded, function: u64) -> Vec<u64> needs { std.Unsa
 }
 
 /// Answers a request for lists. The code of the program has checked the index of an element.
-priv fn Loaded.serve_list(mut loaded: Loaded, request: u64, words: [u64]) -> u64 fails { BadAnswer } {
+priv fn Loaded.serve_list(mut loaded: Loaded, request: u64, words: [u64]) -> u64 fails { NoRoom } {
     if request == LIST_COUNT { return loaded.lists.len() }
     if request == LIST_LENGTH { return loaded.lists[words[0]].items.len() }
     if request == LIST_READ { return loaded.lists[words[0]].items[words[1]] }
@@ -378,9 +400,9 @@ priv fn Loaded.serve_list(mut loaded: Loaded, request: u64, words: [u64]) -> u64
     0
 }
 
-/// Counts more words of lists or ends the run.
-priv fn Loaded.reserve(mut loaded: Loaded, words: u64) fails { BadAnswer } {
-    if loaded.list_words + words > LIST_LIMIT { fail BadAnswer { reason: "the lists of the program need more than 64 MiB" } }
+/// Counts more words of lists if there is room for them.
+priv fn Loaded.reserve(mut loaded: Loaded, words: u64) fails { NoRoom } {
+    if loaded.list_words + words > LIST_LIMIT { fail NoRoom { } }
     loaded.list_words += words
     loaded.most_list_words = std.num.max(loaded.most_list_words, loaded.list_words)
 }
@@ -397,8 +419,27 @@ priv fn Loaded.text_at(loaded: Loaded, word: u64, context: [u8]) -> [u8] {
     context[address..address + length]
 }
 
-/// The word for an answer of the host. A text is kept until the end of the run.
+/// The word for an answer of the host. A function that can fail has the same form as one of the
+/// program: the word is zero for a result, which goes to the first register, or the number of
+/// the error, whose fields go to the registers.
 priv fn Loaded.accept(mut loaded: Loaded, function: u64, answer: Answer) -> u64 fails { BadAnswer } {
+    if answer is .Failed(error, fields) {
+        if error >= loaded.hosts[function].errors.len() { fail BadAnswer { reason: "`${loaded.hosts[function].name}` cannot fail with an error number $error" } }
+        let types = loaded.hosts[function].errors[error].types.clone()
+        let fits = fields.len() == types.len()
+        for i in 0..types.len() { fits = fits && types[i].holds(fields[i]) }
+        if !fits { fail BadAnswer { reason: "the fields of `${loaded.hosts[function].errors[error].name}` have other types" } }
+        for i in 0..fields.len() { loaded.registers[i] = fields[i] }
+        return loaded.host_raises[function][error] + 1
+    }
+    let word = loaded.accept_result(function, answer)?
+    if loaded.host_raises[function].is_empty() { return word }
+    loaded.registers[0] = word
+    0
+}
+
+/// The word for a result. A text is kept until the end of the run.
+priv fn Loaded.accept_result(mut loaded: Loaded, function: u64, answer: Answer) -> u64 fails { BadAnswer } {
     let result = loaded.hosts[function].result
     match answer {
         .Done => if result == .Unit { return 0 }
@@ -409,6 +450,7 @@ priv fn Loaded.accept(mut loaded: Loaded, function: u64, answer: Answer) -> u64 
             loaded.answers.push_bytes(text)
             return packed(ANSWERS + start, text.len())
         }
+        .Failed(_, _) => {}
     }
     fail BadAnswer { reason: "the answer of `${loaded.hosts[function].name}` is not a ${result.name()}" }
 }

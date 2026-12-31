@@ -139,7 +139,7 @@ test "folding agrees with the machine for every operator" {
                 let right = code.add(.Var(1))
                 let body = code.add(.Bin(op, left, right))
                 code.functions.push(Function { name: "main", arity: 2, locals: 2, body })
-                let module = Module { program: move code, texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64, .U64]], results: [.U64] }
+                let module = Module { program: move code, texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64, .U64]], results: [.U64], raises: [[]], host_raises: [] }
                 let loaded = load(build_image(module, 0)?, 1, STACK_LIMIT)?
                 defer release(move loaded)?
                 for x in NUMBERS {

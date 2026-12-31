@@ -1,7 +1,9 @@
 namespace examples.ask_lines
 
 /// Stands in for a model that reads a message. Returns the part before the first colon.
-pub fn explain(message: [u8]) -> [u8] {
+pub fn explain(message: [u8]) -> [u8] fails { std.NotFound } {
     if message.is_empty() { return "an error without a message" }
-    message[..message.find_byte(0, message.len(), ':')]
+    let colon = message.find_byte(0, message.len(), ':')
+    if colon == message.len() { fail std.NotFound { } }
+    message[..colon]
 }

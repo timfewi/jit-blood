@@ -43,13 +43,19 @@ test "an answer is traced like its request" {
     assert Answer.Number(std.u64.MAX).trace() == "answer 18446744073709551615\n"
     assert Answer.Text([]).trace() == "answer x\n"
     assert Answer.Text([0, 255, 97]).trace() == "answer x00ff61\n"
+    assert Answer.Failed(1, []).trace() == "answer fails 1\n"
+    assert Answer.Failed(0, [7, 1]).trace() == "answer fails 0 7 1\n"
 }
 
 test "an observation tells inputs, requests and the ending" {
-    let done = Report { outcome: .Returned(42), fuel_left: 3, text: std.bytes.Bytes.new() }
+    let done = Report { outcome: .Returned(42), fuel_left: 3, text: std.bytes.Bytes.new(), word: 42 }
     assert observation(.Some(done), [], [], [], 9, 100) == "run 9 100 -\nend 0 42 3\n"
-    let stopped = Report { outcome: .Trapped(.Shift), fuel_left: 0, text: std.bytes.Bytes.new() }
+    let stopped = Report { outcome: .Trapped(.Shift), fuel_left: 0, text: std.bytes.Bytes.new(), word: 0 }
     assert observation(.Some(stopped), [], [5, 0], [0, 171], 1, 0) == "run 1 0 00ab 5 0\nend 3 0 0\n"
+    let failed = Report { outcome: .Failed(0), fuel_left: 1, text: std.bytes.Bytes.new(), word: 4, fields: [7] }
+    assert observation(.Some(failed), [], [], [], 9, 100) == "run 9 100 -\nend 0 4 1\n"
+    let full = Report { outcome: .OutOfMemory, fuel_left: 1, text: std.bytes.Bytes.new(), word: 0 }
+    assert observation(.Some(full), [], [], [], 9, 100) == "run 9 100 -\n"
     let exchanges = [Exchange { function: 1, arguments: [3, 4], fuel_left: 8, answer: .Some(7) }, Exchange { function: 0, arguments: [], fuel_left: 7, answer: .None }]
     assert observation(.None, exchanges, [1], [], 9, 2) == "run 9 2 - 1\nask 8 1 3 4\nanswer 7\nask 7 0\n"
 }

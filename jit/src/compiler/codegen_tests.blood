@@ -484,7 +484,7 @@ test "machine code behaves like the reference for random core programs" (seed: u
                 assert p.is_well_formed()
                 let hosts: Vec<HostFunction> = [HostFunction { name: "one", parameters: [.U64], result: .U64 }, HostFunction { name: "two", parameters: [.U64, .U64], result: .U64 }]
                 let parameters: Vec<Vec<Type>> = [[.U64 for _ in 0..f.arity] for f in p.functions]
-                let module = Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts, parameters, results: [.U64, .U64, .U64] }
+                let module = Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts, parameters, results: [.U64, .U64, .U64], raises: [[], [], []], host_raises: [[], []] }
                 let image = build_image(module, 0)?
                 let depth = draw(mut choice, 6)
                 let loaded = load(image, depth, STACK_LIMIT)?
@@ -519,7 +519,7 @@ test "operators behave like the reference around their limits" {
                 let p = Program.new([])
                 let body = p.add(.Bin(op, p.add(.Var(0)), p.add(.Var(1))))
                 p.functions.push(Function { name: "f", arity: 2, locals: 2, body })
-                let module = Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts: [], parameters: [[Type.U64, .U64]], results: [.U64] }
+                let module = Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts: [], parameters: [[Type.U64, .U64]], results: [.U64], raises: [[]], host_raises: [] }
                 let loaded = load(build_image(module, 0)?, 0, STACK_LIMIT)?
                 defer release(move loaded)?
                 for x in NUMBERS {
@@ -578,7 +578,7 @@ test "a loop without fuel still runs its check" {
     let paid = start + 2 * LOOP_CHECK
     assert code[start..start + 6] == "488da5" && code[start + 14..start + 24] == "4885db0f84"
     assert code[paid..paid + 14] == "4881eb01000000" && paid + 14 == start + 2 * LOOP_START
-    let image = build_image(Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts: [], parameters: [[Type.U64]], results: [.U64] }, 0)?
+    let image = build_image(Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts: [], parameters: [[Type.U64]], results: [.U64], raises: [[]], host_raises: [] }, 0)?
     for fuel in 0..5 {
         let pass = LOOP_START + p.sizes[holds] + p.sizes[down] + JUMP
         assert way(p, body, 9, fuel) == fuel * pass + LOOP_CHECK

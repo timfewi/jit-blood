@@ -116,13 +116,15 @@ priv struct Signature {
     raises: Vec<u64>
 }
 
-/// A struct that a function can fail with.
-priv struct ErrorType { name: str, fields: Vec<str>, types: Vec<Type> }
+/// A struct that a function can fail with. Its fields hold `u64`, `u8` and `bool` values.
+@derive(Eq)
+pub struct ErrorType { pub name: str, pub fields: Vec<str> = [], pub types: Vec<Type> = [] }
 
-/// A call that can fail, whose node is still 0 for a result or the number of the error. In a
-/// `clean` one no argument fails itself.
+/// A call that can fail, whose node is still 0 for a result or the number of the error.
+/// `callee` is a signature or, if it `is_host`, a function of the host. In a `clean` one no
+/// argument fails itself, nor does the value in front of a method.
 @derive(Copy)
-priv struct Raised { signature: u64, clean: bool }
+priv struct Raised { callee: u64, is_host: bool = false, clean: bool }
 
 /// The number of a compiled function whose text parameter `whole` is always the context. This
 /// parameter needs no argument, and its bytes need a single bounds check.
@@ -134,19 +136,24 @@ priv struct Variant { whole: Option<u64>, function: u64 }
 priv enum Extra { Variant { signature: u64, whole: Option<u64> }, TextReader }
 
 priv fn HostFunction.is_supported(host: HostFunction) -> bool {
-    if host.can_fail { return false }
     for ty in host.parameters {
         if ty != .U64 && ty != .U8 && ty != .Bool && !ty.is_text() { return false }
     }
     host.parameters.len() <= PARAMETER_LIMIT && (host.result == .U64 || host.result == .U8 || host.result == .Bool || host.result == .Bytes || host.result == .Unit)
 }
 
-/// The functions of a module as functions that another program can call.
-pub fn Module.host_functions(m: Module) -> Vec<HostFunction> {
-    let can_fail = [false for _ in m.results]
-    for i in m.fallible { can_fail[i] = true }
-    [HostFunction { name: m.program.functions[i].name.clone(), parameters: m.parameters[i].clone(), result: m.results[i], lends: m.lends[i].clone(), can_fail: can_fail[i] } for i in 0..m.results.len()]
+/// The functions of a module as functions that another program can call. Each one describes its
+/// errors with all fields, so a source is refused whose functions share too large ones.
+pub fn Module.host_functions(m: Module) -> Vec<HostFunction> fails { SourceError } {
+    let space: u64 = 0
+    for errors in m.raises {
+        for error in errors { space = m.errors[error].charged(space)? }
+    }
+    [HostFunction { name: m.program.functions[i].name.clone(), parameters: m.parameters[i].clone(), result: m.results[i], lends: m.lends[i].clone(), errors: m.errors_of(i) } for i in 0..m.results.len()]
 }
+
+/// The errors that a function of the source can fail with.
+pub fn Module.errors_of(m: Module, function: u64) -> Vec<ErrorType> { [m.errors[error].clone() for error in m.raises[function]] }
 
 /// `slot` is empty for the context itself. `lender` tells which text a `[u8]` variable shows,
 /// see `Parser`, and `origin` where its text at the current place comes from.
@@ -201,8 +208,10 @@ priv struct Constant { ty: Type, value: u64 }
 /// `main` without parameters, so the program cannot call one. If all texts that it returns are
 /// parts of its arguments, `lends` has their positions. If it is empty, the function also has
 /// texts of its own. Blood does not let a program return a part of an answer that can only be
-/// an empty literal. A program cannot call a function that can fail.
-pub struct HostFunction { pub name: str, pub parameters: Vec<Type>, pub result: Type, pub lends: Vec<u64> = [], pub can_fail: bool = false }
+/// an empty literal. A function with `errors` can fail with one of them, and the program has to
+/// handle them. Their names belong to the namespace of the program as well, unless they are
+/// `std.NotFound`, `std.Malformed` or `std.Overflow` with the fields that these have in `std`.
+pub struct HostFunction { pub name: str, pub parameters: Vec<Type>, pub result: Type, pub lends: Vec<u64> = [], pub errors: Vec<ErrorType> = [] }
 
 /// A lowered source file. Parameter and result types are kept for the host.
 pub struct Module {
@@ -214,8 +223,10 @@ pub struct Module {
     priv results: Vec<Type>
     /// See `HostFunction.lends`.
     priv lends: Vec<Vec<u64>> = []
-    /// The functions that can fail.
-    priv fallible: Vec<u64> = []
+    /// All errors, and for each function of the source and of the host the positions of its own.
+    priv errors: Vec<ErrorType> = []
+    priv raises: Vec<Vec<u64>>
+    priv host_raises: Vec<Vec<u64>>
 }
 
 priv struct Parser {
@@ -231,8 +242,13 @@ priv struct Parser {
     hosts: Vec<HostFunction>
     host_names: NameTable
     constant_names: NameTable
-    /// The errors of `std` and behind them those of the source.
+    /// The errors of `std` and of the host, the first `given_errors` ones, and behind them those
+    /// of the source.
     errors: Vec<ErrorType>
+    given_errors: u64
+    host_error_names: NameTable
+    /// Positions of the errors of each function of the host.
+    host_raises: Vec<Vec<u64>>
     error_names: NameTable
     /// Positions of the errors that the current function can fail with.
     raises: Vec<u64>
@@ -379,13 +395,21 @@ priv fn Parser.expect(mut p: Parser, text: str) fails { SourceError } {
 
 const KEYWORDS: [str; 46] = ["_", "errdefer", "with_timeout", "fn", "let", "if", "else", "while", "for", "in", "loop", "match", "return", "break", "continue", "true", "false", "pub", "priv", "const", "test", "namespace", "struct", "enum", "trait", "impl", "type", "service", "layer", "provide", "needs", "fails", "fail", "defer", "move", "mut", "is", "assert", "ensures", "recur", "region", "requires", "scope", "self", "Self", "try"]
 
+priv fn is_keyword(name: str) -> bool {
+    for word in KEYWORDS {
+        if name == word { return true }
+    }
+    false
+}
+
+/// Whether a source could declare something with this name.
+priv fn is_free_name(name: str) -> bool { is_name(name) && !is_keyword(name) }
+
 priv fn Parser.name(mut p: Parser) -> str fails { SourceError } {
     let t = p.token()
     if t.kind != .Name { fail p.error("expected a name") }
     let name = p.text(t).clone()
-    for word in KEYWORDS {
-        if name == word { fail p.error("`$name` is a keyword or an unsupported construct") }
-    }
+    if is_keyword(name) { fail p.error("`$name` is a keyword or an unsupported construct") }
     p.at += 1
     name
 }
@@ -510,7 +534,9 @@ priv fn Parser.read_clause(mut p: Parser, signature: u64) fails { SourceError } 
 priv fn Parser.error_type(mut p: Parser) -> u64 fails { SourceError } {
     let start = p.token().from
     let name = p.qualified_name()?
-    if p.error_names.find(p.local_name(name)) is .Some(i) { return STANDARD_ERRORS + i }
+    let own = p.local_name(name)
+    if p.error_names.find(own) is .Some(i) { return p.given_errors + i }
+    if p.host_error_names.find(own) is .Some(i) { return STANDARD_ERRORS + i }
     for i in 0..STANDARD_ERRORS {
         if name == p.errors[i].name || i < 2 && "std.$name" == p.errors[i].name { return i }
     }
@@ -523,12 +549,17 @@ priv fn Parser.continues(mut p: Parser) -> bool fails { SourceError } {
     fail p.error("expected `,`, a new line or `}`")
 }
 
+const NO_PLACE: u64 = std.u64.MAX
+/// Bytes that the descriptions of the errors of all host functions may need.
+const ERROR_SPACE: u64 = 16_777_216
+const TYPE_NAMES: [str; 7] = ["u64", "u8", "bool", "str", "Option", "Vec", "std"]
+
 /// A struct with numbers and bools, which can only serve as an error.
 priv fn Parser.declare_struct(mut p: Parser) fails { SourceError } {
     let at = p.token()
     let name = p.name()?
     if p.host_names.find(name) is .Some(_) { fail error_at(p.source, at.from, "`$name` is also a function of the host") }
-    for known in ["u64", "u8", "bool", "str", "Option", "Vec", "std"] {
+    for known in TYPE_NAMES {
         if name == known { fail error_at(p.source, at.from, "`$name` has a meaning of its own") }
     }
     if p.token().first_on_line { fail p.error("this belongs on the line above") }
@@ -620,6 +651,8 @@ priv fn Parser.collect(mut p: Parser) fails { SourceError } {
     if p.constant_names.shared(p.function_names) is .Some(from) { fail error_at(p.source, from, "a function and a constant have the same name") }
     if p.error_names.shared(p.function_names) is .Some(from) { fail error_at(p.source, from, "a function and a struct have the same name") }
     if p.error_names.shared(p.constant_names) is .Some(from) { fail error_at(p.source, from, "a constant and a struct have the same name") }
+    let taken = p.host_error_names.shared(p.function_names) ?? p.host_error_names.shared(p.constant_names) ?? p.host_error_names.shared(p.error_names) ?? NO_PLACE
+    if taken != NO_PLACE { fail error_at(p.source, taken, "this is also the name of an error of the host") }
     for i in 0..p.signatures.len() { p.read_clause(i)? }
 }
 
@@ -792,6 +825,7 @@ priv fn Parser.call(mut p: Parser, written: str, at: Token) -> Value fails { Sou
         return p.library_call(function, .None)?
     }
     if written == "std.num.parse_u64" { return p.library_call("parse_u64", .None)? }
+    if written == "std.text.from_utf8_slice" { return p.library_call("to_str", .None)? }
     let name = p.local_name(written)
     if p.function_names.find(name) is .Some(signature) {
         if p.signatures[signature].is_root { fail error_at(p.source, at.from, "a `main` without parameters starts the program and cannot be called unless it is `priv`") }
@@ -804,17 +838,19 @@ priv fn Parser.call(mut p: Parser, written: str, at: Token) -> Value fails { Sou
             p.lends_option = true
         }
         let v = p.invoke(signature, values)
-        if p.signatures[signature].raises.len() > 0 { p.raised = .Some(Raised { signature, clean: p.failures == failures }) }
+        if p.signatures[signature].raises.len() > 0 { p.raised = .Some(Raised { callee: signature, clean: p.failures == failures }) }
         return v
     }
     let .Some(host) = p.host_names.find(name) else { fail error_at(p.source, at.from, "unknown function `$name`") }
     if name == "main" && p.hosts[host].parameters.is_empty() { fail error_at(p.source, at.from, "a `main` without parameters starts a program and cannot be called") }
     if !p.hosts[host].is_supported() { fail error_at(p.source, at.from, "the host function `$name` needs unsupported types") }
     let params = p.hosts[host].parameters.clone()
+    let failures = p.failures
     let values = p.arguments(params, .None, [])?
     let list = p.argument_list([v.node for v in values])
     let v = p.add(.Host(host, list), p.hosts[host].result)
     if v.ty.is_text() { v.origin = p.answered(host, values) }
+    if p.host_raises[host].len() > 0 { p.raised = .Some(Raised { callee: host, is_host: true, clean: p.failures == failures }) }
     v
 }
 
@@ -1047,7 +1083,11 @@ priv fn Parser.library_call(mut p: Parser, name: str, receiver: Option<Value>) -
     let failures = p.failures
     let values = p.arguments(params, receiver, changed)?
     let v = p.invoke(signature, values)
-    if p.signatures[signature].raises.len() > 0 { p.raised = .Some(Raised { signature, clean: p.failures == failures }) }
+    if p.signatures[signature].raises.len() > 0 { p.raised = .Some(Raised { callee: signature, clean: p.failures == failures }) }
+    if name == "to_str" {
+        v.ty = .Text
+        p.lender = larger(p.lender, CONSTANT)
+    }
     if changed.is_empty() { return v }
     let .Var(position) = p.program.nodes[values[1].node] else { return v }
     let both = p.hidden_slot()
@@ -1503,7 +1543,7 @@ priv fn Parser.list_call(mut p: Parser, name: str, list: Value) -> Value fails {
     let v = p.invoke(signature, values)
     if v.ty == .ListU64 { v.ty = list.ty }
     if v.ty == .U64 { v.ty = element }
-    if p.signatures[signature].raises.len() > 0 { p.raised = .Some(Raised { signature, clean: p.failures == failures }) }
+    if p.signatures[signature].raises.len() > 0 { p.raised = .Some(Raised { callee: signature, clean: p.failures == failures }) }
     v
 }
 
@@ -1590,6 +1630,7 @@ priv fn Parser.primary(mut p: Parser) -> Value fails { SourceError } {
 
 priv fn Parser.postfix(mut p: Parser) -> Value fails { SourceError } {
     let lender = p.lender
+    let failures = p.failures
     let first = p.primary()?
     let v = p.handled(first)?
     if !v.ty.holds_text() { p.lender = lender }
@@ -1600,6 +1641,7 @@ priv fn Parser.postfix(mut p: Parser) -> Value fails { SourceError } {
             p.at += 1
             if v.ty.is_option() { p.option_method(v)? } else if v.ty.is_list() { p.list_method(v)? } else if v.ty.is_text() { p.text_method(v)? } else { p.number_method(v)? }
         }
+        if p.raised is .Some(call) { p.raised = .Some(Raised { callee: call.callee, is_host: call.is_host, clean: p.failures == failures }) }
         v = p.handled(v)?
         p.check_depth(v)?
         if !v.ty.holds_text() { p.lender = lender }
@@ -1932,7 +1974,7 @@ priv fn Parser.check_size(p: Parser) fails { SourceError } { p.check_room(0)? }
 /// The same check before `count` more nodes.
 priv fn Parser.check_room(p: Parser, count: u64) fails { SourceError } {
     if p.program.nodes.len() + count <= NODE_LIMIT && larger(p.links.len(), p.origins.to_u64()) <= NODE_LIMIT { return }
-    if p.in_library { fail SourceError { line: 1, column: 1, message: "the program is too large with the functions of `std.bytes` that it uses" } }
+    if p.in_library { fail general_error("the program is too large with the functions of `std.bytes` that it uses") }
     fail p.value_error("the program is too large from here on")
 }
 
@@ -2016,11 +2058,14 @@ priv fn Parser.check_raises(p: Parser, error: u64, from: u64) fails { SourceErro
     if !p.raises.contains(error) { fail error_at(p.source, from, "this function does not list `${p.errors[error].name}` in its `fails { ... }`") }
 }
 
+/// The errors of a call.
+priv fn Parser.errors_of(p: Parser, call: Raised) -> Vec<u64> { if call.is_host { p.host_raises[call.callee].clone() } else { p.signatures[call.callee].raises.clone() } }
+
 /// `f(x)?`, starting behind the operator. An error leaves the function with its words still in
 /// the registers.
 priv fn Parser.propagated(mut p: Parser, call: Raised, v: Value) -> Value fails { SourceError } {
     p.raised = .None
-    for error in p.signatures[call.signature].raises { p.check_raises(error, v.from)? }
+    for error in p.errors_of(call) { p.check_raises(error, v.from)? }
     p.returns += 1
     p.failures += 1
     let status = p.hidden_slot()
@@ -2143,12 +2188,12 @@ priv fn Parser.fail_statement(mut p: Parser) -> Value fails { SourceError } {
 
 /// The arms behind `catch`. Each error of the call has one, or the last arm is for all others.
 priv fn Parser.caught(mut p: Parser, call: Raised, v: Value) -> Value fails { SourceError } {
-    if !call.clean { fail p.error_in(v, "an argument of this call fails itself; compute it in a statement of its own") }
+    if !call.clean { fail p.error_in(v, "an argument of this call or the value in front of it fails itself; compute it in a statement of its own") }
     p.enter()?
     p.expect("{")?
     let wanted = p.wanted
     p.wanted = v.ty
-    let open = p.signatures[call.signature].raises.clone()
+    let open = p.errors_of(call)
     let status = p.hidden_slot()
     let word = p.program.add(.Var(status))
     let before = p.trace()
@@ -2949,7 +2994,7 @@ priv fn Parser.define(mut p: Parser, index: u64, whole: Option<u64>) fails { Sou
 
 /// Refuses a source file by its length, so that a host need not read a longer one.
 pub fn check_length(length: u64) fails { SourceError } {
-    if length > SOURCE_LIMIT { fail SourceError { line: 1, column: 1, message: "the source exceeds 1 MiB" } }
+    if length > SOURCE_LIMIT { fail general_error("the source exceeds 1 MiB") }
 }
 
 /// Decodes the bytes of a source file or refuses them with a position.
@@ -2958,6 +3003,74 @@ pub fn decode(bytes: std.bytes.Bytes) -> str fails { SourceError } {
     bytes.to_str() catch {
         std.Malformed { at } => fail error_at(bytes.view_of(), at, "the source is not valid UTF-8")
     }
+}
+
+/// A refusal that belongs to no place in the source.
+priv fn general_error(message: str) -> SourceError { SourceError { line: 1, column: 1, message: message.clone() } }
+
+/// The bytes `space` together with those of a further description, up to `ERROR_SPACE`.
+priv fn ErrorType.charged(error: ErrorType, space: u64) -> u64 fails { SourceError } {
+    let total = space + 64 + error.name.len()
+    for field in error.fields { total += 32 + field.len() }
+    if total > ERROR_SPACE { fail general_error("the errors of the host functions need more than 16 MiB") }
+    total
+}
+
+/// Whether the error is like a struct that a source can declare.
+priv fn ErrorType.is_supported(error: ErrorType) -> bool {
+    if !is_free_name(error.name) || error.fields.len() != error.types.len() || error.fields.len() > REGISTERS { return false }
+    for known in TYPE_NAMES {
+        if error.name == known { return false }
+    }
+    let names = NameTable.new()
+    for i in 0..error.fields.len() {
+        let ty = error.types[i]
+        if !is_free_name(error.fields[i]) || ty != .U64 && ty != .U8 && ty != .Bool { return false }
+        names.add(error.fields[i], 0)
+    }
+    names.seal() is .None
+}
+
+/// The errors of `std` and behind them those of the host, and the positions of the errors of
+/// each function of the host in the order of `HostFunction.errors`.
+priv fn given_errors(hosts: [HostFunction]) -> (Vec<ErrorType>, Vec<Vec<u64>>) fails { SourceError } {
+    let space: u64 = 0
+    for host in hosts {
+        if host.errors.len() > ERROR_LIMIT { fail general_error("a function of the host fails with at most $ERROR_LIMIT errors") }
+        for error in host.errors { space = error.charged(space)? }
+    }
+    let errors: Vec<ErrorType> = [
+        ErrorType { name: "std.NotFound" }
+        ErrorType { name: "std.Malformed", fields: ["at"], types: [.U64] }
+        ErrorType { name: "std.Overflow" }
+    ]
+    let names = NameTable.new()
+    for host in hosts {
+        for error in host.errors { names.add(error.name, 0) }
+    }
+    let places = [NO_PLACE for _ in 0..names.entries.len()]
+    let _ = names.seal()
+    for i in 0..errors.len() {
+        if names.find(errors[i].name) is .Some(first) { places[first] = i }
+    }
+    let raises: Vec<Vec<u64>> = []
+    for host in hosts {
+        let positions: Vec<u64> = []
+        for error in host.errors {
+            let first = names.find(error.name) ?? 0
+            if places[first] == NO_PLACE {
+                if !error.is_supported() { fail general_error("an error of the host has to be `std.NotFound`, `std.Malformed`, `std.Overflow` or a struct with at most $REGISTERS fields that hold a u64, u8 or bool") }
+                places[first] = errors.len()
+                errors.push(error.clone())
+            }
+            let position = places[first]
+            if errors[position] != error { fail general_error("two errors with the same name have different fields") }
+            if positions.contains(position) { fail general_error("a function of the host lists an error twice") }
+            positions.push(position)
+        }
+        raises.push(positions)
+    }
+    (errors, raises)
 }
 
 /// Lowers a source file to the core language or refuses it with a position. This and
@@ -2969,10 +3082,16 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
     check_length(source.len())?
     let host_names = NameTable.new()
     for host in hosts {
-        if !is_name(host.name) { fail SourceError { line: 1, column: 1, message: "the name of a host function is not a plain identifier" } }
+        if !is_free_name(host.name) { fail general_error("the name of a host function is not a plain identifier") }
         host_names.add(host.name, 0)
     }
-    if host_names.seal() is .Some(_) { fail SourceError { line: 1, column: 1, message: "two functions of the host have the same name" } }
+    if host_names.seal() is .Some(_) { fail general_error("two functions of the host have the same name") }
+    let (errors, host_raises) = given_errors(hosts)?
+    let given = errors.len()
+    let host_error_names = NameTable.new()
+    for i in STANDARD_ERRORS..given { host_error_names.add(errors[i].name, 0) }
+    let _ = host_error_names.seal()
+    if host_error_names.shared(host_names) is .Some(_) { fail general_error("a function and an error of the host have the same name") }
     let Tokens { list, texts } = tokenize(source)?
     let arities = [host.parameters.len() for host in hosts]
     for host in hosts {
@@ -2990,11 +3109,10 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         hosts: hosts.clone()
         host_names: move host_names
         constant_names: NameTable.new()
-        errors: [
-            ErrorType { name: "std.NotFound", fields: [], types: [] }
-            ErrorType { name: "std.Malformed", fields: ["at"], types: [.U64] }
-            ErrorType { name: "std.Overflow", fields: [], types: [] }
-        ]
+        errors: move errors
+        given_errors: given
+        host_error_names: move host_error_names
+        host_raises: move host_raises
         error_names: NameTable.new()
         raises: []
         raised: .None
@@ -3057,7 +3175,7 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
     p.check_size()?
     let parameters = [p.signatures[i].params.clone() for i in 0..p.own]
     let results = [p.signatures[i].result for i in 0..p.own]
-    let fallible: Vec<u64> = [i for i in 0..p.own if p.signatures[i].raises.len() > 0]
-    let Parser { program, texts, hosts: kept, .. } = move p
-    Module { program: move program, texts: move texts, hosts: move kept, parameters, results, lends: move lends, fallible }
+    let raises = [p.signatures[i].raises.clone() for i in 0..p.own]
+    let Parser { program, texts, hosts: kept, errors: all, host_raises: raised, .. } = move p
+    Module { program: move program, texts: move texts, hosts: move kept, parameters, results, lends: move lends, errors: move all, raises, host_raises: move raised }
 }
