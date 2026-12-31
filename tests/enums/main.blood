@@ -1,0 +1,112 @@
+namespace cases
+
+fn show(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+    std.sys.Stdio.write_out("\n")?
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, Bad, std.NotFound } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { show(makes_variants(3))? }
+    if run == 1 { show(makes_variants(7))? }
+    if run == 2 { std.sys.Stdio.write_out("${fields_in_written_order(2)}\n")? }
+    if run == 3 { std.sys.Stdio.write_out("${fields_in_written_order(0)}\n")? }
+    if run == 4 { std.sys.Stdio.write_out("${fields_in_written_order(1)}\n")? }
+    if run == 5 { std.sys.Stdio.write_out("${fields_in_written_order(5)}\n")? }
+    if run == 6 { std.sys.Stdio.write_out("${matches_all(0)}\n")? }
+    if run == 7 { std.sys.Stdio.write_out("${matches_all(3)}\n")? }
+    if run == 8 { std.sys.Stdio.write_out("${matches_all(9)}\n")? }
+    if run == 9 { std.sys.Stdio.write_out("${matches_groups(3)}\n")? }
+    if run == 10 { std.sys.Stdio.write_out("${matches_groups(8)}\n")? }
+    if run == 11 { show(assigns_in_arms(2))? }
+    if run == 12 { show(assigns_in_arms(12))? }
+    if run == 13 { std.sys.Stdio.write_out("${leaves_from_arms(1)}\n")? }
+    if run == 14 { std.sys.Stdio.write_out("${leaves_from_arms(6)}\n")? }
+    if run == 15 { std.sys.Stdio.write_out("${leaves_from_arms(9)}\n")? }
+    if run == 16 { std.sys.Stdio.write_out("${asks_for_variants(0)}\n")? }
+    if run == 17 { std.sys.Stdio.write_out("${asks_for_variants(1)}\n")? }
+    if run == 18 { std.sys.Stdio.write_out("${asks_for_variants(2)}\n")? }
+    if run == 19 { std.sys.Stdio.write_out("${asks_for_variants(3)}\n")? }
+    if run == 20 { std.sys.Stdio.write_out("${asks_for_variants(4)}\n")? }
+    if run == 21 { std.sys.Stdio.write_out("${asks_for_variants(6)}\n")? }
+    if run == 22 { std.sys.Stdio.write_out("${repeats_while(0)}\n")? }
+    if run == 23 { std.sys.Stdio.write_out("${repeats_while(3)}\n")? }
+    if run == 24 { std.sys.Stdio.write_out("${repeats_while(7)}\n")? }
+    if run == 25 { std.sys.Stdio.write_out("${repeats_while(90)}\n")? }
+    if run == 26 { std.sys.Stdio.write_out("${unpacks_or_leaves(1)}\n")? }
+    if run == 27 { std.sys.Stdio.write_out("${unpacks_or_leaves(8)}\n")? }
+    if run == 28 { std.sys.Stdio.write_out("${keeps_payloads(1)}\n")? }
+    if run == 29 { std.sys.Stdio.write_out("${keeps_payloads(6)}\n")? }
+    if run == 30 { show(shows_texts(5))? }
+    if run == 31 { show(shows_texts(123))? }
+    if run == 32 { show(changes_parts(0))? }
+    if run == 33 { show(changes_parts(1))? }
+    if run == 34 { show(changes_parts(2))? }
+    if run == 35 { show(changes_parts(4))? }
+    if run == 36 { show(changes_parts(6))? }
+    if run == 37 { show(changes_parts(7))? }
+    if run == 38 { show(passes_and_changes(1))? }
+    if run == 39 { show(passes_and_changes(2))? }
+    if run == 40 { show(passes_and_changes(4))? }
+    if run == 41 { show(passes_and_changes(5))? }
+    if run == 42 { show(passes_and_changes(6))? }
+    if run == 43 { show(nests(1))? }
+    if run == 44 { show(nests(2))? }
+    if run == 45 { show(nests(4))? }
+    if run == 46 { show(nests(14))? }
+    if run == 47 { std.sys.Stdio.write_out("${compares(1)}\n")? }
+    if run == 48 { std.sys.Stdio.write_out("${compares(3)}\n")? }
+    if run == 49 { std.sys.Stdio.write_out("${compares(9)}\n")? }
+    if run == 50 { std.sys.Stdio.write_out("${compares_in_order(3)}\n")? }
+    if run == 51 { std.sys.Stdio.write_out("${compares_in_order(4)}\n")? }
+    if run == 52 { std.sys.Stdio.write_out("${compares_in_order(0)}\n")? }
+    if run == 53 { std.sys.Stdio.write_out("${overflows_a_payload(4)}\n")? }
+    if run == 54 { std.sys.Stdio.write_out("${overflows_a_payload(5)}\n")? }
+    if run == 55 { std.sys.Stdio.write_out("${overflows_in_an_arm(1)}\n")? }
+    if run == 56 { std.sys.Stdio.write_out("${overflows_in_an_arm(2)}\n")? }
+    if run == 57 { std.sys.Stdio.write_out("${overflows_in_an_arm(10)}\n")? }
+    if run == 58 { std.sys.Stdio.write_out("${overflows_in_an_arm(11)}\n")? }
+    if run == 59 { std.sys.Stdio.write_out("${reads_tokens(ctx, 9)?}\n")? }
+    if run == 60 { std.sys.Stdio.write_out("${reads_tokens(ctx, 1)?}\n")? }
+    if run == 61 { std.sys.Stdio.write_out("${catches_bad_tokens(ctx, 0)}\n")? }
+    if run == 62 { std.sys.Stdio.write_out("${catches_bad_tokens(ctx, 3)}\n")? }
+    if run == 63 { std.sys.Stdio.write_out("${catches_bad_tokens(ctx, 4)}\n")? }
+    if run == 64 { std.sys.Stdio.write_out("${catches_bad_tokens(ctx, 6)}\n")? }
+    if run == 65 { std.sys.Stdio.write_out("${catches_bad_tokens(ctx, 11)}\n")? }
+    if run == 66 { std.sys.Stdio.write_out("${catches_bad_tokens(ctx, 15)}\n")? }
+    if run == 67 { std.sys.Stdio.write_out("${catches_bad_tokens(ctx, 20)}\n")? }
+    if run == 68 { show(fails_with_enums(2))? }
+    if run == 69 { show(fails_with_enums(8))? }
+    if run == 70 { std.sys.Stdio.write_out("${passes_failures(0)?}\n")? }
+    if run == 71 { std.sys.Stdio.write_out("${passes_failures(1)?}\n")? }
+    if run == 72 { std.sys.Stdio.write_out("${passes_failures(3)?}\n")? }
+    if run == 73 { std.sys.Stdio.write_out("${passes_failures(4)?}\n")? }
+    if run == 74 { std.sys.Stdio.write_out("${passes_failures(10)?}\n")? }
+    if run == 75 { std.sys.Stdio.write_out("${descends(0)}\n")? }
+    if run == 76 { std.sys.Stdio.write_out("${descends(7)}\n")? }
+    if run == 77 { std.sys.Stdio.write_out("${descends(33)}\n")? }
+    if run == 78 { show(uses_every_register(2))? }
+    if run == 79 { show(uses_every_register(5))? }
+    if run == 80 { show(uses_every_register(0))? }
+    if run == 81 { std.sys.Stdio.write_out("${asks_the_host(0)?}\n")? }
+    if run == 82 { std.sys.Stdio.write_out("${asks_the_host(3)?}\n")? }
+    if run == 83 { std.sys.Stdio.write_out("${asks_the_host(4)?}\n")? }
+    if run == 84 { std.sys.Stdio.write_out("${asks_the_host(2)?}\n")? }
+    if run == 85 { std.sys.Stdio.write_out("${names_reused(1)}\n")? }
+    if run == 86 { std.sys.Stdio.write_out("${names_reused(7)}\n")? }
+    if run == 87 { std.sys.Stdio.write_out("${reads_a_single_variant(4)}\n")? }
+    if run == 88 { std.sys.Stdio.write_out("${chooses_enums(3)}\n")? }
+    if run == 89 { std.sys.Stdio.write_out("${chooses_enums(7)}\n")? }
+    if run == 90 { std.sys.Stdio.write_out("${chooses_enums(13)}\n")? }
+    if run == 91 { std.sys.Stdio.write_out("${lets_arms_change_lists(2)}\n")? }
+    if run == 92 { std.sys.Stdio.write_out("${lets_arms_change_lists(7)}\n")? }
+    if run == 93 { std.sys.Stdio.write_out("${passes_failures(2)?}\n")? }
+    if run == 94 { std.sys.Stdio.write_out("${matches_with_one_arm(2)}\n")? }
+    if run == 95 { std.sys.Stdio.write_out("${matches_with_one_arm(9)}\n")? }
+    if run == 96 { std.sys.Stdio.write_out("${traps_before_the_only_arm(2)}\n")? }
+    if run == 97 { std.sys.Stdio.write_out("${traps_before_the_only_arm(0)}\n")? }
+    if run == 98 { show(keeps_changes_of_failures(0))? }
+    if run == 99 { show(keeps_changes_of_failures(7))? }
+}

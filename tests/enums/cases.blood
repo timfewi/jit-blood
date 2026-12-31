@@ -1,0 +1,562 @@
+namespace cases
+
+/// A documented enum.
+@derive(Copy, Eq)
+enum Light { Red, Amber, Green }
+
+@derive(Eq)
+struct Point { x: u64, y: u64 = 1 }
+
+/// Its variants share the words behind the first one.
+@derive(Eq)
+enum Shape { Dot, Circle(u64), Rect { width: u64, height: u64 = 2 }, Line(Point, Point), Label(str), Mark { at: Option<u64>, on: bool, code: u8 = 'm' }, Lit(Light) }
+
+struct Part { shape: Shape, light: Light = .Amber, name: str = "part" }
+
+enum Item { Empty, One(Part), Two { part: Part, more: Shape }, Many(u64, u64, u64) }
+
+/// One token of an expression.
+enum Token { Number(u64), Sign(u8), Open, Close, End }
+
+struct Lexer { at: u64, token: Token = .End }
+
+@derive(Copy)
+enum Step { Go { by: u64 = 3, left: bool = false }, Wait(u64), Stop }
+
+enum Wide { None, All(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64), Text { a: u64, s: str } }
+
+struct Bad { code: u64, step: u8 }
+
+@derive(Copy)
+struct Size { w: u64, h: u64 = 7 }
+
+enum Only { It(u64) }
+
+pub fn makes_variants(n: u64) -> str {
+    let a: Shape = .Rect { height: n, width: 4 }
+    let b = Shape.Rect { width: n }
+    let c = Shape.Line(Point { x: n }, Point { x: 3, y: n })
+    let d: Shape = if n > 3 { .Label("n$n") } else { .Circle(n) }
+    let width = n + 1
+    let e = Shape.Rect { width, height: 5 }
+    "${shows(a)} ${shows(b)} ${shows(c)} ${shows(d)} ${shows(e)} ${shows(.Dot)} ${shows(Shape.Lit(.Green))} ${shows(.Mark { at: .Some(n), on: n > 2 })}"
+}
+
+pub fn fields_in_written_order(n: u64) -> u64 {
+    let a = Shape.Rect { height: note("height", n), width: note("width", 10 / n) }
+    let b = Shape.Line(Point { y: note("y", 1), x: note("x", n - 2) }, Point { x: note("last", n) })
+    area(a) + area(b)
+}
+
+pub fn matches_all(n: u64) -> u64 {
+    let sum: u64 = 0
+    for i in 0..8 { sum = sum * 3 + area(shape(i, n)) }
+    sum
+}
+
+pub fn matches_groups(n: u64) -> u64 {
+    let sum: u64 = 0
+    for i in 0..8 {
+        sum = sum * 5 + match shape(i, n) {
+            .Dot | .Lit(_) => 1
+            .Rect { .. } | .Circle(_) | Shape.Line(_, _) => 2
+            .Label(text) => text.len()
+            _ => 4
+        }
+    }
+    sum
+}
+
+pub fn assigns_in_arms(n: u64) -> str {
+    let sum: u64 = 0
+    let last = "none"
+    let light = Light.Red
+    for i in 0..9 {
+        match shape(i, n) {
+            .Dot => ()
+            .Circle(r) => sum += r
+            .Rect { width: w, height: h } => sum = w * 2 + h
+            .Line(p, _) => light = if p.x > 2 { .Green } else { .Amber }
+            .Label(text) => last = text.clone()
+            _ => {}
+        }
+        light = next(light)
+    }
+    "$sum $last ${number(light)}"
+}
+
+pub fn leaves_from_arms(n: u64) -> u64 {
+    let sum: u64 = 0
+    for i in 0..20 {
+        let more = match shape(i, n) {
+            .Dot => continue
+            .Mark { on, .. } => {
+                if on { break }
+                1
+            }
+            .Lit(light) => if light == .Green { return sum * 100 + i } else { 5u64 }
+            .Circle(r) => r
+            _ => 2
+        }
+        sum += more
+    }
+    sum
+}
+
+pub fn asks_for_variants(n: u64) -> u64 {
+    let a = shape(n, n + 1)
+    let x = if a is .Rect { width, .. } && width > 2 { width } else { 0 }
+    let y = if a is .Circle(r) && r > 1 && r < 50 { r * 10 } else if a is .Label(s) && s.len() > 1 { s.len() } else { 1 }
+    let z = if a is .Dot | .Label(_) | .Line(_, _) { 100u64 } else { 200 }
+    let w = !(a is .Dot) && n % 2 == 0
+    x + y * 1000 + z * 100000 + if w { 1 } else { 0 }
+}
+
+pub fn repeats_while(n: u64) -> u64 {
+    let step = Step.Go { by: n, left: true }
+    let turns: u64 = 0
+    while step is .Go { by, left } && turns < 20 {
+        turns += 1
+        step = if by == 0 { .Stop } else if left { .Go { by: by - 1 } } else { .Go { by: by / 2, left: true } }
+    }
+    while !(step is .Stop) {
+        turns += 100
+        step = match step {
+            .Go { by, .. } => .Wait(by)
+            .Wait(n) => if n > 2 { .Wait(n - 2) } else { .Stop }
+            .Stop => .Stop
+        }
+    }
+    turns
+}
+
+pub fn unpacks_or_leaves(n: u64) -> u64 {
+    let sum: u64 = 0
+    for i in 0..9 {
+        let .Rect { width: w, height } = shape(i, n) else { continue }
+        w += 1
+        height *= w
+        sum = sum * 7 + height
+    }
+    let .Label(text) = shape(4, n) else { return sum }
+    let Shape.Mark { at, .. } = shape(5, n) else { return text.len() }
+    let .Some(x) = at else { return sum + 1 }
+    sum * 10 + x + text.len()
+}
+
+pub fn keeps_payloads(n: u64) -> u64 {
+    let a = Shape.Circle(n)
+    let sum = match a {
+        .Circle(r) => {
+            a = .Rect { width: r, height: r }
+            area(a) * 100 + r
+        }
+        _ => 0
+    }
+    let b = Shape.Line(Point { x: n }, Point { x: 2 })
+    if b is .Line(p, q) && p.x > 1 {
+        b = .Circle(p.x)
+        sum += p.x + q.x + area(b)
+    }
+    sum
+}
+
+pub fn shows_texts(n: u64) -> str {
+    let a = shape(4, n)
+    let size = match a {
+        .Label(text) => {
+            let shown: [u8] = text
+            let from = shown.find_byte(0, shown.len(), ' ')
+            shown[from..].len() * 10 + text.len()
+        }
+        _ => 0
+    }
+    let copy = match a {
+        .Label(text) => text.clone()
+        _ => "none"
+    }
+    copy.push("!")
+    a = .Label(copy.clone())
+    copy.push_u64(size)
+    "$copy ${shows(a)}"
+}
+
+pub fn changes_parts(n: u64) -> str {
+    let part = Part { shape: shape(n, 3) }
+    let before = shows(part.shape)
+    part.shape = match part.shape {
+        .Rect { width, height } => .Rect { width: height, height: width }
+        .Label(text) => .Label("$text$text")
+        .Lit(light) => .Lit(next(light))
+        _ => .Rect { width: 1 }
+    }
+    part.light = next(part.light)
+    if part.shape is .Rect { height, .. } && height > 1 { part.shape = .Mark { at: .Some(height), on: true } }
+    "$before ${shows(part.shape)} ${number(part.light)} ${part.name}"
+}
+
+pub fn passes_and_changes(n: u64) -> str {
+    let a = shape(n, n)
+    let x = a.grow(2)
+    let y = grows_twice(mut a, 3)
+    let part = Part { shape: a.clone(), light: .Red }
+    turns(mut part.shape, mut part.light)
+    let z = part.shape.grow(1)
+    "$x $y $z ${shows(a)} ${shows(part.shape)} ${number(part.light)}"
+}
+
+pub fn nests(n: u64) -> str {
+    let out = ""
+    for i in 0..5 {
+        let item = nested(i, n)
+        out.push(match item {
+            .Empty => "-"
+            .One(part) => "${shows(part.shape)}${part.name}"
+            .Two { part, more } => match more {
+                .Label(text) => "$text/${part.name}"
+                .Circle(r) => if part.shape is .Circle(s) { "${r + s}" } else { "$r" }
+                _ => shows(more)
+            }
+            .Many(a, _, c) => "$a,$c"
+        })
+        out.push(" ")
+    }
+    out
+}
+
+pub fn compares(n: u64) -> u64 {
+    let same: u64 = 0
+    for i in 0..8 {
+        for j in 0..8 {
+            same = same * 2 % 1000003
+            if shape(i, n) == shape(j, 3) { same += 1 }
+        }
+    }
+    let a = Shape.Mark { at: .None, on: true }
+    if a == (.Mark { at: .None, on: n < 5 }) { same += 1000000000 }
+    if a != Shape.Dot { same += 2000000000 }
+    let light: Light = if n > 2 { .Red } else { .Green }
+    if light == .Red && shape(6, n) != .Lit(light) { same += 4000000000 }
+    same
+}
+
+pub fn compares_in_order(n: u64) -> u64 {
+    let same = Shape.Circle(note("left", n)) == .Circle(note("right", 12 / n))
+    if same { 1 } else { 0 }
+}
+
+pub fn overflows_a_payload(n: u64) -> u64 { area(.Rect { width: n + 18446744073709551611, height: 1 }) }
+
+pub fn overflows_in_an_arm(n: u64) -> u64 {
+    match shape(n, n) {
+        .Circle(r) => r - 5
+        .Rect { width, .. } => 10 / (width - n)
+        _ => 1
+    }
+}
+
+pub fn reads_tokens(d: [u8], n: u64) -> u64 fails { Bad } {
+    let lexer = Lexer { at: 0 }
+    lexer.advance(d)
+    let value = lexer.sum(d, n)?
+    if lexer.token is .Sign(c) && c != '"' { fail Bad { code: lexer.at, step: 1 } }
+    value * 100 + lexer.at
+}
+
+pub fn catches_bad_tokens(d: [u8], n: u64) -> u64 { reads_tokens(d[n % (d.len() + 1)..], n) catch { Bad { code, step } => code * 10 + step.to_u64() } }
+
+pub fn fails_with_enums(n: u64) -> str {
+    let out = ""
+    for i in 0..6 {
+        let a = tried(i, n) catch {
+            Bad { code, .. } => .Circle(code)
+            std.NotFound { } => .Label("missing")
+        }
+        let b = tried(i + 1, n) ?? .Dot
+        out.push("${shows(a)} ${shows(b)};")
+    }
+    out
+}
+
+pub fn passes_failures(n: u64) -> u64 fails { Bad, std.NotFound } {
+    let a = tried(n, n)?
+    let b = tried_twice(mut a, n)?
+    area(a) * 1000 + area(b)
+}
+
+/// A `match` with one arm still computes what it matches.
+pub fn matches_with_one_arm(n: u64) -> u64 {
+    let calls = n
+    let size = Size { w: 5 }
+    let w = (match counted(mut calls) { _ => size }).w
+    let h = (match only(mut calls) { .It(_) => size }).h
+    let sum = (match only(mut calls) { .It(x) => x }) + (match counted(mut calls) { _ => 4 })
+    size.w = (match only(mut calls) { _ => size }).h + 1
+    w * 10000 + h * 1000 + sum * 100 + size.w * 10 + calls
+}
+
+pub fn traps_before_the_only_arm(n: u64) -> u64 {
+    let size = Size { w: 5 }
+    (match Only.It(10 / n) { _ => size }).h
+}
+
+pub fn keeps_changes_of_failures(n: u64) -> str {
+    let out = ""
+    for i in 0..5 {
+        let s = shape(i, n)
+        let old = swapped(mut s, n + i) catch { Bad { code, step } => .Circle(code * 10 + step.to_u64()) }
+        out.push("${shows(s)} ${shows(old)};")
+    }
+    out
+}
+
+pub fn descends(n: u64) -> u64 {
+    let light = Light.Red
+    let steps: u64 = 0
+    walk(.Go { by: n % 50 }, mut light, mut steps) * 1000 + steps * 10 + number(light)
+}
+
+pub fn uses_every_register(n: u64) -> str {
+    let w = wide(n)
+    let x = w.moved(n)
+    let y = w.moved(1)
+    "${w.sum()} ${x.sum()} ${y.sum()}"
+}
+
+pub fn asks_the_host(n: u64) -> u64 fails { std.NotFound } {
+    let a = Shape.Label(name(n))
+    let b: Shape = .Circle(check(n)?)
+    let c = match a {
+        .Label(text) => note(text, 1)
+        _ => 0
+    }
+    c * 1000 + area(b) * 10 + (check(n + 1) catch { std.NotFound { } => 77 })
+}
+
+pub fn names_reused(n: u64) -> u64 {
+    let n = Shape.Rect { width: n, height: n + 1 }
+    let x: u64 = 5
+    let y = match n {
+        .Rect { width: n, height: x } => n * 10 + x
+        .Circle(x) => x
+        _ => x
+    }
+    let z = if n is .Rect { width: x, .. } && x > 1 { x } else { x }
+    y * 100 + z * 10 + x
+}
+
+pub fn reads_a_single_variant(n: u64) -> u64 {
+    let a = shape(n, n)
+    match a { _ => 3 }
+}
+
+pub fn chooses_enums(n: u64) -> u64 {
+    let a: Shape = if n > 5 { shape(n, 1) } else { .Circle(n) }
+    let b = if n % 3 == 0 { Shape.Dot } else { a.clone() }
+    area(a) * 100 + area(b)
+}
+
+pub fn lets_arms_change_lists(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    for i in 0..8 {
+        match shape(i, n) {
+            .Circle(r) => v.push(r)
+            .Rect { width, .. } => v[0] = width
+            .Label(text) => v.push(text.len())
+            .Dot => v.clear()
+            _ => v.push(i)
+        }
+    }
+    let sum: u64 = 0
+    for x in v { sum = sum * 3 + x }
+    sum
+}
+
+fn area(shape: Shape) -> u64 {
+    match shape {
+        .Dot => 0
+        .Circle(r) => r * r * 3
+        .Rect { width, height } => width * height
+        .Line(p, q) => p.x + p.y * 10 + q.x * 100 + q.y * 1000
+        .Label(text) => text.len()
+        .Mark { at, on, code } => (at ?? 9) + (if on { 1000u64 } else { 0 }) + code.to_u64()
+        .Lit(light) => number(light)
+    }
+}
+
+fn counted(mut calls: u64) -> Light {
+    calls += 1
+    if calls > 5 { .Red } else { .Green }
+}
+
+fn only(mut calls: u64) -> Only {
+    calls += 1
+    .It(calls * 2)
+}
+
+fn swapped(mut s: Shape, n: u64) -> Shape fails { Bad } {
+    let old = s.clone()
+    s = .Rect { width: n }
+    if n % 3 == 0 { fail Bad { code: n, step: 1 } }
+    s = .Label("s$n")
+    if n % 3 == 1 { fail Bad { code: n, step: 2 } }
+    old
+}
+
+fn shape(i: u64, n: u64) -> Shape {
+    if i % 9 == 0 { return .Dot }
+    if i % 9 == 1 { return .Circle(n) }
+    if i % 9 == 2 { return .Rect { width: n, height: i } }
+    if i % 9 == 3 { return .Line(Point { x: n }, Point { x: i, y: n + 1 }) }
+    if i % 9 == 4 { return .Label("label $n") }
+    if i % 9 == 5 { return .Mark { at: if n > 4 { .Some(n) } else { .None }, on: n > 7 } }
+    if i % 9 == 6 { .Lit(if n > 3 { .Green } else { .Red }) } else { .Rect { width: i } }
+}
+
+fn shows(shape: Shape) -> str {
+    match shape {
+        .Dot => "dot"
+        .Circle(r) => "circle $r"
+        .Rect { width: w, height: h } => "rect $w*$h"
+        .Line(p, q) => "line ${p.x},${p.y}-${q.x},${q.y}"
+        .Label(text) => "<$text>"
+        .Mark { at, on, code } => "mark ${at ?? 99} $on $code"
+        .Lit(light) => "lit ${number(light)}"
+    }
+}
+
+fn number(light: Light) -> u64 { match light { .Red => 1, .Amber => 2, .Green => 3 } }
+
+fn next(light: Light) -> Light {
+    match light {
+        .Red => .Green
+        .Amber => .Red
+        .Green => .Amber
+    }
+}
+
+fn Shape.grow(mut shape: Shape, by: u64) -> u64 {
+    match shape {
+        .Circle(r) => { shape = .Circle(r + by) }
+        .Rect { width, height } => { shape = .Rect { width: width * by, height: height + 1 } }
+        .Label(text) => {
+            let more = "$text+"
+            shape = Shape.Label(more.clone())
+            return more.len()
+        }
+        _ => { shape = .Lit(.Amber) }
+    }
+    area(shape)
+}
+
+fn grows_twice(mut shape: Shape, by: u64) -> u64 { shape.grow(by) * 1000 + shape.grow(by + 1) }
+
+fn turns(mut shape: Shape, mut light: Light) {
+    let old = light
+    light = if shape is .Lit(inner) { inner } else { .Green }
+    shape = .Lit(old)
+}
+
+fn nested(i: u64, n: u64) -> Item {
+    if i == 0 { return .Empty }
+    if i == 1 { return .One(Part { shape: shape(n, 2) }) }
+    if i == 2 { return .Two { part: Part { shape: .Circle(n), name: "two" }, more: shape(n, n) } }
+    if i == 3 { .Two { more: .Circle(i), part: Part { shape: shape(n, 1) } } } else { .Many(n, i, 3) }
+}
+
+fn Lexer.advance(mut l: Lexer, d: [u8]) {
+    while l.at < d.len() && d[l.at] == ' ' { l.at += 1 }
+    if l.at == d.len() {
+        l.token = .End
+        return
+    }
+    let c = d[l.at]
+    l.at += 1
+    if c < '0' || c > '9' {
+        l.token = if c == '(' { .Open } else if c == ')' { .Close } else { .Sign(c) }
+        return
+    }
+    let value = (c - '0').to_u64()
+    while l.at < d.len() && d[l.at] >= '0' && d[l.at] <= '9' {
+        value = value * 10 + (d[l.at] - '0').to_u64()
+        l.at += 1
+    }
+    l.token = .Number(value)
+}
+
+fn Lexer.value(mut l: Lexer, d: [u8], x: u64) -> u64 fails { Bad } {
+    let token = l.token.clone()
+    l.advance(d)
+    match token {
+        .Number(value) => value
+        .Sign(c) => if c == 'x' { x } else { fail Bad { code: l.at, step: c } }
+        .Open => {
+            let value = l.sum(d, x)?
+            if !(l.token is .Close) { fail Bad { code: l.at, step: 2 } }
+            l.advance(d)
+            value
+        }
+        _ => fail Bad { code: l.at, step: 3 }
+    }
+}
+
+fn Lexer.product(mut l: Lexer, d: [u8], x: u64) -> u64 fails { Bad } {
+    let left = l.value(d, x)?
+    loop {
+        let .Sign(c) = l.token else { return left }
+        if c != '*' && c != '/' { return left }
+        l.advance(d)
+        let right = l.value(d, x)?
+        left = if c == '*' { left * right } else { left / right }
+    }
+}
+
+fn Lexer.sum(mut l: Lexer, d: [u8], x: u64) -> u64 fails { Bad } {
+    let left = l.product(d, x)?
+    while l.token is .Sign(c) && (c == '+' || c == '-') {
+        l.advance(d)
+        let right = l.product(d, x)?
+        left = if c == '+' { left + right } else { left - right }
+    }
+    left
+}
+
+fn tried(i: u64, n: u64) -> Shape fails { Bad, std.NotFound } {
+    if i % 5 == 3 { fail Bad { code: n, step: i.to_u8() } }
+    if i % 5 == 4 { fail std.NotFound { } }
+    shape(i, n)
+}
+
+fn tried_twice(mut a: Shape, n: u64) -> Shape fails { Bad, std.NotFound } {
+    let first = tried(n + 1, 4)?
+    a = tried(n + 5, 5)?
+    first
+}
+
+fn walk(step: Step, mut light: Light, mut steps: u64) -> u64 {
+    steps += 1
+    light = next(light)
+    match step {
+        .Go { by, left } => if by == 0 { walk(.Wait(3), mut light, mut steps) } else { by + walk(.Go { by: by - 1, left: !left }, mut light, mut steps) }
+        .Wait(n) => if n == 0 { walk(.Stop, mut light, mut steps) } else { walk(.Wait(n - 1), mut light, mut steps) }
+        .Stop => number(light)
+    }
+}
+
+fn wide(n: u64) -> Wide { if n % 2 == 0 { .All(n, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) } else { .Text { a: n, s: "wide $n" } } }
+
+fn Wide.sum(w: Wide) -> u64 {
+    match w {
+        .None => 0
+        .All(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o) => a + b * 2 + c * 3 + d * 5 + e * 7 + f * 11 + g * 13 + h * 17 + i * 19 + j * 23 + k * 29 + l * 31 + m * 37 + n * 41 + o * 43
+        .Text { a, s } => a * 100 + s.len()
+    }
+}
+
+fn Wide.moved(w: Wide, n: u64) -> Wide {
+    match w {
+        .None => .None
+        .All(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o) => .All(o, a, b, c, d, e, f, g, h, i, j, k, l, m, n)
+        .Text { a, s } => if n > 1 { .Text { s: "$s $n", a: a + 1 } } else { .None }
+    }
+}

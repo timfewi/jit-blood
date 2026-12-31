@@ -1,6 +1,9 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set positional-arguments
 
+# The largest programs need more than the default of 30 s on a busy machine.
+export BLOOD_TEST_TIMEOUT_MS := "120000"
+
 import? '.githooks/local.just'
 
 [private]

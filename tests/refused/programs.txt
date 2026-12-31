@@ -6621,6 +6621,926 @@ fn inner(d: [u8]) -> [u8] {
 }
 fn main(n: u64) -> u64 { n }
 === file
+enum E { A, B, C }
+fn work(n: u64) -> u64 {
+    let e = E.C
+    match e { .A => 1, .B => 3 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B, C }
+fn work(n: u64) -> u64 {
+    let e = E.C
+    match e { .A => 1, .B => 3, .C => 4, _ => 5 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B, C }
+fn work(n: u64) -> u64 {
+    let e = E.C
+    match e { .A => 1, .A => 3, .B => 4, .C => 5 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B, C }
+fn work(n: u64) -> u64 {
+    let e = E.D
+    1
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B, C }
+fn work(n: u64) -> u64 {
+    let e = E.A
+    if e == E.A { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+enum Q { A, B, C }
+fn work(n: u64) -> u64 {
+    let e = Q.A
+    if .A == e { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn work(n: u64) -> u64 {
+    area(.Rect(n, 3))
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn work(n: u64) -> u64 {
+    let t = "abc"
+    let a = area(.Tag(t))
+    a + t.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn work(n: u64) -> u64 {
+    area(.Rect { w: n })
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn work(n: u64) -> u64 {
+    area(.Dot())
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn work(n: u64) -> u64 {
+    area(.Circle)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn work(n: u64) -> u64 {
+    area(.Circle { r: n, q: 2 })
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn work(n: u64) -> u64 {
+    area(.Circle { r: true })
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn work(n: u64) -> u64 {
+    let s = S.Pt(n, 2)
+    match s { .Pt(x, ..) => x, _ => 3 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+enum V { Num(u64), Text(str), None2 }
+fn work(n: u64) -> u64 {
+    let v: V = .Num(n)
+    "$v".len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn work(n: u64) -> u64 {
+    let s = if n > 1 { S.Dot } else { .Circle(n) }
+    area(s)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn work(n: u64) -> u64 {
+    let s = S.Circle(n)
+    match s { .Circle(r) => { r += 1; r }, _ => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn both(mut s: S, t: S) -> u64 { s = .Dot; area(t) }
+fn work(n: u64) -> u64 {
+    let s = S.Tag("abc")
+    both(mut s, s)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn both(mut s: S, t: S) -> u64 { s = .Dot; area(t) }
+fn work(n: u64) -> u64 {
+    let s = S.Tag("abc")
+    let t = s
+    both(mut s, t) + area(t)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn grow(mut s: S) -> u64 { s = .Tag("abcd"); area(s) }
+fn work(n: u64) -> u64 {
+    let s = S.Tag("abc")
+    let t = s
+    grow(mut t) + area(s)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn S.turn(mut s: S) { s = .Circle(2) }
+fn work(n: u64) -> u64 {
+    let s = S.Tag("abc")
+    let t = s
+    s.turn()
+    area(s) + area(t)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy, Eq)
+enum K { One, Two }
+@derive(Eq)
+enum V { Num(u64), Text(str), None2 }
+struct H { k: K, v: V, n: u64 = 1 }
+fn num(v: V) -> u64 { match v { .Num(n) => n, .Text(t) => t.len(), .None2 => 0 } }
+fn work(n: u64) -> u64 {
+    let v: V = .Text("abc")
+    let h = H { k: .One, v }
+    num(h.v) + num(v)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn show(s: S, d: [u8]) -> [u8] { d }
+fn work(d: [u8], n: u64) -> u64 {
+    let s = S.Tag("abc")
+    let v = show(s, d)
+    s = .Dot
+    v.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn showe(s: Opts, d: [u8]) -> [u8] { d }
+@derive(Eq)
+enum Opts { None9, Byte(u8), Num(u64) }
+fn work(d: [u8], n: u64) -> u64 {
+    let o = Opts.Byte(1)
+    let v = showe(o, d)
+    o = .None9
+    v.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn text(s: S) -> str { match s { .Tag(t) => t, _ => "none" } }
+fn work(n: u64) -> u64 {
+    let s = S.Tag("abc")
+    text(s).len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn same(s: S) -> S { s }
+fn work(n: u64) -> u64 {
+    let s = S.Tag("abc")
+    let t = same(s)
+    area(s) + area(t)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn work(n: u64) -> u64 {
+    let s = S.Tag("abc")
+    match s { .Tag(t) => { let u = t; u.push("x"); u.len() + area(s) }, _ => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn area(s: S) -> u64 {
+    match s {
+        .Dot => 0
+        .Circle { r } => r * r * 3
+        .Rect { w, h } => w * h
+        .Pt(x, y) => x + y
+        .Tag(t) => t.len()
+        .Flag { on, c } => if on { c.to_u64() } else { 1 }
+        .Opt { o } => o ?? 9
+    }
+}
+fn work(d: [u8], n: u64) -> u64 {
+    let s = S.Tag("abc")
+    match s { .Tag(t) => { t.push("d"); t.len() + area(s) }, _ => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn work(n: u64) -> u64 {
+    let s = S.Pt(n, 3)
+    match s { .Pt(x, x) => x, _ => n }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn work(n: u64) -> u64 {
+    let s = S.Rect { w: n, h: 3 }
+    match s { .Rect { w: a, h: a } => a, _ => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn work(n: u64) -> u64 {
+    let s = S.Rect { w: n, h: 3 }
+    match s { .Rect { w, w: b } => w, _ => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn work(n: u64) -> u64 {
+    let s = S.Rect { w: n, h: 3 }
+    match s { .Rect { q } => 1, _ => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn work(n: u64) -> u64 {
+    let s = S.Rect { w: n, h: 3 }
+    match s { .Rect(a, b) => a + b, _ => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn work(n: u64) -> u64 {
+    let s = S.Rect { w: n, h: 3 }
+    match s { .Circle(x) | .Rect { w: y, .. } => 1, _ => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum S { Dot, Circle { r: u64 }, Rect { w: u64, h: u64 }, Pt(u64, u64), Tag(str), Flag { on: bool, c: u8 }, Opt { o: Option<u64> } }
+fn pick(n: u64) -> S { if n == 1 { .Dot } else { .Circle { r: n } } }
+fn work(n: u64) -> u64 {
+    if pick(n) is .Circle { r } || n > 1 { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+enum V { Num(u64), Text(str), None2 }
+fn work(n: u64) -> u64 {
+    let v: V = .Text("abc")
+    if v == (if n > 1 { v } else { .Num(3) }) { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+enum V { Num(u64), Text(str), None2 }
+fn num(v: V) -> u64 { match v { .Num(n) => n, .Text(t) => t.len(), .None2 => 0 } }
+fn work(n: u64) -> u64 {
+    let v: V = .Text("abc")
+    let w = if n > 1 { v } else { .Num(3) }
+    num(v) + num(w)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+enum V { Num(u64), Text(str), None2 }
+fn num(v: V) -> u64 { match v { .Num(n) => n, .Text(t) => t.len(), .None2 => 0 } }
+fn work(n: u64) -> u64 {
+    let v: V = .Text("abc")
+    let w: V = .Num(1)
+    w = v
+    num(v) + num(w)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B, C }
+fn work(n: u64) -> u64 {
+    let e = E.A
+    match e { .A => { 4 } .B => 5, .C => 6 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B, C }
+fn work(n: u64) -> u64 {
+    let e = E.A
+    match e { .A() => 1, _ => 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B, C }
+fn work(n: u64) -> u64 {
+    let e = E.A
+    match e { .Z => 1, _ => 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B, C }
+@derive(Eq)
+enum Q { A, B, C }
+fn work(n: u64) -> u64 {
+    let e = E.A
+    match e { Q.A => 1, _ => 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B, C }
+fn work(n: u64) -> u64 {
+    let e = E.A
+    match e { Z => 1 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E {
+    /// doc
+    A
+    /// more
+    B { x: u64, /// y
+ y: u64 }
+}
+fn work(n: u64) -> u64 {
+    let e = E.A
+    if e is .A { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, A }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A { x: u64, x: u64 }, B }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A(), B }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A(x: u64), B }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A { u64 }, B }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A(u64 = 4), B }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A(Missing), B }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A }
+enum E { B }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A }
+fn E() -> u64 { 1 }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A }
+const E: u64 = 1
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A }
+fn E.A() -> u64 { 1 }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A { x: u64 = 4 }, B }
+fn work(n: u64) -> u64 {
+    let e = E.A()
+    match e { .A { x } => x, .B => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum Self { A }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { fn, B }
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+@derive(Copy)
+struct Q { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), By(u8), P(P), Q(Q), T(T), Tag(str), Opt(Option<u64>), K(K), Two { a: P, b: str }, Rect { w: u64, h: u64 }, Sp { s: P, u: u64 } }
+fn ne(mut e: E) { e = .Num(77) }
+fn work(n: u64) -> u64 {
+    let e = E.T(T { s: "abc", n })
+    match e { .T(p) => { ne(mut e); p.s.len() }, _ => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+@derive(Copy)
+struct Q { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), By(u8), P(P), Q(Q), T(T), Tag(str), Opt(Option<u64>), K(K), Two { a: P, b: str }, Rect { w: u64, h: u64 }, Sp { s: P, u: u64 } }
+fn E.size(e: E) -> u64 { match e { .Non => 1, .Num(n) => n, .Tag(t) => t.len(), _ => 50 } }
+fn net(mut e: E, x: str) { e = .Num(x.len()) }
+fn work(n: u64) -> u64 {
+    let e = E.Tag("abc")
+    match e { .Tag(p) => { net(mut e, p); e.size() }, _ => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+@derive(Copy)
+struct Q { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), By(u8), P(P), Q(Q), T(T), Tag(str), Opt(Option<u64>), K(K), Two { a: P, b: str }, Rect { w: u64, h: u64 }, Sp { s: P, u: u64 } }
+fn E.size(e: E) -> u64 { match e { .Non => 1, .Num(n) => n, .Tag(t) => t.len(), _ => 50 } }
+fn work(n: u64) -> u64 {
+    let e = E.Tag("abc")
+    let g = match e { .Tag(p) => E.Tag(p), _ => E.Non }
+    g.size() + e.size()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+@derive(Copy)
+struct Q { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), By(u8), P(P), Q(Q), T(T), Tag(str), Opt(Option<u64>), K(K), Two { a: P, b: str }, Rect { w: u64, h: u64 }, Sp { s: P, u: u64 } }
+fn E.size(e: E) -> u64 { match e { .Non => 1, .Num(n) => n, .Tag(t) => t.len(), _ => 50 } }
+fn work(n: u64) -> u64 {
+    let e: E = .Num(n).size()
+    1
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+@derive(Copy)
+struct Q { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), By(u8), P(P), Q(Q), T(T), Tag(str), Opt(Option<u64>), K(K), Two { a: P, b: str }, Rect { w: u64, h: u64 }, Sp { s: P, u: u64 } }
+fn work(n: u64) -> u64 {
+    let e = E.Rect { w: n, h: 1 }
+    let b = e is .Rect { w }
+    if b { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+@derive(Copy)
+struct Q { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), By(u8), P(P), Q(Q), T(T), Tag(str), Opt(Option<u64>), K(K), Two { a: P, b: str }, Rect { w: u64, h: u64 }, Sp { s: P, u: u64 } }
+fn work(n: u64) -> u64 {
+    let e = E.Num(n)
+    if e is .Num(x) || e is .Non { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+@derive(Eq)
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), P(P), T(T), Tag(str), Opt(Option<u64>), K(K), Two(P, str), Rect { w: u64, h: u64 }, Bs(bool, bool), Fl { a: u64 = 3, b: bool = true } }
+fn l2(e: E) -> str { let .Tag(x) = e else { return "none" }; x }
+fn work(n: u64) -> u64 {
+    l2(.Tag("abc")).len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+@derive(Eq)
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), P(P), T(T), Tag(str), Opt(Option<u64>), K(K), Two(P, str), Rect { w: u64, h: u64 }, Bs(bool, bool), Fl { a: u64 = 3, b: bool = true } }
+fn E.size(e: E) -> u64 { match e { .Non => 1, .Num(n) => n, .Tag(t) => t.len(), .Bs(a, b) => (if a { 10u64 } else { 20 }) + (if b { 1u64 } else { 2 }), .Fl { a, .. } => a, _ => 50 } }
+fn l3(mut e: E) -> u64 { let .Tag(x) = e else { return 5 }; x.push("d"); e = .Non; x.len() + e.size() }
+fn work(n: u64) -> u64 {
+    let e = E.Tag("abc")
+    l3(mut e) + e.size()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+@derive(Eq)
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), P(P), T(T), Tag(str), Opt(Option<u64>), K(K), Two(P, str), Rect { w: u64, h: u64 }, Bs(bool, bool), Fl { a: u64 = 3, b: bool = true } }
+fn l7(e: E) -> T { let .T(x) = e else { return T { s: "a" } }; x }
+fn work(n: u64) -> u64 {
+    l7(.T(T { s: "abc" })).s.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+@derive(Eq)
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), P(P), T(T), Tag(str), Opt(Option<u64>), K(K), Two(P, str), Rect { w: u64, h: u64 }, Bs(bool, bool), Fl { a: u64 = 3, b: bool = true } }
+fn E.size(e: E) -> u64 { match e { .Non => 1, .Num(n) => n, .Tag(t) => t.len(), .Bs(a, b) => (if a { 10u64 } else { 20 }) + (if b { 1u64 } else { 2 }), .Fl { a, .. } => a, _ => 50 } }
+fn np(mut p: P) { p.n += 1 }
+fn work(n: u64) -> u64 {
+    let e = E.Two(P { n }, "abc")
+    let .Two(a, b) = e else { return 5 }
+    np(mut a)
+    b.push("x")
+    a.n + b.len() + e.size()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+@derive(Eq)
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), P(P), T(T), Tag(str), Opt(Option<u64>), K(K), Two(P, str), Rect { w: u64, h: u64 }, Bs(bool, bool), Fl { a: u64 = 3, b: bool = true } }
+fn E.size(e: E) -> u64 { match e { .Non => 1, .Num(n) => n, .Tag(t) => t.len(), .Bs(a, b) => (if a { 10u64 } else { 20 }) + (if b { 1u64 } else { 2 }), .Fl { a, .. } => a, _ => 50 } }
+fn work(n: u64) -> u64 {
+    let a: u64 = n
+    let b: u64 = 1
+    let c: u64 = 2
+    E.Bs(a < b, c > (a)).size()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+@derive(Eq)
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), P(P), T(T), Tag(str), Opt(Option<u64>), K(K), Two(P, str), Rect { w: u64, h: u64 }, Bs(bool, bool), Fl { a: u64 = 3, b: bool = true } }
+fn E.size(e: E) -> u64 { match e { .Non => 1, .Num(n) => n, .Tag(t) => t.len(), .Bs(a, b) => (if a { 10u64 } else { 20 }) + (if b { 1u64 } else { 2 }), .Fl { a, .. } => a, _ => 50 } }
+fn work(n: u64) -> u64 {
+    let e = E.Num
+(n)
+    e.size()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+@derive(Eq)
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), P(P), T(T), Tag(str), Opt(Option<u64>), K(K), Two(P, str), Rect { w: u64, h: u64 }, Bs(bool, bool), Fl { a: u64 = 3, b: bool = true } }
+fn E.size(e: E) -> u64 { match e { .Non => 1, .Num(n) => n, .Tag(t) => t.len(), .Bs(a, b) => (if a { 10u64 } else { 20 }) + (if b { 1u64 } else { 2 }), .Fl { a, .. } => a, _ => 50 } }
+fn work(n: u64) -> u64 {
+    let e = E.Rect { ..E.Rect { w: 1, h: 2 } }
+    e.size()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), Tag(str), P(P), T(T), K(K), Two(str, str), Rect { w: u64, h: u64 } }
+struct H { e: E, n: u64 = 1 }
+enum G { E(E), H { h: H, n: u64 }, Z }
+fn E.size(e: E) -> u64 { match e { .Non => 1, .Num(n) => n, .Tag(t) => t.len(), .Two(a, b) => a.len() * 10 + b.len(), .T(t) => t.s.len() * 100 + t.n, .Rect { w, h } => w * h, _ => 50 } }
+fn mk(n: u64) -> E { if n % 3 == 0 { .Tag("ab$n") } else if n % 3 == 1 { .Two("abc", "q$n") } else { .Rect { w: n, h: 2 } } }
+fn G.size(g: G) -> u64 { match g { .E(e) => e.size(), .H { h, n } => h.e.size() + n, .Z => 5 } }
+fn work(n: u64) -> u64 {
+    let h = H { e: mk(n) }
+    let H { e, n: m } = h
+    h.e = .Non
+    e.size() + m
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), Tag(str), P(P), T(T), K(K), Two(str, str), Rect { w: u64, h: u64 } }
+struct H { e: E, n: u64 = 1 }
+enum G { E(E), H { h: H, n: u64 }, Z }
+fn E.size(e: E) -> u64 { match e { .Non => 1, .Num(n) => n, .Tag(t) => t.len(), .Two(a, b) => a.len() * 10 + b.len(), .T(t) => t.s.len() * 100 + t.n, .Rect { w, h } => w * h, _ => 50 } }
+fn mk(n: u64) -> E { if n % 3 == 0 { .Tag("ab$n") } else if n % 3 == 1 { .Two("abc", "q$n") } else { .Rect { w: n, h: 2 } } }
+fn G.size(g: G) -> u64 { match g { .E(e) => e.size(), .H { h, n } => h.e.size() + n, .Z => 5 } }
+fn work(n: u64) -> u64 {
+    let h = H { e: mk(n) }
+    let H { e, n: m } = h
+    e = .Non
+    e.size() + m + h.e.size()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), Tag(str), P(P), T(T), K(K), Two(str, str), Rect { w: u64, h: u64 } }
+fn work(n: u64) -> u64 {
+    match E.Rect { w: 10 / n, h: n - 1 } { .Rect { .. } => 1, _ => 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { n: u64, z: u64 = 1 }
+struct T { s: str, n: u64 = 2 }
+enum K { One, Two(u64) }
+enum E { Non, Num(u64), Tag(str), P(P), T(T), K(K), Two(str, str), Rect { w: u64, h: u64 } }
+fn work(n: u64) -> u64 {
+    let e = E.Rect { w: 1, h: n }
+    match e { .Rect(..) => 1, _ => 0 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A, B(str) }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A, B { x: u64, s: str } }
+fn main(n: u64) -> u64 { n }
+=== file
+struct T { x: u64 }
+@derive(Copy)
+enum E { A, B(T) }
+fn main(n: u64) -> u64 { n }
+=== file
+struct T { x: u64 }
+@derive(Eq)
+enum E { A, B(T) }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B }
+@derive(Eq)
+struct T { e: E }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A(u64), B }
+fn work(n: u64) -> u64 {
+    let e: E = .A(n)
+    let .A(x) = e
+    x
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A(u64), B }
+fn work(n: u64) -> u64 {
+    let e: E = .A(n)
+    let .A(x) = e else { n + 1 }
+    x
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A(u64), B }
+fn work(e: E) -> u64 {
+    match e {
+        .A(x) => x
+        .B => true
+    }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A(u64), B }
+fn work(e: E) -> u64 {
+    let x: u64 = match e {
+        .A(x) => x
+        .B => ()
+    }
+    x
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A(u64), B }
+fn work(e: E) -> u64 { e.x }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A(u64), B }
+fn work(e: E) -> u64 { if e { 1 } else { 2 } }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A(u64), B }
+fn work(e: E) -> u64 { e + 1 }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy, Eq)
+enum E { A(u64), B }
+fn work(e: E) -> bool { e < E.B }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A(u64), B }
+fn work(e: E) -> E { E.A(e) }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A(u64), B }
+fn work(e: E) -> E { 0 }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+enum E { A(u64), B }
+fn work(e: E) -> E { E }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A(u64), B }
+fn E.A(n: u64) -> E { .B }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A(u64) = 1, B }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A B }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B }
+fn work(e: E) -> u64 {
+    let k: u64 = 1
+    match e {
+        .A => k += 1
+        .B => 3
+    }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B }
+fn work(mut e: E) { e = .A }
+fn other(e: E) { work(mut e) }
+fn main(n: u64) -> u64 { n }
+=== file
+enum E { A, B }
+fn work(e: E) { e = .A }
+fn main(n: u64) -> u64 { n }
+=== file
+struct T { e: E }
+@derive(Eq)
+enum E { A, B }
+fn work(t: T, u: T) -> bool { t == u }
+fn main(n: u64) -> u64 { n }
+=== file
 struct P { s: str }
 struct Q { p: P, n: u64 }
 fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs random programs and the fixed cases in tests/order, tests/texts, tests/numbers,
-# tests/options, tests/errors, tests/literals, tests/lists, tests/hosts, tests/builds and
-# tests/structs through the JIT, the official compiler and the Lean interpreter. The official
-# compiler sees the functions of the host as part of the program and writes a trace of every
+# tests/options, tests/errors, tests/literals, tests/lists, tests/hosts, tests/builds,
+# tests/structs and tests/enums through the JIT, the official compiler and the Lean interpreter.
+# The official compiler sees the functions of the host as part of the program and writes a trace of every
 # call to them, which has to match the requests and answers in the certificate, and of the
 # fields if the entry function fails. Every invocation gets its own directory below the work
 # directory and keeps it after a failure.
@@ -88,9 +88,10 @@ outcome() {
 export -f outcome
 
 # Prints the names of all errors in the order of their numbers in the JIT: those of `std`, those
-# that functions of the host file `$1` list and the structs of the program `$2`.
+# that functions of the host file `$1` list and the structs of the program `$2`, whose enums
+# have numbers as well.
 error_names() {
-  { printf 'std.NotFound\nstd.Malformed\nstd.Overflow\n' && sed -nE 's/^(pub )?fn .* fails \{ *([^}]*[^ }]) *\}.*/\2/p' "$1" | sed 's/, */\n/g' && sed -nE 's/^struct ([A-Za-z0-9_]+) .*/\1/p' "$2"; } | awk '!seen[$0]++'
+  { printf 'std.NotFound\nstd.Malformed\nstd.Overflow\n' && sed -nE 's/^(pub )?fn .* fails \{ *([^}]*[^ }]) *\}.*/\2/p' "$1" | sed 's/, */\n/g' && sed -nE 's/^(struct|enum) ([A-Za-z0-9_]+) .*/\2/p' "$2"; } | awk '!seen[$0]++'
 }
 export -f error_names
 
@@ -228,9 +229,58 @@ read_heads='
   function read_struct() {
     name = $1
     sub(/^[^ ]+ ?/, "")
-    fields[name] = $0
+    if (sub(/^\| /, "")) variants[name] = $0
+    else fields[name] = $0
+  }
+  function split_variants(list, parts,   i, c, depth, count) {
+    count = 1
+    parts[1] = ""
+    for (i = 1; i <= length(list); i++) {
+      c = substr(list, i, 1)
+      if (c == "(" || c == "{") depth++
+      if (c == ")" || c == "}") depth--
+      if (c == "," && depth == 0) {
+        parts[++count] = ""
+        i++
+      } else parts[count] = parts[count] c
+    }
+    return count
+  }
+  function variant_fields(text,   types, count, i, list) {
+    if (text ~ /\{/) {
+      sub(/^[^{]*\{ */, "", text)
+      sub(/ *\}$/, "", text)
+      return text
+    }
+    if (!sub(/^[^(]*\(/, "", text)) return ""
+    sub(/\)$/, "", text)
+    count = split(text, types, ", *")
+    for (i = 1; i <= count; i++) list = list (i > 1 ? ", " : "") "part_" i - 1 ": " types[i]
+    return list
+  }
+  function width(type,   names, parts, count, i, j, sum, most) {
+    if (type ~ /^Option</) return 2
+    if (type in widths) return widths[type]
+    if (type in variants) {
+      most = 1
+      count = split_variants(variants[type], parts)
+      for (i = 1; i <= count; i++) {
+        sum = 1
+        for (j = split(variant_fields(parts[i]), names, ", *"); j > 0; j--) sum += width(field_type(names[j]))
+        if (sum > most) most = sum
+      }
+      return widths[type] = most
+    }
+    if (!(type in fields) || fields[type] == "") return 1
+    for (j = split(fields[type], names, ", *"); j > 0; j--) sum += width(field_type(names[j]))
+    return widths[type] = sum
   }
   function flatten(type, value, from,   names, count, i) {
+    if (type in variants) {
+      count = width(type)
+      for (i = 0; i < count; i++) words[from + i] = "${word_" type "(" value ", " i ")}"
+      return from + count
+    }
     if (type ~ /^Option</) {
       words[from] = "${" value " is .Some(_)}"
       words[from + 1] = "${" value " ?? " (type ~ /<bool>$/ ? "false" : "0") "}"
@@ -268,7 +318,7 @@ read_heads='
     changed = 0
     count = split(list, parameters, ", *")
     for (i = 1; i <= count; i++) if (parameters[i] ~ /^mut / && field_type(parameters[i]) !~ /^Vec</) changes[++changed] = substr(parameters[i], 5)
-    return changed || result ~ /^Option</ || result in fields || errors != "" && result != ""
+    return changed || result ~ /^Option</ || result in fields || result in variants || errors != "" && result != ""
   }
   function untraced(full) { return full ~ /\./ ? substr(full, 1, index(full, ".")) "untraced_" substr(full, index(full, ".") + 1) : "untraced_" full }
 '
@@ -332,7 +382,7 @@ export -f parts_of
 
 # Prints a version of the program `$1`, whose host file is `$2`, for the official compiler that
 # traces each word which a function hands over besides its result: the other words of an `Option`,
-# whose content is 0 for `.None`, or of a struct, the result of a function that can fail, the
+# whose content is 0 for `.None`, of a struct or of an enum, the result of a function that can fail, the
 # fields of an error where it arises and the last values of the `mut` parameters. Those are in the
 # last registers, and a function gives them away on every way out. `also` in the trace marks the
 # first of them behind a result, which has to follow it at once, and `raised` stands between them
@@ -346,15 +396,16 @@ export -f parts_of
 # writes the trace and is false. The traced functions use a few names that no parameter can have.
 # All of this reads one form of the source, so any other spacing is refused.
 trace_words() {
-  local errors own= all left type='[][A-Za-z0-9_<>.]+' param field name='([A-Za-z0-9_]+(: [A-Za-z0-9_]+)?|\.\.)'
+  local errors own= all left type='[][A-Za-z0-9_<>.]+' param field name='([A-Za-z0-9_]+(: [A-Za-z0-9_]+)?|\.\.)' variant
   param="(mut )?[A-Za-z0-9_]+: $type"
-  field="[A-Za-z0-9_]+: $type( = [^, ]([^,]*[^, ])?)?"
+  field="[A-Za-z0-9_]+: $type( = [^, (){}]([^,(){}]*[^, (){}])?)?"
+  variant="[A-Za-z0-9_]+(\\($type(, $type)*\\)| \\{ $field(, $field)* \\})?"
   if { parts_of "$1" code && parts_of "$2" code; } | LC_ALL=C grep '[[:cntrl:]]' >&2; then
     echo 'only spaces can separate words, no tabs' >&2
     return 1
   fi
-  if cat "$1" "$2" | grep -E '^[^"/]*\b(struct|enum)\b' | grep -vE "^struct [A-Za-z0-9_]+ \\{( $field(, $field)*)? \\}\$" >&2; then
-    echo 'a struct needs a line of its own without other spaces' >&2
+  if cat "$1" "$2" | grep -E '^[^"/]*\b(struct|enum)\b' | grep -vE "^(struct [A-Za-z0-9_]+ \\{( $field(, $field)*)? \\}|enum [A-Za-z0-9_]+ \\{ $variant(, $variant)* \\})\$" >&2; then
+    echo 'a struct or an enum needs a line of its own without other spaces' >&2
     return 1
   fi
   if parts_of "$1" code | grep -E '\bfn\b' | grep -vE "^(pub |priv )?fn [A-Za-z0-9_.]+\\(($param(, $param)*)?\\)( -> $type)?( fails \\{ [A-Za-z0-9_.]+(, [A-Za-z0-9_.]+)* \\})? \\{( .*[^ ])?\$" >&2; then
@@ -365,19 +416,19 @@ trace_words() {
     echo 'the name of an error needs one space on each side' >&2
     return 1
   fi
-  if grep -E '(^ *|[^ ])=>|  =>|=>([^ ]|  |$)|(^|\})[^{}]*\} =>|\} *if .*=>|\bif [^{}]*=>' "$1" >&2 || grep -oE '[^ ,{]* *\{[^{}]*\} =>' "$1" | grep -vE "^(std\\.)?[A-Z][A-Za-z0-9_]* \\{( *| $name(, $name)* )\\} =>\$" >&2; then
+  if grep -E '(^ *|[^ ])=>|  =>|=>([^ ]|  |$)|(^|\})[^{}]*\} =>|\} *if .*=>|\bif [^{}]*=>' "$1" >&2 || grep -oE '[^ ,{]* *\{[^{}]*\} =>' "$1" | grep -vE "^((std|[A-Z][A-Za-z0-9_]*)?\\.)?[A-Z][A-Za-z0-9_]* \\{( *| $name(, $name)* )\\} =>\$" >&2; then
     echo 'the pattern of this arm has another form than the others' >&2
     return 1
   fi
-  if parts_of "$1" texts | grep -E '\bfail |^struct |^(pub |priv )?fn |=>|\.(rfind|rfind_byte|get|pop)\(|to_str\(|from_utf8_slice\(|parse_u64\(' >&2; then
+  if parts_of "$1" texts | grep -E '\bfail |^(struct|enum) |^(pub |priv )?fn |=>|\.(rfind|rfind_byte|get|pop)\(|to_str\(|from_utf8_slice\(|parse_u64\(' >&2; then
     echo 'the text of this string looks like code that the trace would change' >&2
     return 1
   fi
-  if grep -E '^(pub |priv )?fn [^(]*\(([^)]*[ (])?(traced|shown|elements|error_[A-Za-z0-9_]*):' "$1" >&2; then
-    echo 'the names traced, shown, elements and those with error_ in front are taken' >&2
+  if grep -E '^(enum |(pub |priv )?fn [^(]*\()(.*[ (])?(traced|shown|elements|(error|part|word)_[A-Za-z0-9_]*)[:(]' "$1" >&2; then
+    echo 'the names traced, shown, elements and those with error_, part_ or word_ in front are taken' >&2
     return 1
   fi
-  if grep -E '(^|[^A-Za-z0-9_])\.(rfind|get\(|pop\(|to_str\()|std\.bytes\.rfind' "$1" >&2 || parts_of "$1" code | sed 's/\bstd\.bytes\.to_str(//g' | grep -E '[^.]\. |(^| )\.(num|bytes|text|rfind|rfind_byte|get|pop|to_str|from_utf8_slice|parse_u64)\b|\.(rfind|rfind_byte|get|pop|to_str|from_utf8_slice|parse_u64)( +\(|$)|\.to_str\(([^)]|$)' >&2; then
+  if grep -E '(^|[^A-Za-z0-9_])\.(rfind|get\(|pop\(|to_str\()|std\.bytes\.rfind' "$1" >&2 || parts_of "$1" code | sed 's/\bstd\.bytes\.to_str(//g' | grep -E '[^.]\. |(^| )\.(num|bytes|text|rfind|rfind_byte|get|pop|to_str|from_utf8_slice|parse_u64)\b|\bstd( |$)|\.(rfind|rfind_byte|get|pop|to_str|from_utf8_slice|parse_u64)( +\(|$)|\.to_str\(([^)]|$)' >&2; then
     echo 'a search from the end, get, pop and to_str need a name in front of them and no spaces' >&2
     return 1
   fi
@@ -393,7 +444,7 @@ trace_words() {
     echo 'the trace would take this method for one of the library' >&2
     return 1
   fi
-  sed -nE 's/^struct ([A-Za-z0-9_]+) \{ *(.*[^ ])? *\}$/\1 \2/p' "$1" "$2" >"$1.structs" || return 1
+  sed -nE 's/^struct ([A-Za-z0-9_]+) \{ *(.*[^ ])? *\}$/\1 \2/p; s/^enum ([A-Za-z0-9_]+) \{ (.*) \}$/\1 | \2/p' "$1" "$2" >"$1.structs" || return 1
   errors=$(awk "$read_heads"'{ read_struct() } END { for (name in fields) if (fields[name] != "" && (fields[name] ", ") ~ /^([A-Za-z0-9_]+: (u64|u8|bool)( = [^,]+)?, *)+$/) print name }' "$1.structs" | sort | paste -sd '|')
   if [ -n "$errors" ]; then own="; s/\bfail ($errors) (\{[^{}]*\})/fail traced_\1(\1 \2)/g"; fi
   sed -E "s/\b([A-Za-z0-9_]+)\.(rfind(_byte)?)\(/traced_\2(\1, /g; s/\bstd\.num\.parse_u64\(/traced_parse_u64(/g
@@ -409,6 +460,7 @@ trace_words() {
   awk "$read_heads"'FILENAME == ARGV[1] {
       read_struct()
       if (name == "Malformed") delete register[name, "at"]
+      if (name in variants) next
       count = split($0, names, ", *")
       for (i = 1; i <= count; i++) register[name, field_name(names[i])] = i - 1
       next
@@ -434,11 +486,12 @@ trace_words() {
         sub(/^[^{]*\{ /, "", list)
         sub(/ \}$/, "", list)
         condition = ""
+        is_error = prefix != "" || before !~ /\.$/
         count = split(list, names, ", *")
         for (i = 1; i <= count; i++) {
           bound = names[i]
           sub(/:.*/, "", names[i])
-          if (bound !~ /: _$/ && (name, names[i]) in register) condition = condition (condition == "" ? "" : " || ") "took(" register[name, names[i]] ")"
+          if (is_error && bound !~ /: _$/ && (name, names[i]) in register) condition = condition (condition == "" ? "" : " || ") "took(" register[name, names[i]] ")"
         }
         line = line before pattern (condition == "" ? " =>" : " if " condition " => return untaken(), " prefix pattern " =>")
         rest = substr(rest, RSTART + RLENGTH)
@@ -510,7 +563,31 @@ END
         }
         for (i = 15; i >= last; i--) printf "    let _ = took(%d)\n", i
       }
-      FILENAME == ARGV[1] { read_struct(); next }
+      function write_words(type,   names, parts, count, i, j, from, pattern, list) {
+        printf "\nfn word_%s(traced: %s, shown_word: u64) -> str {\n    let elements: Vec<str> = match traced {\n", type, type
+        count = split_variants(variants[type], parts)
+        for (i = 1; i <= count; i++) {
+          pattern = ""
+          list = "\"" i - 1 "\""
+          from = 0
+          total = split(variant_fields(parts[i]), names, ", *")
+          for (j = 1; j <= total; j++) {
+            pattern = pattern (j > 1 ? ", " : "") field_name(names[j])
+            from = flatten(field_type(names[j]), field_name(names[j]), from)
+          }
+          for (j = 0; j < from; j++) list = list ", \"" words[j] "\""
+          if (total > 0) pattern = parts[i] ~ /\{/ ? " { " pattern " }" : "(" pattern ")"
+          sub(/[ ({].*/, "", parts[i])
+          printf "        .%s%s => [%s]\n", parts[i], pattern, list
+        }
+        printf "    }\n    if shown_word < elements.len() { elements[shown_word].clone() } else { \"0\" }\n}\n"
+      }
+      FILENAME == ARGV[1] {
+        read_struct()
+        if (name in variants) listed_enums[++enums] = name
+        next
+      }
+      FNR == 1 { for (at = 1; at <= enums; at++) write_words(listed_enums[at]) }
       wraps($0) {
         arguments = list
         gsub(/: [^,]*/, "", arguments)
@@ -985,7 +1062,7 @@ check_group() {
     expected=242
   elif [ "$seed" = errors ]; then
     cp "$root"/tests/errors/* "$dir/" || return 1
-    expected=357
+    expected=360
   elif [ "$seed" = literals ]; then
     cp "$root"/tests/literals/* "$dir/" || return 1
     expected=12
@@ -1004,6 +1081,9 @@ check_group() {
   elif [ "$seed" = structs ]; then
     cp "$root"/tests/structs/* "$dir/" || return 1
     expected=113
+  elif [ "$seed" = enums ]; then
+    cp "$root"/tests/enums/* "$dir/" || return 1
+    expected=100
   elif ! "$fuzz" "$seed" "$dir" || [ ! -s "$dir/runs.txt" ]; then
     echo "seed $seed: the generator failed"
     return 1
@@ -1309,9 +1389,96 @@ END
   for line in 'kept 14 ${traced.x14}' 'also 15 ${traced.x15}' 'kept 14 ${e.x14}' 'also 15 ${e.x15}'; do
     [[ $found == *"$line"* ]] || return 1
   done
+  cat >"$cases" <<'END'
+struct P { a: u64, b: bool }
+enum T { A, B(u8), C { x: u64, b: bool = true } }
+enum S { E, W(str), Q(P, Option<u64>), N(T) }
+fn f(t: T) -> T { t }
+fn g(mut s: S) -> u64 { match s { S.N(_) | .E => 1, .W(w) => 2, .Q(P, _) => 3 } }
+struct F { n: u64 }
+fn h(mut t: T) -> T fails { F } { t = .A; fail F { n: 3 } }
+END
+  trace_words "$cases" "$hosts" >"$work/words.out" || return 1
+  cat >"$work/words.expected" <<'END'
+fn word_T(traced: T, shown_word: u64) -> str {
+    let elements: Vec<str> = match traced {
+        .A => ["0"]
+        .B(part_0) => ["1", "${part_0}"]
+        .C { x, b } => ["2", "${x}", "${b}"]
+    }
+    if shown_word < elements.len() { elements[shown_word].clone() } else { "0" }
+}
+fn word_S(traced: S, shown_word: u64) -> str {
+    let elements: Vec<str> = match traced {
+        .E => ["0"]
+        .W(part_0) => ["1", "${shown(part_0)}"]
+        .Q(part_0, part_1) => ["2", "${part_0.a}", "${part_0.b}", "${part_1 is .Some(_)}", "${part_1 ?? 0}"]
+        .N(part_0) => ["3", "${word_T(part_0, 0)}", "${word_T(part_0, 1)}", "${word_T(part_0, 2)}"]
+    }
+    if shown_word < elements.len() { elements[shown_word].clone() } else { "0" }
+}
+fn f(t: T) -> T {
+    let traced = untraced_f(t)
+    let _ = dbg("kept 0 ${word_T(traced, 1)}")
+    let _ = dbg("kept 1 ${word_T(traced, 2)}")
+    let _ = took(0)
+    let _ = took(1)
+    traced
+}
+fn g(mut s: S) -> u64 {
+    let traced = untraced_g(mut s)
+    let _ = dbg("kept 15 ${word_S(s, 0)}")
+    let _ = dbg("kept 14 ${word_S(s, 1)}")
+    let _ = dbg("kept 13 ${word_S(s, 2)}")
+    let _ = dbg("kept 12 ${word_S(s, 3)}")
+    let _ = dbg("kept 11 ${word_S(s, 4)}")
+    let _ = took(15)
+    let _ = took(14)
+    let _ = took(13)
+    let _ = took(12)
+    let _ = took(11)
+    traced
+}
+fn h(mut t: T) -> T fails { F } {
+    let traced = untraced_h(mut t) catch {
+        F { n: error_n } => {
+    let _ = dbg("kept 15 ${word_T(t, 0)}")
+    let _ = dbg("kept 14 ${word_T(t, 1)}")
+    let _ = dbg("kept 13 ${word_T(t, 2)}")
+    let _ = took(15)
+    let _ = took(14)
+    let _ = took(13)
+        fail F { n: error_n }
+        }
+    }
+    let _ = dbg("kept 0 ${word_T(traced, 0)}")
+    let _ = dbg("kept 1 ${word_T(traced, 1)}")
+    let _ = dbg("kept 2 ${word_T(traced, 2)}")
+    let _ = dbg("also 15 ${word_T(t, 0)}")
+    let _ = dbg("kept 14 ${word_T(t, 1)}")
+    let _ = dbg("kept 13 ${word_T(t, 2)}")
+    let _ = took(15)
+    let _ = took(14)
+    let _ = took(13)
+    let _ = took(0)
+    let _ = took(1)
+    let _ = took(2)
+    traced
+}
+END
+  awk '/^fn / { shown = /^fn (f|g|h|word_T|word_S)\(/ } shown && NF' "$work/words.out" | cmp - "$work/words.expected" || return 1
+  awk 'BEGIN {
+    for (e = 0; e < 14; e++) {
+      printf "enum T%d { ", e
+      for (v = 0; v < 6; v++) printf "V%d(%s)%s", v, e == 13 ? "u64" : "T" e + 1, v < 5 ? ", " : " }\n"
+    }
+    print "fn f(t: T0) -> T0 { t }"
+  }' >"$cases"
+  trace_words "$cases" "$hosts" >"$work/words.out" && [ "$(grep -c 'dbg("kept [0-9]* ${word_T0(' "$work/words.out")" = 14 ] || return 1
   for line in "struct E { code: u8 = ',' }\nfn f() fails { E } { fail E { code: 1 } }" 'struct E { s: str }\nfn f() fails { E } { fail E { s: "a" } }' 'struct E {\n    n: u64\n}' \
     'fn f(mut error_n: u64) { }' 'fn f(n: u64, mut traced: u64) { }' 'fn P.f(shown: [u8]) { }' 'fn f(elements: u64) { }' 'struct E { n: u64 }\nfn f() fails { E } { fail E { n: (E { n: 1 }).n } }' \
-    'struct P { a: u64, b: u64 } ' 'struct  P { a: u64 }' 'struct P {a: u64 }' ' struct P { a: u64 }' '@derive(Eq) struct P { a: u64 }' 'fn f( mut x: u64) { }' 'fn f(mut  x: u64) { }' 'fn f(x: u64, mut y : u64) { }' 'fn f(x: u64 ) { }' 'fn  f(mut x: u64) { }' ' fn f(mut x: u64) { }' \
+    'struct P { a: u64, b: u64 } ' 'struct  P { a: u64 }' 'struct P {a: u64 }' ' struct P { a: u64 }' '@derive(Eq) struct P { a: u64 }' 'enum T { A, B } ' 'enum  T { A }' 'enum T {A }' ' enum T { A }' '@derive(Eq) enum T { A }' 'enum T {\n    A\n}' 'enum T { A,B }' 'enum T { A , B }' 'enum T { A, }' 'enum T { A( u8) }' 'enum T { A (u8) }' 'enum T { A(u8,u8) }' 'enum T { A{ x: u64 } }' 'enum T { A { x: u64 , y: u64 } }' 'enum T { A { x: u64, } }' \
+    "enum T { A { c: u8 = '(' }, B(u64) }" "enum T { A { c: u8 = '}' } }" 'struct P { s: str = "{" }' 'enum T { A { part_0: u64 } }' 'fn f(word_T: u64) { }' '    f("\n""enum T { A }")' 'enum E { A }\nfn f() { fail E { n: 1 } }' '    match e { .A { n }  => 1 }' '    match e { .A { n , .. } => 1 }' '    f() catch { std .Malformed { at } => 1 }' '    f() catch { std\n    .Malformed { at } => 1 }' 'fn f( mut x: u64) { }' 'fn f(mut  x: u64) { }' 'fn f(x: u64, mut y : u64) { }' 'fn f(x: u64 ) { }' 'fn  f(mut x: u64) { }' ' fn f(mut x: u64) { }' \
     'fn f()  -> u64 { 1 }' 'fn f() fails {E} { }' 'fn f() -> u64 fails { E }  { fail E { n: 1 } }' 'fn f(' 'fn f() fails { E } { fail  E { n: 7 } }' 'fn f() fails { E } { fail E  { n: 7 } }' 'fn f() fails { E } { fail E{ n: 7 } }' 'fn f() fails { E } { fail\n    E { n: 7 } }' \
     'struct P { p: Q , n: u64 }' 'struct P { p: Q,n: u64 }' 'struct P { p:Q, n: u64 }' 'struct P { p : Q }' 'struct P { p: Q  }' 'struct P { p: Q, }' 'struct P { p: u64 =1 }' \
     '    f() catch { E { n }  => 1 }' '    f() catch { E { n }=> 1 }' '    f() catch { E {n } => 1 }' '    f() catch { E { n} => 1 }' '    f() catch { E  { n } => 1 }' '    f() catch { E{ n } => 1 }' '    f() catch { E { n , m } => 1 }' '    f() catch { E { n,m } => 1 }' '    f() catch { E { n :m } => 1 }' '    f() catch { E { n: m , .. } => 1 }' '    f() catch { E { n, } => 1 }' '    f() catch { E { n } if flag => 1, _ => 0 }' '    f() catch { E { n }  if flag => 1, _ => 0 }' '    f() catch { E { n }\n        if flag => 1, _ => 0 }' '    f() catch { E { n } =>\n        1 }' '    f() catch { E { n\n    } => 1 }' '    f() catch { E { n } if n > 0 => n, _ => 0 }' '    f() catch { E { n } if (if n > 0 { true } else { false }) => n, _ => 0 }' '    fail (E { n: 7 })' '    fail(E { n: 7 })' '    f() catch { E { n }\n => 1 }' '    f() catch { E { n }\n    => 1 }' \
@@ -1586,5 +1753,5 @@ if ! check_errors; then
   exit 1
 fi
 
-{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo hosts && echo builds && echo structs && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
+{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo hosts && echo builds && echo structs && echo enums && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
 rm -r "$work"

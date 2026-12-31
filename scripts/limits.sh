@@ -341,7 +341,33 @@ sed -nE 's/^ask [0-9]+ /ask /p; /^answer /p' "$work/reads.cert" >"$work/reads.ca
   done
   printf 'w104.x15\n}\n'
 } >"$work/wide_structs.blood"
-certify wide_structs 1 14769 0 7 0 accepted 7
+certify wide_structs 1 14665 0 7 0 accepted 7
+{
+  printf 'enum Wide { '
+  printf 'V%d, ' {0..254}
+  printf 'V255(u64'
+  printf ', u64%.0s' {1..14}
+  printf ') }\nfn main(n: u64) -> u64 {\n    let w = Wide.V255(n'
+  printf ', n + %d' {1..14}
+  printf ')\n    match w {\n'
+  for i in {0..254}; do printf '        .V%d => %d\n' "$i" "$i"; done
+  printf '        .V255(a, _, _, _, _, _, _, _, _, _, _, _, _, _, b) => a * b\n    }\n}\n'
+} >"$work/wide_enums.blood"
+certify wide_enums 1 1798 0 147 0 accepted 7
+awk 'BEGIN {
+  for (e = 0; e < 8; e++) {
+    printf "@derive(Eq)\nenum E%d { ", e
+    for (v = 0; v < 200; v++) printf "V%d(%s)%s", v, e == 7 ? "u64" : "E" e + 1, v < 199 ? ", " : " }\n"
+  }
+  print "fn main() { }\nfn same(a: E0, b: E0) -> bool { a == b }"
+}' >"$work/nested_enums.blood"
+refuses nested_enums "$work/nested_enums.blood:18:38: the program is too large from here on" in_megabytes 384 timeout 20 "$root/build/jit-blood" run "$work/nested_enums.blood"
+awk 'BEGIN {
+  print "@derive(Eq)\nenum E0 { A(u64) }"
+  for (e = 1; e < 15; e++) printf "@derive(Eq)\nenum E%d { A(E%d), B(E%d), C(E%d) }\n", e, e - 1, e - 1, e - 1
+  print "fn main() { }\nfn same(a: E14, b: E14) -> bool { a == b }"
+}' >"$work/doubling_enums.blood"
+refuses doubling_enums "$work/doubling_enums.blood:32:40: the program is too large from here on" in_megabytes 384 timeout 20 "$root/build/jit-blood" run "$work/doubling_enums.blood"
 echo 'fn main(n: u64) -> u64 { std.bytes.find_byte("abc", n, 3, 99) }' >"$work/contract.blood"
 certify contract 3 108 7 0 1 accepted 4
 traps contract_run requires_violation jit run "$work/contract.blood" 4

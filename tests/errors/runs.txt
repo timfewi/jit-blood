@@ -355,3 +355,6 @@ parse_other 3
 parse_other 5
 parse_other 9
 parse_other 10
+fails_with_a_base 0
+fails_with_a_base 1
+fails_with_a_base 5

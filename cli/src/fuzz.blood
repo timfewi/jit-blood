@@ -27,22 +27,62 @@ priv enum Kind {
     Spot
     /// A struct with a text and another struct.
     Owner
+    /// An enum that moves like `Pair`.
+    Step
+    /// An enum that Blood always copies.
+    Tint
+    /// An enum with a text.
+    Shape
+    /// An enum without fields that moves like `Pair`.
+    Mode
 }
 
-/// The declarations of the structs that serve as values.
-const VALUES: str = "@derive(Eq)\nstruct Pair { a: u64, b: bool }\n\n@derive(Copy, Eq)\nstruct Spot { c: u8, d: Option<u64> }\n\n@derive(Eq)\nstruct Owner { n: u64 = 7, q: Spot, s: str }\n"
+/// The declarations of the structs and enums that serve as values.
+const VALUES: str = "@derive(Eq)\nstruct Pair { a: u64, b: bool }\n\n@derive(Copy, Eq)\nstruct Spot { c: u8, d: Option<u64> }\n\n@derive(Eq)\nstruct Owner { n: u64 = 7, q: Spot, s: str, t: Tint = .Off }\n\n@derive(Eq)\nenum Step { Idle, Go(u64, Tint), Both(Pair, bool) }\n\n@derive(Copy, Eq)\nenum Tint { Off, Level(u8), At { x: u64, b: bool } }\n\n@derive(Eq)\nenum Shape { Empty, Count(u64), Small { c: u8, o: Option<u64> }, Flag(Mode), Both { p: Pair, t: Tint }, Word(str) }\n\n@derive(Eq)\nenum Mode { Slow, Fast, Off }\n"
+
+const VALUE_KINDS: [Kind; 7] = [.Pair, .Spot, .Owner, .Step, .Tint, .Shape, .Mode]
+const ENUM_KINDS: [Kind; 4] = [.Step, .Tint, .Shape, .Mode]
 
 /// The fields of a struct, or nothing for another kind.
 priv fn fields(k: Kind) -> Vec<(str, Kind)> {
     match k {
         .Pair => [("a", .U64), ("b", .Bool)]
         .Spot => [("c", .U8), ("d", .MaybeU64)]
-        .Owner => [("n", .U64), ("q", .Spot), ("s", .Grown)]
+        .Owner => [("n", .U64), ("q", .Spot), ("s", .Grown), ("t", .Tint)]
         _ => []
     }
 }
 
+/// A variant of an enum. Fields without names stand in parentheses.
+priv struct Case { name: str, fields: Vec<(str, Kind)> }
+
+priv fn cases(k: Kind) -> Vec<Case> {
+    match k {
+        .Step => [Case { name: "Idle", fields: [] }, Case { name: "Go", fields: [("", .U64), ("", .Tint)] }, Case { name: "Both", fields: [("", .Pair), ("", .Bool)] }]
+        .Tint => [Case { name: "Off", fields: [] }, Case { name: "Level", fields: [("", .U8)] }, Case { name: "At", fields: [("x", .U64), ("b", .Bool)] }]
+        .Shape => [Case { name: "Empty", fields: [] }, Case { name: "Count", fields: [("", .U64)] }, Case { name: "Small", fields: [("c", .U8), ("o", .MaybeU64)] }, Case { name: "Flag", fields: [("", .Mode)] }, Case { name: "Both", fields: [("p", .Pair), ("t", .Tint)] }, Case { name: "Word", fields: [("", .Grown)] }]
+        .Mode => [Case { name: "Slow", fields: [] }, Case { name: "Fast", fields: [] }, Case { name: "Off", fields: [] }]
+        _ => []
+    }
+}
+
+/// The fields of a variant with their values or names.
+priv fn filled(case: Case, parts: Vec<str>) -> str {
+    let inside = std.text.join(parts, ", ")
+    if case.fields.is_empty() { ".${case.name}" } else if case.fields[0].0 == "" { ".${case.name}($inside)" } else { ".${case.name} { $inside }" }
+}
+
 priv fn is_struct(k: Kind) -> bool { k == .Pair || k == .Spot || k == .Owner }
+
+priv fn is_enum(k: Kind) -> bool { k == .Step || k == .Tint || k == .Shape || k == .Mode }
+
+/// Whether a value is a struct or an enum.
+priv fn is_value(k: Kind) -> bool { is_struct(k) || is_enum(k) }
+
+/// Whether a value moves out of its variable, although Blood copies it.
+priv fn moves(k: Kind) -> bool { k == .Pair || k == .Step || k == .Mode }
+
+priv fn has_text(k: Kind) -> bool { k == .Owner || k == .Shape }
 
 /// The kind of the elements of a list, or the kind itself.
 priv fn element(k: Kind) -> Kind {
@@ -76,8 +116,10 @@ const REGISTERS: u64 = 16
 priv fn words_of(k: Kind) -> u64 {
     match k {
         .Pair | .MaybeU64 | .MaybeU8 | .MaybeBool => 2
-        .Spot => 3
-        .Owner => 5
+        .Spot | .Tint => 3
+        .Step => 5
+        .Shape => 6
+        .Owner => 8
         _ => 1
     }
 }
@@ -169,7 +211,7 @@ priv fn Generator.chance(mut g: Generator, percent: u64) -> bool { g.pick(100) <
 /// A kind that can also be an `Option` or, outside of the host, a list.
 priv fn Generator.any_kind(mut g: Generator) -> Kind {
     if g.chance(18) { return g.option_kind() }
-    if !g.apart && g.chance(15) { return [Kind.Pair, .Spot, .Owner][g.pick(3)] }
+    if !g.apart && g.chance(20) { return VALUE_KINDS[g.pick(VALUE_KINDS.len())] }
     if !g.apart && g.chance(18) { g.list_kind() } else { g.kind() }
 }
 
@@ -212,6 +254,10 @@ priv fn kind_name(k: Kind) -> str {
         .Pair => "Pair"
         .Spot => "Spot"
         .Owner => "Owner"
+        .Step => "Step"
+        .Tint => "Tint"
+        .Shape => "Shape"
+        .Mode => "Mode"
     }
 }
 
@@ -227,6 +273,11 @@ priv fn Generator.literal(mut g: Generator, k: Kind) -> str {
         .MaybeU64 | .MaybeU8 | .MaybeBool => if g.chance(30) { ".None" } else { ".Some(${g.literal(inner(k))})" }
         .ListU64 | .ListU8 | .ListBool => "[${std.text.join([g.literal(element(k)) for _ in 0..g.pick(4)], ", ")}]"
         .Pair | .Spot | .Owner => "(${kind_name(k)} { ${std.text.join(["$name: ${g.literal(inside)}" for (name, inside) in fields(k)], ", ")} })"
+        .Step | .Tint | .Shape | .Mode => {
+            let all = cases(k)
+            let case: view Case = all[g.pick(all.len())]
+            "(${kind_name(k)}${filled(case, [if name == "" { g.literal(inside) } else { "$name: ${g.literal(inside)}" } for (name, inside) in case.fields])})"
+        }
     }
 }
 
@@ -307,8 +358,8 @@ priv fn Generator.made(mut g: Generator, k: Kind, depth: u64) -> str {
 priv fn Generator.value(mut g: Generator, k: Kind, depth: u64) -> str {
     if g.chance(if depth == 0 { 80 } else { 40 }) {
         if g.variable(k, false) is .Some(id) {
-            if k == .Owner || k == .Pair && g.owned || g.chance(20) { return "$id.clone()" }
-            g.copies = g.copies || k == .Pair
+            if has_text(k) || moves(k) && g.owned || g.chance(20) { return "$id.clone()" }
+            g.copies = g.copies || moves(k)
             return id
         }
     }
@@ -320,6 +371,7 @@ priv fn Generator.value(mut g: Generator, k: Kind, depth: u64) -> str {
         let c = g.expression(.Bool, less)
         return "(if $c { ${g.value(k, less)} } else { ${g.value(k, less)} })"
     }
+    if is_enum(k) { return "(${kind_name(k)}${g.variant(k, less)})" }
     let copies = g.copies
     let all = fields(k)
     let first = g.pick(all.len())
@@ -327,7 +379,7 @@ priv fn Generator.value(mut g: Generator, k: Kind, depth: u64) -> str {
     let base = if g.chance(20) { g.pick(all.len() + 1) } else { all.len() }
     for i in 0..base {
         let (name, inside) = all[(first + i) % all.len()]
-        if name == "n" && g.chance(20) { continue }
+        if (name == "n" || name == "t") && g.chance(20) { continue }
         let x = if inside == .Grown { g.new_text(less) } else { g.declared(inside, less) }
         parts.push("$name: ${if !x.ends_with("]") { x } else if inside == .Bool { "!$x" } else { "$x | 0" }}")
     }
@@ -336,24 +388,196 @@ priv fn Generator.value(mut g: Generator, k: Kind, depth: u64) -> str {
     "(${kind_name(k)} { ${std.text.join(parts, if g.chance(10) { "\n" } else { ", " })} })"
 }
 
-/// A struct that is only read.
+/// A new enum, whose type stands in front of it or belongs to its place. The structs inside of it
+/// come from no variable.
+priv fn Generator.variant(mut g: Generator, k: Kind, depth: u64) -> str {
+    let copies = g.copies
+    let owned = std.mem.replace(mut g.owned, true)
+    let all = cases(k)
+    let case: view Case = all[g.pick(all.len())]
+    let parts: Vec<str> = []
+    let first = if case.fields.is_empty() || case.fields[0].0 == "" { 0 } else { g.pick(case.fields.len()) }
+    for i in 0..case.fields.len() {
+        let (name, inside) = case.fields[(first + i) % case.fields.len()]
+        let x = if inside == .Grown { g.new_text(depth) } else { g.declared(inside, depth) }
+        let value = if !x.ends_with("]") { x } else if inside == .Bool { "!$x" } else { "$x | 0" }
+        parts.push(if name == "" { value } else { "$name: $value" })
+    }
+    g.owned = owned
+    g.copies = copies
+    filled(case, parts)
+}
+
+/// A struct or an enum that is only read.
 priv fn Generator.lent(mut g: Generator, k: Kind, depth: u64) -> str {
+    let copies = g.copies
+    defer g.copies = copies
     if g.chance(60) {
         if g.variable(k, false) is .Some(id) { return id }
     }
     g.value(k, depth)
 }
 
-/// A question about two structs. Blood can refuse a branch behind the operator that gives a
+/// A question about two structs or enums. Blood can refuse a branch behind the operator that gives a
 /// variable, so that one is cloned.
 priv fn Generator.sameness(mut g: Generator, depth: u64) -> str {
-    let k = [Kind.Pair, .Spot, .Owner][g.pick(3)]
+    let k = VALUE_KINDS[g.pick(VALUE_KINDS.len())]
     let x = g.lent(k, depth - 1)
     let owned = std.mem.replace(mut g.owned, true)
     defer g.owned = owned
     g.calm += 1
     defer g.calm -= 1
-    "($x ${if g.chance(60) { "==" } else { "!=" }} ${g.lent(k, depth - 1)})"
+    let y = if is_enum(k) && g.chance(30) { g.variant(k, depth - 1) } else { g.lent(k, depth - 1) }
+    "($x ${if g.chance(60) { "==" } else { "!=" }} $y)"
+}
+
+/// The pattern for a variant. Its variables belong to the enum `source`, which keeps its value as
+/// long as one of them shows a text. A `free` pattern binds variables that can change.
+priv fn Generator.pattern(mut g: Generator, k: Kind, case: Case, source: str, free: bool) -> str {
+    let parts: Vec<str> = []
+    let skips = false
+    for (name, inside) in case.fields {
+        if name != "" && g.chance(20) {
+            skips = true
+            continue
+        }
+        let id = if g.chance(20) { "_" } else { g.name_variable() }
+        parts.push(if name == "" { id.clone() } else { "$name: $id" })
+        if id == "_" { continue }
+        let kind: Kind = if inside == .Grown { .Name } else { inside }
+        if kind == .Name { g.lock(source) }
+        let first = g.variables.len()
+        g.variables.push(Variable { id: id.clone(), kind, mutable: free && kind != .Name })
+        g.bind_fields(id, kind, free)
+        for i in first..g.variables.len() { g.variables[i].copied = true }
+    }
+    if skips { parts.push("..") }
+    "${if g.chance(20) { kind_name(k) } else { "" }}${filled(case, parts)}"
+}
+
+/// A pattern for a variant with any fields.
+priv fn wide(case: Case) -> str {
+    if case.fields.is_empty() { return ".${case.name}" }
+    if case.fields[0].0 != "" { return ".${case.name} { .. }" }
+    filled(case, ["_" for _ in 0..case.fields.len()])
+}
+
+/// A question about the variant of an enum. The caller forgets the variables that it binds.
+priv fn Generator.matched(mut g: Generator, depth: u64) -> str {
+    let k = ENUM_KINDS[g.pick(ENUM_KINDS.len())]
+    let source = g.lent(k, depth)
+    let all = cases(k)
+    let first = g.pick(all.len())
+    if g.chance(20) {
+        let second = (first + 1 + g.pick(all.len() - 1)) % all.len()
+        return "$source is ${wide(all[first])} | ${wide(all[second])}"
+    }
+    "$source is ${g.pattern(k, all[first], source, false)}"
+}
+
+/// The arms of a `match` for an enum, which are values of the kind `wanted` or blocks. An arm for
+/// all others can end them.
+priv fn Generator.arms_of(mut g: Generator, k: Kind, source: str, wanted: Option<Kind>, depth: u64) -> Vec<str> {
+    let all = cases(k)
+    let first = g.pick(all.len())
+    let arms: Vec<str> = []
+    let i: u64 = 0
+    while i < all.len() {
+        let case: view Case = all[(first + i) % all.len()]
+        let scope = g.variables.len()
+        let kept = g.changeable()
+        let pattern = "_"
+        if i > 0 && g.chance(15) {
+            i = all.len()
+        } else if i + 1 < all.len() && g.chance(15) {
+            pattern = "${wide(case)} | ${wide(all[(first + i + 1) % all.len()])}"
+            i += 2
+        } else {
+            pattern = g.pattern(k, case, source, false)
+            i += 1
+        }
+        if wanted is .Some(value) {
+            arms.push("$pattern => ${g.expression(value, depth)}")
+        } else {
+            g.indent += 1
+            g.line("$pattern => {")
+            g.body(2)
+            g.line("}")
+            g.indent -= 1
+        }
+        g.variables.truncate(scope)
+        g.unlock(kept)
+    }
+    arms
+}
+
+/// Which variables can change.
+priv fn Generator.changeable(g: Generator) -> Vec<bool> { [v.mutable for v in g.variables] }
+
+/// Lets the variables change again that `kept` lists.
+priv fn Generator.unlock(mut g: Generator, kept: Vec<bool>) {
+    for i in 0..kept.len() { g.variables[i].mutable = kept[i] }
+}
+
+/// A value that depends on the variant of an enum.
+priv fn Generator.chosen(mut g: Generator, k: Kind, depth: u64) -> str {
+    let scope = g.variables.len()
+    let kept = g.changeable()
+    if g.chance(40) {
+        let question = g.matched(depth - 1)
+        let more = if g.chance(40) { " && ${g.expression(.Bool, depth - 1)}" } else { "" }
+        let x = g.expression(k, depth - 1)
+        g.variables.truncate(scope)
+        g.unlock(kept)
+        return "(if $question$more { $x } else { ${g.expression(k, depth - 1)} })"
+    }
+    let kind = ENUM_KINDS[g.pick(ENUM_KINDS.len())]
+    let source = g.lent(kind, depth - 1)
+    let arms = g.arms_of(kind, source, .Some(k), depth - 1)
+    "(match $source { ${std.text.join(arms, ", ")} })"
+}
+
+/// A statement that takes an enum apart.
+priv fn Generator.part(mut g: Generator) {
+    let k = ENUM_KINDS[g.pick(ENUM_KINDS.len())]
+    let form = g.pick(4)
+    if form == 0 {
+        let leave = if g.loops > 0 && g.chance(50) { "break" } else { "return ${g.declared(g.result, 1)}" }
+        let all = cases(k)
+        let source = g.lent(k, 2)
+        g.line("let ${g.pattern(k, all[g.pick(all.len())], source, true)} = $source else { $leave }")
+        return
+    }
+    let kept = g.changeable()
+    if form == 1 {
+        let looped = g.chance(30)
+        let outer = std.mem.replace(mut g.condition, looped)
+        if looped { g.depth += 1 }
+        let scope = g.variables.len()
+        let question = g.matched(2)
+        let more = if g.chance(40) { " && ${g.expression(.Bool, 1)}" } else { "" }
+        g.line("${if looped { "while" } else { "if" }} $question$more {")
+        g.condition = outer
+        let loops = g.loops
+        if looped { g.loops = 0 }
+        g.body(2)
+        if looped {
+            g.loops = loops
+            g.depth -= 1
+            g.line("    break")
+        }
+        g.variables.truncate(scope)
+        g.unlock(kept)
+        if !looped && g.chance(50) {
+            g.line("} else {")
+            g.body(2)
+        }
+    } else {
+        let source = g.lent(k, 2)
+        g.line("match $source {")
+        let _ = g.arms_of(k, source, .None, 0)
+    }
+    g.line("}")
 }
 
 /// A list that is only read.
@@ -593,7 +817,7 @@ priv fn Generator.presence(mut g: Generator, depth: u64) -> str {
 priv fn Generator.leaf(mut g: Generator, k: Kind) -> str {
     if is_option(k) { return g.option(k, 0) }
     if is_list(k) { return g.made(k, 0) }
-    if is_struct(k) { return g.value(k, 0) }
+    if is_value(k) { return g.value(k, 0) }
     if g.chance(75) {
         if g.variable(k, false) is .Some(id) { return "$id" }
     }
@@ -804,6 +1028,7 @@ priv fn Generator.declared(mut g: Generator, k: Kind, depth: u64) -> str {
         if g.chance(20) { return ".None" }
         return ".Some(${g.expression(inner(k), depth)})"
     }
+    if is_enum(k) && g.chance(40) { return g.variant(k, if depth == 0 { 0 } else { depth - 1 }) }
     g.expression(k, depth)
 }
 
@@ -907,7 +1132,7 @@ priv fn Generator.arguments(mut g: Generator, index: u64, passed: Vec<str>, dept
             if g.callables[index].result != .Bytes { g.text(depth) } else if g.result != .Bytes && fixed is .Some(id) { id } else { g.literal(.Text) }
         } else if is_list(k) && g.chance(60) && changes.is_empty() {
             g.list(k, 0)
-        } else if is_struct(k) {
+        } else if is_value(k) {
             g.lent(k, depth)
         } else {
             g.declared(k, depth)
@@ -1128,7 +1353,7 @@ priv fn Generator.effect(mut g: Generator, k: Kind, depth: u64) -> str {
     if g.calm + g.still == 0 && g.chance(15) {
         if g.variable(.Grown, true) is .Some(id) { return "(if $c { $id.push(${g.literal(.Text)}); $y } else { ${g.expression(k, depth - 1)} })" }
     }
-    if (other == .Bytes || is_option(other) || is_struct(other)) && g.calm > 0 || is_list(other) && g.still > 0 || other == .MaybeU8 && g.lends { return y }
+    if (other == .Bytes || is_option(other) || is_value(other)) && g.calm > 0 || is_list(other) && g.still > 0 || other == .MaybeU8 && g.lends { return y }
     let .Some(id) = g.variable(other, true) else { return y }
     if id.contains(".") && g.calm > 0 { return y }
     let owned = std.mem.replace(mut g.owned, true)
@@ -1179,12 +1404,12 @@ priv fn Generator.decoded(mut g: Generator, depth: u64) -> str {
     if form < 2 && g.passes(raises) { "$call?" } else { "$call ?? ${g.literal(.Text)}" }
 }
 
-/// An expression. One that is no struct leaves `copies` as it was, because the struct that it
+/// An expression. One that is no struct or enum leaves `copies` as it was, because the struct that it
 /// may read is not its value.
 priv fn Generator.expression(mut g: Generator, k: Kind, depth: u64) -> str {
     let copies = g.copies
     let x = g.form(k, depth)
-    if !is_struct(k) { g.copies = copies }
+    if !is_value(k) { g.copies = copies }
     x
 }
 
@@ -1195,6 +1420,7 @@ priv fn Generator.form(mut g: Generator, k: Kind, depth: u64) -> str {
         if g.call(k, depth - 1) is .Some(text) { return text }
     }
     if g.chance(6) { return g.taken(k, depth) }
+    if !g.apart && g.chance(6) { return g.chosen(k, depth) }
     if (k == .U64 || k == .U8 || k == .Bool) && g.chance(8) { return g.content(k, depth) }
     if k == .Bool && g.chance(8) { return g.presence(depth) }
     if !g.apart && (k == .U64 || k == .U8 || k == .Bool) && g.chance(10) { return g.item(k, depth - 1) }
@@ -1244,7 +1470,7 @@ priv fn Generator.form(mut g: Generator, k: Kind, depth: u64) -> str {
         .Text | .Name | .Grown => g.leaf(k)
         .MaybeU64 | .MaybeU8 | .MaybeBool => g.option(k, depth)
         .ListU64 | .ListU8 | .ListBool => g.made(k, depth)
-        .Pair | .Spot | .Owner => g.value(k, depth)
+        .Pair | .Spot | .Owner | .Step | .Tint | .Shape | .Mode => g.value(k, depth)
     }
 }
 
@@ -1280,18 +1506,19 @@ priv fn root(id: str) -> str { id[0..id.find(".") ?? id.len()].clone() }
 
 /// Emits a nested block and forgets the variables it declared.
 priv fn Generator.body(mut g: Generator, count: u64) {
-    let scope = g.variables.len()
+    let kept = g.changeable()
     g.indent += 1
     for _ in 0..count { g.statement() }
     g.indent -= 1
-    g.variables.truncate(scope)
+    g.variables.truncate(kept.len())
+    g.unlock(kept)
 }
 
 priv fn Generator.assign(mut g: Generator) {
     let k = g.any_kind()
     if k == .MaybeU8 && g.lends { return }
     let .Some(id) = g.variable(k, true) else { return }
-    if is_option(k) || is_list(k) || is_struct(k) {
+    if is_option(k) || is_list(k) || is_value(k) {
         g.owned = true
         g.line("$id = ${g.declared(k, 2)}")
         if k == .Owner { g.line("if $id.s.len() > ${40 + g.pick(60)} { $id.s.clear() }") }
@@ -1426,6 +1653,7 @@ priv fn Generator.repeat(mut g: Generator) {
 priv fn Generator.statement(mut g: Generator) {
     if g.statements == 0 { return }
     g.statements -= 1
+    if !g.apart && g.chance(10) { return g.part() }
     match g.pick(22) {
         18 | 19 | 20 | 21 => g.grow()
         16 | 17 => { if g.apart { g.assign() } else { g.change() } }
@@ -1515,7 +1743,7 @@ priv fn Generator.statement(mut g: Generator) {
             }
             g.copies = false
             let value = g.declared(k, 3)
-            let copied = g.copies && is_struct(k)
+            let copied = g.copies && is_value(k)
             let id = g.bind(k, true)
             for i in 0..g.variables.len() {
                 if copied && root(g.variables[i].id) == id { g.variables[i].copied = true }
@@ -1557,7 +1785,7 @@ priv fn Generator.statement(mut g: Generator) {
 /// because Blood treats that as a part of the list.
 priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) {
     let params: Vec<Kind> = []
-    if !g.apart && !runs && g.chance(40) { params.push([Kind.Pair, .Spot, .Owner][g.pick(3)]) }
+    if !g.apart && !runs && g.chance(40) { params.push(VALUE_KINDS[g.pick(VALUE_KINDS.len())]) }
     let left = if g.chance(70) { texts } else { 0 }
     for _ in 0..g.pick(5) + left {
         let k = if g.apart || runs { g.kind() } else { g.any_kind() }
@@ -1595,7 +1823,7 @@ priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) 
             if !is_list(k) { room -= words_of(k) }
         }
     }
-    let lends = [i for i in 0..params.len() if is_struct(params[i]) || changes.contains(i) && params[i] != .U64 && params[i] != .Bool]
+    let lends = [i for i in 0..params.len() if is_value(params[i]) || changes.contains(i) && params[i] != .U64 && params[i] != .Bool]
     if g.result == .Bytes && (!lends.is_empty() || g.chance(45)) { g.result = .Text }
     let clause = if g.raises.is_empty() { "" } else { " fails { ${std.text.join([ERRORS[error].clone() for error in g.raises], ", ")} }" }
     g.variables.clear()
@@ -1610,7 +1838,7 @@ priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) 
         g.variables[first].own = false
         parts.push("${if is_changed { "mut " } else { "" }}$id: ${kind_name(k)}")
     }
-    let full = if params.len() > 0 && is_struct(params[0]) { "${kind_name(params[0])}.$name" } else { name.clone() }
+    let full = if params.len() > 0 && is_value(params[0]) { "${kind_name(params[0])}.$name" } else { name.clone() }
     g.line("pub fn $full(${std.text.join(parts, ", ")}) -> ${kind_name(g.result)}$clause {")
     let count = 3 + g.pick(6)
     g.indent += 1
@@ -1621,7 +1849,7 @@ priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) 
         g.line("let $id: ${kind_name(k)} = [$elements]")
     }
     for _ in 0..if g.apart { 0 } else { g.pick(3) } {
-        let k = [Kind.Pair, .Spot, .Owner][g.pick(3)]
+        let k = VALUE_KINDS[g.pick(VALUE_KINDS.len())]
         g.owned = true
         let value = g.value(k, 1)
         g.owned = false
@@ -1686,7 +1914,7 @@ test "only a struct that is the value itself counts as copied" {
         g.statements = 1
         g.result = if seed % 2 == 0 { .Pair } else { .U64 }
         let _ = g.bind(.Pair, true)
-        for k in [Kind.Bool, .U64, .MaybeU64, .Owner, .Spot] { let _ = g.expression(k, 3) }
+        for k in [Kind.Bool, .U64, .MaybeU64, .Owner, .Spot, .Shape] { let _ = g.expression(k, 3) }
         assert !g.copies
         let id = g.value(.Pair, 0)
         if id == "v0" { copied += 1 }

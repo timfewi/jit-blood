@@ -247,10 +247,10 @@ check type_mismatch | 3:14: floating-point numbers are not supported
 check untyped_literal | 3:9: floating-point numbers are not supported
 check type_mismatch | 2:16: floating-point numbers are not supported
 check type_mismatch | 2:15: floating-point numbers are not supported
-check type_mismatch | 3:2: expected `.Some` or `.None`
-check type_mismatch | 3:2: expected `.Some` or `.None`
-check type_mismatch | 3:15: expected `.Some` or `.None`
-check unsupported_type | 3:10: expected `.Some` or `.None`
+check type_mismatch | 3:1: this variant has no type here; write the name of its enum in front of the dot
+check type_mismatch | 3:1: this variant has no type here; write the name of its enum in front of the dot
+check type_mismatch | 3:14: this variant has no type here; write the name of its enum in front of the dot
+check unsupported_type | 3:9: this variant has no type here; write the name of its enum in front of the dot
 check type_mismatch | 2:16: a constant or a default needs a literal value
 check type_mismatch | 2:15: a constant or a default needs a literal value
 check type_mismatch | 3:1: expected u8, found u64
@@ -351,10 +351,10 @@ check type_mismatch | 3:1: expected u64, found u8
 check type_mismatch | 3:14: expected u64, found u8
 check type_mismatch | 2:20: a constant needs a single literal value
 check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
-check dot_call | 3:2: expected `.Some` or `.None`
-check argument_arity_mismatch | 3:2: expected `.Some` or `.None`
-check dot_call | 3:15: expected `.Some` or `.None`
-check dot_call | 3:10: expected `.Some` or `.None`
+check dot_call | 3:1: this variant has no type here; write the name of its enum in front of the dot
+check argument_arity_mismatch | 3:1: this variant has no type here; write the name of its enum in front of the dot
+check dot_call | 3:14: this variant has no type here; write the name of its enum in front of the dot
+check dot_call | 3:9: this variant has no type here; write the name of its enum in front of the dot
 check dot_call | 2:16: a constant or a default needs a literal value
 check argument_arity_mismatch | 2:15: a constant or a default needs a literal value
 check type_mismatch | 3:2: separate statements with a new line or `;`
@@ -496,8 +496,8 @@ load syntax_error | 2:4: a carriage return needs a line feed behind it
 load syntax_error | 3:1: a carriage return needs a line feed behind it
 load syntax_error | 3:5: a carriage return needs a line feed behind it
 load duplicate_definition | 2:19: a carriage return needs a line feed behind it
-load syntax_error | 2:5: unsupported declaration; use fn, const or struct
-load syntax_error | 2:6: unsupported declaration; use fn, const or struct
+load syntax_error | 2:5: unsupported declaration; use fn, const, struct or enum
+load syntax_error | 2:6: unsupported declaration; use fn, const, struct or enum
 load syntax_error | 3:1: this belongs on the line above
 load syntax_error | 2:14: each declaration starts on its own line
 load syntax_error | 2:14: each declaration starts on its own line
@@ -505,16 +505,16 @@ load syntax_error | 2:16: expected `)`
 load syntax_error | 2:10: expected `:`
 load syntax_error | 2:12: `mut` is a keyword or an unsupported construct
 load syntax_error | 2:2: expected `derive`
-load syntax_error | 2:1: unsupported declaration; use fn, const or struct
+load syntax_error | 2:1: unsupported declaration; use fn, const, struct or enum
 load syntax_error | 2:7: `fn` is a keyword or an unsupported construct
-load syntax_error | 2:1: unsupported declaration; use fn, const or struct
+load syntax_error | 2:1: unsupported declaration; use fn, const, struct or enum
 load syntax_error | 2:10: expected `{`; needs and contracts are not supported
 load syntax_error | 3:1: expected `{`; needs and contracts are not supported
 load syntax_error | 3:1: expected a name
 load syntax_error | 3:1: expected a name
 load syntax_error | 3:1: this belongs on the line above
-load syntax_error | 2:1: unsupported declaration; use fn, const or struct
-load syntax_error | 2:1: unsupported declaration; use fn, const or struct
+load syntax_error | 2:1: unsupported declaration; use fn, const, struct or enum
+load syntax_error | 2:1: unsupported declaration; use fn, const, struct or enum
 load syntax_error | 2:15: each declaration starts on its own line
 load duplicate_definition | 3:4: this function is declared twice
 load duplicate_definition | 3:4: this function is declared twice
@@ -535,32 +535,32 @@ load duplicate_definition | 3:4: a function and a constant have the same name
 check unknown_field | 3:35: u64 has no field `A`
 check construct | 3:18: unsupported expression
 check unknown_field | 3:19: u64 has no field `B`
-load syntax_error | 2:18: a constant needs a single literal value
+load syntax_error | 2:18: a `///` comment needs a line of its own
 load syntax_error | 2:2: expected `derive`
 load unbound_name | 3:20: unknown name `x.A`
 load unbound_name | 3:13: unknown function `<NAME>.f`
 load syntax_error | 1:18: each declaration starts on its own line
-load syntax_error | 1:5: unsupported declaration; use fn, const or struct
+load syntax_error | 1:5: unsupported declaration; use fn, const, struct or enum
 load syntax_error | 2:1: a `///` comment needs a declaration below it
 load syntax_error | 3:5: expected an expression
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 3:1: expected a name
 load syntax_error | 3:1: expected an expression
 load syntax_error | 3:5: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 2:1: a `///` comment needs a declaration below it
 load syntax_error | 3:5: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:5: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 4:1: a `///` comment needs a declaration below it
@@ -570,39 +570,39 @@ load syntax_error | 4:1: a `///` comment needs a declaration below it
 load syntax_error | 4:1: a `///` comment needs a declaration below it
 load syntax_error | 4:1: a `///` comment needs a declaration below it
 load syntax_error | 4:1: a `///` comment needs a declaration below it
-load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 4:1: a `///` comment needs a declaration below it
 load syntax_error | 4:1: a `///` comment needs a declaration below it
 load syntax_error | 2:1: a `///` comment needs a declaration below it
 load syntax_error | 3:5: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:5: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 2:1: a `///` comment needs a declaration below it
 load syntax_error | 3:5: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:5: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:5: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:1: unsupported declaration; use fn, const or struct
+load syntax_error | 2:1: unsupported declaration; use fn, const, struct or enum
 load syntax_error | 3:5: expected an expression
-load syntax_error | 3:1: unsupported declaration; use fn, const or struct
+load syntax_error | 3:1: unsupported declaration; use fn, const, struct or enum
 load syntax_error | 2:24: each declaration starts on its own line
 load syntax_error | 3:1: expected a name
 load syntax_error | 3:1: expected an expression
@@ -612,9 +612,9 @@ load syntax_error | 3:1: unsupported character
 load syntax_error | 2:24: unsupported character
 load syntax_error | 3:1: unsupported character
 load syntax_error | 3:1: unsupported character
-load syntax_error | 2:1: unsupported declaration; use fn, const or struct
+load syntax_error | 2:1: unsupported declaration; use fn, const, struct or enum
 load unbound_name | 3:5: expected an expression
-load syntax_error | 3:1: unsupported declaration; use fn, const or struct
+load syntax_error | 3:1: unsupported declaration; use fn, const, struct or enum
 load syntax_error | 2:24: each declaration starts on its own line
 load syntax_error | 3:1: expected a name
 load unbound_name | 3:1: expected an expression
@@ -626,13 +626,13 @@ load syntax_error | 3:4: a carriage return needs a line feed behind it
 load unbound_name | 3:4: a carriage return needs a line feed behind it
 load syntax_error | 3:5: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 2:1: a `///` comment needs a declaration below it
 load syntax_error | 3:5: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
-load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a line of its own
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 3:1: a `///` comment needs a declaration below it
 load syntax_error | 2:7: a carriage return needs a line feed behind it
@@ -817,7 +817,7 @@ load syntax_error | 3:4: expected `]` or a range
 load syntax_error | 3:4: expected `]` or a range
 check type_mismatch | 4:1: this list has no type here; declare one, for example `let x: Vec<u64> = [1, 2]`
 check type_mismatch | 4:1: this list has no type here; declare one, for example `let x: Vec<u64> = [1, 2]`
-load syntax_error | 3:7: expected `.Some` or `.None`
+load syntax_error | 3:6: this variant has no type here; write the name of its enum in front of the dot
 check literal_out_of_range | 3:3: expected an expression
 check invalid_index_type | 3:5: expected `)`
 load syntax_error | 3:7: expected `]`
@@ -998,9 +998,9 @@ check extra_struct_field | 6:28: `Two` has no field `c`
 load duplicate_definition | 2:43: this error is listed twice
 load unbound_name | 14:29: unknown error `Overflow`; declare a struct for it
 load syntax_error | 14:27: expected `{`
-load duplicate_definition | 3:8: this struct is declared twice
-load duplicate_definition | 3:4: a function and a struct have the same name
-load duplicate_definition | 3:7: a constant and a struct have the same name
+load duplicate_definition | 3:8: this type is declared twice
+load duplicate_definition | 3:4: a function and a type have the same name
+load duplicate_definition | 3:7: a constant and a type have the same name
 load syntax_error | 2:20: `x` is declared twice
 load syntax_error | 3:1: this belongs on the line above
 load syntax_error | 2:19: expected `,`, a new line or `}`
@@ -1419,7 +1419,7 @@ access live_view | 8:13: `o` is passed `mut` while its text is in use
 check unhandled_failure | 6:13: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
 check invalid_operator | 6:8: cannot compare `P` here
 check type_mismatch | 7:15: operands differ: `P` and u64
-check trait_impl | 7:8: `==` needs `@derive(Eq)` in front of the struct `O`
+check trait_impl | 7:8: `==` needs `@derive(Eq)` in front of the type `O`
 check trait_impl | 5:7: a string can only show a str, u64, u8 or bool, found `P`
 check type_mismatch | 5:8: a condition must be a bool, found `P`
 check type_mismatch | 5:9: expected `P`, found an untyped number
@@ -1460,26 +1460,26 @@ access aliased_call_arguments | 11:20: a variable that is passed `mut` cannot be
 access aliased_call_arguments | 11:20: a variable that is passed `mut` cannot be passed a second time
 access aliased_call_arguments | 10:18: a variable that is passed `mut` cannot be passed a second time
 load syntax_error | 2:20: `x` is declared twice
-load unbound_name | 2:15: unsupported type `Missing`; use u64, u8, bool, [u8], str, an `Option`, a `Vec` or a struct of this file
+load unbound_name | 2:15: unsupported type `Missing`; use u64, u8, bool, [u8], str, an `Option`, a `Vec` or a struct or enum of this file
 check type_mismatch | 2:21: expected u64, found a literal of another type
 check literal_out_of_range | 2:20: the number 256 does not fit in u8
 load unbound_name | 2:21: a constant or a default needs a literal value
 load syntax_error | 2:19: expected `,`, a new line or `}`
 load syntax_error | 2:14: expected `:`
 load syntax_error | 2:12: `mut` is a keyword or an unsupported construct
-load duplicate_definition | 3:8: this struct is declared twice
+load duplicate_definition | 3:8: this type is declared twice
 load unbound_name | 3:9: only `Copy` and `Eq` can be derived
-contract invalid_copy | 3:8: a struct with a `str` cannot have `@derive(Copy)`
-contract invalid_copy | 5:8: a struct with `@derive(Copy)` needs it in front of the struct of its field `x` as well
-expand derive_attr | 3:8: a struct with `@derive(Eq)` needs it in front of the struct of its field `x` as well
+contract invalid_copy | 3:8: a type with a `str` cannot have `@derive(Copy)`
+contract invalid_copy | 5:8: `@derive(Copy)` belongs in front of the type of the field `x` as well
+expand derive_attr | 3:8: `@derive(Eq)` belongs in front of the type of the field `x` as well
 load derive_attr | 2:9: only `Copy` and `Eq` can be derived
-load derive_attr | 3:1: only a struct can derive something
+load derive_attr | 3:1: only a struct or an enum can derive something
 load duplicate_definition | 2:13: this trait is listed twice
-expand derive_attr | 3:1: only a struct can derive something
+expand derive_attr | 3:1: only a struct or an enum can derive something
 load syntax_error | 2:9: expected `(`
 load unbound_name | 2:2: expected `derive`
-contract unsupported_type | 2:8: this struct belongs to itself or to more than 16 others inside of each other
-contract unsupported_type | 2:8: this struct belongs to itself or to more than 16 others inside of each other
+contract unsupported_type | 2:8: `A` belongs to itself or to more than 16 others inside of each other
+contract unsupported_type | 2:8: `A` belongs to itself or to more than 16 others inside of each other
 load reserved_copy | 3:6: a method cannot be called `clone`
 load reserved_copy | 3:6: a method cannot be called `copy`
 load duplicate_definition | 4:4: this function is declared twice
@@ -1506,6 +1506,106 @@ lower ownership | 8:5: an `Option<u8>` cannot change behind a call that takes on
 access view_escapes | 8:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
 access view_escapes | 8:12: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
 access view_escapes | 9:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check non_exhaustive_match | 5:32: this `match` misses `.C`
+check unreachable_match_arm | 5:42: the arms above already handle all variants
+check unreachable_match_arm | 5:25: an arm above already handles `.A`
+check unknown_field | 4:13: unknown name `E.D`
+check trait_impl | 5:8: `==` needs `@derive(Eq)` in front of the type `E`
+check unsupported_type | 6:8: this variant has no type here; write the name of its enum in front of the dot
+check unsupported_type | 15:15: the variant `Rect` names its fields; write `Rect { ... }`
+access use_after_move | 16:23: this text belongs to a variable; write `.clone()` behind it
+check missing_struct_field | 15:23: this `S` misses the field `Rect.h`
+check unsupported_type | 15:14: the variant `Dot` has no fields; write it without parentheses
+check missing_struct_field | 15:17: this `S` misses the field `Circle.r`
+check unknown_field | 15:26: `S` has no field `Circle.q`
+check type_mismatch | 15:23: expected u64, found bool
+load syntax_error | 5:22: expected a name
+check trait_impl | 6:7: a string can only show a str, u64, u8 or bool, found `V`
+check dot_call | 15:39: this variant has no type here; write the name of its enum in front of the dot
+check cannot_mutate_immutable_borrow | 5:31: `r` cannot be assigned
+access aliased_call_arguments | 17:17: a variable that is passed `mut` cannot be passed a second time
+access call_aliases | 17:13: a variable cannot take the texts of another one; write `.clone()` behind it
+access use_after_move | 17:13: a variable cannot take the texts of another one; write `.clone()` behind it
+access live_view | 17:13: a variable cannot take the texts of another one; write `.clone()` behind it
+access use_after_move | 10:26: this struct belongs to a variable; write `.clone()` behind it or `@derive(Copy)` in front of the struct
+lower ownership | 7:5: `s` cannot change or move while `v` shows its text
+lower ownership | 2:36: a function with this parameter of the type `Opts` cannot return a `[u8]`, because Blood treats the result as a part of it
+access view_escapes | 3:45: the text of a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
+access moved_read_param | 14:22: a function cannot give away the texts of this struct; write `.clone()` behind it
+access view_escapes | 16:36: a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let u: [u8] = ...`
+check cannot_mutate_immutable_borrow | 16:28: this text cannot change; only a `str` variable with a text of its own can
+load duplicate_definition | 5:22: `x` is bound twice
+load duplicate_definition | 5:32: `a` is bound twice
+load duplicate_definition | 5:26: `w` appears twice
+check unknown_field | 5:23: `S` has no field `Rect.q`
+check unknown_field | 5:21: the variant `Rect` names its fields; write `Rect { ... }`
+load not_built_yet | 5:24: a pattern with `|` cannot bind names
+check unsupported_pattern | 5:33: a pattern in front of `||` cannot bind a name
+access live_view | 6:25: the text of a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
+check dot_call | 7:35: this variant has no type here; write the name of its enum in front of the dot
+access ownership | 8:9: this struct belongs to a variable; write `.clone()` behind it or `@derive(Copy)` in front of the struct
+load syntax_error | 5:27: expected `,`, a new line or `}`
+load syntax_error | 5:18: the variant `A` has no fields; write it without parentheses
+check unsupported_pattern | 5:16: `E` has no variant `Z`
+check type_mismatch | 7:15: expected a variant of `E`, for example `.V`
+check unsupported_pattern | 5:15: expected a variant of `E`, for example `.V`
+load unsupported_type | 2:10: expected a name
+load syntax_error | 6:17: a `///` comment needs a line of its own
+load syntax_error | 2:13: `A` is declared twice
+load syntax_error | 2:22: `A.x` is declared twice
+load syntax_error | 2:12: expected a type
+load syntax_error | 2:12: unsupported type `x`; use u64, u8, bool, [u8], str, an `Option`, a `Vec` or a struct or enum of this file
+load syntax_error | 2:18: expected `:`
+load syntax_error | 2:16: expected `)`
+load unbound_name | 2:12: unsupported type `Missing`; use u64, u8, bool, [u8], str, an `Option`, a `Vec` or a struct or enum of this file
+load duplicate_definition | 3:6: this type is declared twice
+load duplicate_definition | 3:4: a function and a type have the same name
+load duplicate_definition | 3:7: a constant and a type have the same name
+load duplicate_definition | 2:6: the variant `A` and a function have the same name
+check type_mismatch | 4:17: a field is missing here
+load syntax_error | 2:6: `Self` is a keyword or an unsupported construct
+load syntax_error | 2:10: `fn` is a keyword or an unsupported construct
+access live_view | 11:37: `p` shows a text of an enum variable that may have changed; write `.clone()` in front of the change
+access live_view | 12:36: `e` is passed `mut` while its text is in use
+access view_escapes | 11:40: this text belongs to a variable; write `.clone()` behind it
+check dot_call | 10:16: this variant has no type here; write the name of its enum in front of the dot
+check unsupported_pattern | 10:28: a pattern can only bind a name between the `&&` of an `if` or `while`
+check unsupported_pattern | 10:21: a pattern in front of `||` cannot bind a name
+access view_escapes | 7:62: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access live_view | 8:61: this text cannot change; only a `str` variable with a text of its own can
+access view_escapes | 7:64: a function cannot give away the texts of this struct; write `.clone()` behind it
+access view_escapes | 13:5: this text cannot change; only a `str` variable with a text of its own can
+load type_argument | 12:19: Blood reads this as type arguments; put the comparisons in parentheses
+check missing_struct_field | 10:1: this `E` misses the field `Num.0`
+load syntax_error | 9:22: expected a name
+access live_view | 13:25: the text of a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
+access ownership | 13:25: the text of a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
+load syntax_error | 7:18: a variant with fields needs parentheses here, because the `{` starts the code behind the condition
+load syntax_error | 8:21: the variant `Rect` names its fields; write `Rect { ... }`
+contract invalid_copy | 3:6: a type with a `str` cannot have `@derive(Copy)`
+contract invalid_copy | 3:6: a type with a `str` cannot have `@derive(Copy)`
+contract invalid_copy | 4:6: `@derive(Copy)` belongs in front of the type of the field `B.0` as well
+expand derive_attr | 4:6: `@derive(Eq)` belongs in front of the type of the field `B.0` as well
+expand derive_attr | 4:8: `@derive(Eq)` belongs in front of the type of the field `e` as well
+check refutable_let | 7:5: expected `else`
+check let_else_falls_through | 6:26: the `else` block has to leave with `return`, `break` or `continue`
+check type_mismatch | 7:15: operands differ: u64 and bool
+check type_mismatch | 7:16: operands differ: u64 and ()
+check unknown_field | 4:26: `E` has no field `x`
+check type_mismatch | 4:27: a condition must be a bool, found `E`
+check type_mismatch | 4:28: expected `E`, found an untyped number
+check invalid_operator | 4:25: cannot compare `E` here
+check type_mismatch | 4:26: expected u64, found `E`
+check type_mismatch | 4:22: expected `E`, found an untyped number
+check closure | 4:22: unknown name `E`
+load duplicate_definition | 2:6: the variant `A` and a function have the same name
+load syntax_error | 2:17: expected `,`, a new line or `}`
+load syntax_error | 2:12: expected `,`, a new line or `}`
+load unclosed_delimiter | 3:1: `fn` is a keyword or an unsupported construct
+check type_mismatch | 7:15: expected (), found an untyped number
+check cannot_mutate_immutable_borrow | 4:27: `e` cannot be changed
+check cannot_mutate_immutable_borrow | 3:17: `e` cannot be assigned
+check trait_impl | 5:31: `==` needs `@derive(Eq)` in front of the type `T`
 check invalid_inout_argument | 9:5: this text cannot change; only a `str` variable with a text of its own can
 check invalid_inout_argument | 9:5: this text cannot change; only a `str` variable with a text of its own can
 check invalid_inout_argument | 9:13: only a variable or its field can change here
