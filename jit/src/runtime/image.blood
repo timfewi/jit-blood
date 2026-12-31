@@ -27,6 +27,23 @@ pub struct Image {
 
 pub fn Image.code_size(image: Image) -> u64 { image.bytes.len() }
 
+/// The bytes of the strings and the names, which `load` copies as well.
+pub fn Image.text_size(image: Image) -> u64 {
+    let size = image.texts.len()
+    for error in image.errors { size += error.text_size() }
+    for host in image.hosts {
+        size += host.name.len()
+        for error in host.errors { size += error.text_size() }
+    }
+    size
+}
+
+priv fn ErrorType.text_size(error: ErrorType) -> u64 {
+    let size = error.name.len()
+    for field in error.fields { size += field.len() }
+    size
+}
+
 pub fn Image.parameter_types(image: Image) -> Vec<Type> { image.parameters.clone() }
 
 pub fn Image.result_type(image: Image) -> Type { image.result }
@@ -43,6 +60,9 @@ pub fn Image.fuel_for(image: Image, code_bytes: u64) -> Option<u64> {
     if code_bytes < first { return .None }
     .Some((code_bytes - first) / image.unit)
 }
+
+/// Fuel that pays for `bytes` bytes of executed code, rounded up.
+pub fn Image.cost_of(image: Image, bytes: u64) -> u64 { bytes / image.unit + if bytes % image.unit == 0 { 0 } else { 1 } }
 
 pub fn Module.find(m: Module, name: str) -> Option<u64> {
     for i in 0..m.results.len() {

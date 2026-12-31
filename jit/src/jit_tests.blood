@@ -509,6 +509,11 @@ test "loops respect the limit for variables in scope" {
     let after = " for i in 0..1 { } }"
     assert refusal(repeated("fn main() { ", binding, "", "", after, 1020)) == "accepted"
     assert refusal(repeated("fn main() { ", binding, "", "", after, 1021)).ends_with(" too many variables are in scope")
+    let shows = "fn main() { let s = \"x\"; let v: [u8] = s;"
+    assert refusal(repeated(shows, binding, "", "", " for _ in v { } }", 1020)) == "accepted"
+    for count in [1021u64, 1022] {
+        assert refusal(repeated(shows, binding, "", "", " for _ in v { let b: u64 = 0 } }", count)).ends_with(" too many variables are in scope")
+    }
 }
 
 test "refusals name the position" {
@@ -531,7 +536,6 @@ test "unsupported and unsafe input is refused" {
         "fn main(x: u64) { break }"
         "fn main(x: u64) -> u64 { if x > 1 { 2 } }"
         "fn main(ctx: [u8]) {\n    ctx[0] = 1\n}"
-        "fn main() -> str { \"\" }"
         "fn main() { main("
         "fn main() -> u64 { 3 < 5 }"
         "fn f() { }\nfn f() { }"
@@ -981,8 +985,6 @@ test "tests and strings are refused" {
     assert refusal("fn main() { }\ntest \"a\" { assert f(\"b\") }") == "2:1 $message"
     assert refusal("fn main() { }\ntest \"a\" { let = }") == "2:1 $message"
     assert refusal("fn main() { \"a\" }") == "1:13 expected (), found str"
-    assert refusal("fn main() { let _ = \"$${1u64}\" }").ends_with("string interpolation is not supported")
-    assert refusal("fn main() { let x = 1u64; let s = \"$$x\" }").ends_with("string interpolation is not supported")
     assert refusal("fn main() { let s = \"b\\\nc\" }").ends_with("unsupported escape in a string")
     assert refusal("fn main() { let s = \"\\\0\" }").ends_with("a source file cannot contain zero bytes")
     assert tokenize("\"$$$$x costs 5$$ or 5 $$\"")?.list.len() == 2
@@ -1638,9 +1640,90 @@ test "texts do not outlive their variables" {
     assert refusal("const NAME: str = \"a\"\nfn main() -> [u8] { NAME }").ends_with("a function cannot return the text of its `str` variables or constants; declare them as `[u8]`")
     assert refusal("fn main() -> [u8] {\n    let name = \"a\"\n    std.bytes.trim_ascii(name)\n}").starts_with("3:5 this text ends with the block")
     assert refusal("fn main(d: [u8]) -> u64 {\n    let s = d\n    if d.len() > 1 {\n        let name = \"a\"\n        s = std.bytes.trim_ascii(name)\n    }\n    s.len()\n}").starts_with("5:13 this text comes from")
-    assert refusal("fn main() -> u64 {\n    let a = \"a\"\n    let b = a\n    b.len()\n}").starts_with("3:13 a `str` variable cannot come from another one")
+    assert refusal("fn main() -> u64 {\n    let a = \"a\"\n    let b = a\n    b.len()\n}").starts_with("3:13 a `str` variable cannot take the text of another one")
     assert refusal("fn main(d: [u8]) -> u64 {\n    let s = d\n    two(s, if d.len() > 1 {\n        s = d[1..]\n        1\n    } else { 2 })\n}\nfn two(d: [u8], n: u64) -> u64 { n }").ends_with("do that in a statement of its own")
     assert refusal("fn main(d: [u8]) {\n    let s = d\n    for _ in s { s = d }\n}") == "3:18 `s` cannot be assigned"
+}
+
+test "a `str` variable does not change while its text is in use" {
+    let used = "this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own"
+    let cases = [
+        ("let t: [u8] = s\ns.push(\"b\")", "`s` cannot change or move while `t` shows its text")
+        ("let t = rest(s)\ns = \"b\"", "`s` cannot change or move while `t` shows its text")
+        ("let t: [u8] = u\nu.clear()", "`u` cannot change or move while `t` shows its text")
+        ("for _ in rest(s) { s.push_u64(1) }", "`s` cannot change or move while the loop shows its text")
+        ("let _ = s == if n == 1 { s.push(\"b\"); \"a\" } else { \"b\" }", used.clone())
+        ("let _ = two(s, if n == 1 { s.push(\"b\"); 1 } else { 2 })", used.clone())
+        ("let _ = two(rest(s), if n == 1 { s.push(\"b\"); 1 } else { 2 })", used.clone())
+        ("let _ = rest(s)[if n == 1 { s.push(\"b\"); 1 } else { 2 }]", used.clone())
+        ("let _ = rest(s)[if n == 1 { s.push(\"b\"); 1 } else { 2 }..]", used.clone())
+        ("let _ = rest(s)[0] + if n == 1 { s.push(\"b\"); 1u8 } else { 2u8 }", used.clone())
+        ("let _ = (rest(s)[..1][n]) == if n == 1 { s = \"b\"; 1u8 } else { 2u8 }", used.clone())
+        ("let t: [u8] = part(s) ?? if n == 1 { s.push(\"b\"); B } else { B }", used.clone())
+        ("s.push(if n == 1 { s.push(\"b\"); \"a\" } else { \"b\" })", used.clone())
+        ("let t: [u8] = s\nu.push(if n == 1 { s } else { \"b\" })\nlet _ = t.len()", "`s` cannot change or move while `t` shows its text")
+        ("let t: [u8] = s\nlet _ = name(B.to_str() ?? s)", "`s` cannot change or move while `t` shows its text")
+        ("let t: [u8] = s\nlet _ = (if n == 1 { \"b\" } else { s }).len()", "`s` cannot change or move while `t` shows its text")
+        ("let t: [u8] = s\nlet _ = \"$${match t.rfind(\"b\") { .Some(_) => s, .None => \"b\" }}\"", "`s` cannot change or move while `t` shows its text")
+        ("let _ = s == if n == 1 { s } else { \"b\" }", used.clone())
+        ("let _ = (if n == 1 { s } else { \"b\" }) == if n == 2 { s } else { \"b\" }", used.clone())
+        ("u.push(if n == 1 { s } else { \"b\" })\nlet t: [u8] = s\nlet v: [u8] = if n == 2 { s } else { \"b\" }\nlet _ = t.len() + v.len()", "accepted")
+        ("s.push(s)", "a text cannot be appended to itself; write `.clone()` behind it")
+        ("s.push(\"$${if n == 1 { s.push(\"b\"); 1u64 } else { 2 }}\")", used.clone())
+        ("let t: [u8] = u\ns.push(\"b\")\nlet _ = t.len()", "accepted")
+        ("let _ = two(u, if n == 1 { s.push(\"b\"); 1 } else { 2 })", "accepted")
+        ("s.push(\"$$s$${s}\")\ns.push(s.clone())\ns.push(u)\nu.push(s)", "accepted")
+    ]
+    let wrong: Vec<str> = []
+    for case in cases {
+        let (body, expected) = case
+        let found = refusal("const B: [u8] = b\"b\"\nfn rest(d: [u8]) -> [u8] { d[1..] }\nfn part(d: [u8]) -> [u8] fails { std.NotFound } { d[1..] }\nfn two(d: [u8], n: u64) -> u64 { d.len() + n }\nfn name(s: str) -> u64 { s.len() }\nfn main(n: u64) {\nlet s = \"abc\"\nlet u = \"x$$n\"\n$body\n}")
+        if !found.ends_with(expected) { wrong.push("$body: $found") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "only a `str` variable with a text of its own can change or give it away" {
+    let kept = "this text cannot change; only a `str` variable with a text of its own can"
+    let given = "a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it"
+    let taken = "a `str` variable cannot take the text of another one; write `.clone()` behind it"
+    let cases = [
+        ("fn f(s: str) { s.push(\"a\") }", kept.clone()), ("fn f(s: str) { let t = s; t.push(\"a\") }", kept.clone()), ("fn f(s: str) { s.clone().push(\"a\") }", kept.clone()), ("const N: str = \"a\"\nfn f() { N.push(\"a\") }", kept.clone()), ("fn f() { \"a\".clear() }", kept.clone())
+        ("fn f(s: str) { let t = s; t = \"a\" }", "`t` cannot be assigned"), ("fn f(s: str) { s = \"a\" }", "`s` cannot be assigned")
+        ("fn f(s: str) -> str { s }", given.clone()), ("fn f(s: str) -> str { return s }", given.clone()), ("fn f(s: str) -> str { let t = s; t }", given.clone()), ("fn f(s: str, c: bool) -> str { if c { s } else { \"a\" } }", given.clone())
+        ("fn f(s: str) -> str { let t = s; if t.len() > 1 { t } else { \"a\" } }", given.clone()), ("fn f(s: str) -> str { return if s.len() > 1 { \"a\" } else { s } }", given.clone()), ("fn f(s: str, d: [u8]) -> str { d.to_str() ?? s }", given.clone()), ("fn f(s: str, d: [u8]) -> str { match d.rfind(\"a\") { .Some(_) => s, .None => \"b\" } }", given.clone())
+        ("fn f(c: bool) -> str { let s = \"a\"; if c { return s }; s }", "accepted"), ("fn f(s: str) -> str { let t = \"a\"; if s == t { t } else { s.clone() } }", "accepted"), ("fn f(d: [u8]) -> str { let s = \"a\"; if d.len() > 1 { s.push(\"b\"); return d.to_str() ?? s }; match d.rfind(\"a\") { .Some(_) => s, .None => { let t = \"b\"; t.push(s); t } } }", "accepted")
+        ("fn f(c: bool) { let s: [u8] = if c { let t = \"a\"; t.push(\"b\"); t } else { \"c\" } }", "this text ends with the block of its `str` variable; declare the variable as `[u8]`"), ("fn f(c: bool, d: [u8]) { let s: [u8] = d.to_str() ?? if c { let t = \"a\"; t.push(\"b\"); t } else { \"c\" } }", "this text ends with the block of its `str` variable; declare the variable as `[u8]`"), ("fn f(c: bool) { let s = if c { let t = \"a\"; t.push(\"b\"); t } else { \"c\" }; s.push(\"d\") }", "accepted"), ("fn f(s: str) -> str { let t = s.clone(); t.push(s); t }", "accepted"), ("const N: str = \"a\"\nfn f() -> str { N }", "accepted")
+        ("fn f() { let s = \"a\"; let t = \"b\"; s = t }", taken.clone()), ("fn f(s: str) { let t = \"b\"; t = s }", taken.clone()), ("fn f() { let s = \"a\"; s = s }", taken.clone())
+        ("fn f(c: bool) { let s = \"a\"; s = if c { s } else { \"b\" } }", taken.clone())
+        ("fn f() { let s = \"a\"; s += \"b\" }", "a `str` has no operators besides `==` and `!=`; use `push`"), ("fn f() { let s = \"a\"; s = b\"b\" }", "expected str, found an array of bytes"), ("fn f(d: [u8]) { let s = \"a\"; s.push(d) }", "expected str, found [u8]")
+        ("fn f() { let s = \"a\"; s.push_byte(128) }", "`push_byte` takes an ASCII byte"), ("fn f() { let s = \"a\"; s.push_byte(127) }", "accepted"), ("fn f() { let s = \"a\"; s.push_byte(100u8 + 100) }", "accepted"), ("fn f() { let s = \"a\"; s.push(\"b\", \"c\") }", "expected `)`"), ("fn f(d: [u8]) { d.push(\"b\") }", "unsupported method `.push()` of [u8]"), ("fn f() { let s = \"a\"; s.trim() }", "unsupported method `.trim()` of str")
+        ("fn f(d: [u8]) -> str { d }", "expected str, found [u8]"), ("fn f(n: u64) -> [u8] { \"$$n\" }", "a function cannot return the text of its `str` variables or constants; declare them as `[u8]`"), ("fn g(n: u64) -> str { \"$$n\" }\nfn f(n: u64) -> [u8] { g(n) }", "a function cannot return the text of its `str` variables or constants; declare them as `[u8]`")
+    ]
+    let wrong: Vec<str> = []
+    for case in cases {
+        let (source, expected) = case
+        let found = refusal(source)
+        if !found.ends_with(expected) { wrong.push("$source: $found") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "the holes of a string show texts and typed numbers" {
+    let shows = "a string can only show a str, u64, u8 or bool, found"
+    let cases = [
+        ("\"$$n$${n}$$c$${c && n > 1}$$s$${s.len()}$${n.to_u8()}\"", "accepted"), ("\"$${\"$${\"a$$n\"}\"}\"", "accepted"), ("\"$${if c { \"}\" } else { \"{$$n\" }}\"", "accepted"), ("\"$$n.len()$$$$n$$\"", "accepted")
+        ("\"$${1}\"", "give the number a type, for example 5u64"), ("\"$${if c { 1 } else { 2 }}\"", "give the number a type, for example 5u64"), ("\"$$d\"", "$shows [u8]"), ("\"$${d.rfind_byte(1)}\"", "$shows Option<u64>"), ("\"$${b\"a\"}\"", "$shows an array of bytes")
+        ("\"$$true\"", "`true` is a keyword or an unsupported construct"), ("\"$$x\"", "unknown name `x`"), ("\"$$main\"", "unknown name `main`"), ("\"$${}\"", "expected an expression"), ("\"$${n n}\"", "expected `}`"), ("\"$${}$${n \"$$n\"}\"", "expected an expression"), ("\"$${n \"$$n\"}\"", "expected `}`"), ("\"$$n$${s \"$$n\"}\"", "expected `}`"), ("\"$${\"$$n\" \"$$n\"}\"", "expected `}`"), ("\"$${n;}\"", "expected `}`")
+        ("\"$${n // a\n}\"", "a string and its holes end on the same line, without comments"), ("\"$${\nn}\"", "a string and its holes end on the same line, without comments"), ("\"$$n", "unterminated string")
+    ]
+    let wrong: Vec<str> = []
+    for case in cases {
+        let (text, expected) = case
+        let found = refusal("fn main(d: [u8], s: str, n: u64, c: bool) -> u64 {\n    $text.len()\n}")
+        if !found.ends_with(expected) { wrong.push("$text: $found") }
+    }
+    assert std.text.join(wrong, "\n") == ""
 }
 
 test "a reader without strings returns zero" {

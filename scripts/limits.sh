@@ -158,6 +158,12 @@ certify() {
   fi
 }
 
+in_megabytes() {
+  local limit=$1
+  shift
+  (ulimit -v $((limit * 1024)) && "$@")
+}
+
 example() {
   local wanted=$1 name=$2
   shift 2
@@ -225,7 +231,73 @@ refuses broken_host "$work/broken.blood:1:18: unknown name \`x\`" jit run "$work
 echo 'fn ask(i: u64) { let a = i; let b = a; let c = b; let d = c; let e = d; let f = e; let g = f; let h = g; let j = h; let k = j; let l = k; let m = l; let _ = m }' >"$work/wide.blood"
 printf 'fn main(n: u64) -> u64 {\n    let v: Vec<u64> = []\n    for i in 0..n { v.push(i) }\n    v[n - 1]\n}\n' >"$work/long_list.blood"
 returns long_list 8388599 jit run "$work/long_list.blood" 8388600
-breaks_off longer_list 'the lists of the program need more than 64 MiB' jit run "$work/long_list.blood" 8388601
+breaks_off longer_list 'the lists or texts of the program need more than 64 MiB or find no free range of addresses' jit run "$work/long_list.blood" 8388601
+cat >"$work/long_built.blood" <<'PROGRAM'
+fn main(n: u64, m: u64) -> u64 {
+    let part = "0123456789abcdef"
+    for i in 0..6 { part.push(part.clone()) }
+    let s = ""
+    for i in 0..n { s.push(part) }
+    for i in 0..m { s.push("x") }
+    s.len()
+}
+PROGRAM
+returns long_built 66560007 jit run "$work/long_built.blood" 65000 7
+breaks_off longer_built 'the lists or texts of the program need more than 64 MiB or find no free range of addresses' jit run "$work/long_built.blood" 65536 1
+cat >"$work/dropped.blood" <<'PROGRAM'
+fn main(doublings: u64, n: u64) -> u64 {
+    let part = "0123456789abcdef"
+    for i in 0..doublings { part.push(part.clone()) }
+    let total: u64 = 0
+    for i in 0..n {
+        let s = "$part$i"
+        total += s.len()
+    }
+    total
+}
+PROGRAM
+returns dropped_texts 16777218890 in_megabytes 384 jit run "$work/dropped.blood" 20 1000
+traps copied_texts fuel_exhausted jit run "$work/dropped.blood" 20 10000000 --fuel 10000000
+cat >"$work/spent.blood" <<'PROGRAM'
+fn main(n: u64) -> u64 {
+    let part = "0123456789abcdef"
+    for i in 0..12 { part.push(part.clone()) }
+    let sum = part.len()
+    for i in 0..n { sum += 1 }
+    sum
+}
+PROGRAM
+returns spent_texts 66536 jit run "$work/spent.blood" 1000 --fuel 2000
+traps spent_texts fuel_exhausted jit run "$work/spent.blood" 1000 --fuel 1200
+# Checks that a certificate for these options has `requests` requests, answers for all but the
+# last one, which is `last`, and no end.
+stops_early() {
+  local name=$1 requests=$2 last=$3 kinds=r i
+  shift 3
+  for ((i = 1; i < requests; i++)); do kinds+=aa; done
+  expect "$name.certificate" 0 jit certificate "$@" --observe
+  mv "$work/$name.certificate.out" "$work/$name.cert"
+  if [ "$(sed -n '/^run /,$p' "$work/$name.cert" | awk '{ kinds = kinds substr($1, 1, 1) } END { print kinds }')" != "${kinds}a" ] || [ "$(tail -n 1 "$work/$name.cert")" != "$last" ]; then
+    echo "$name: the certificate does not end with the request '$last' behind $((requests - 1)) answered ones"
+    exit 1
+  fi
+  expect "$name" 0 checker "$work/$name.cert"
+}
+stops_early copied_texts 18 'ask 9963 13 9224873969739366400 1' "$work/dropped.blood" 16 10 --fuel 10000
+stops_early spent_texts 12 'ask 1176 12 9223466319976890368 9223466319976890368' "$work/spent.blood" 1000 --fuel 1200
+echo 'fn main(n: u64) -> u64 { one() + give(n) }' >"$work/gives.blood"
+printf 'fn one() -> u64 { 1 }\nfn give(n: u64) -> u64 {\n    let part = "0123456789abcdef"\n    for i in 0..n { part.push(part.clone()) }\n    part.len()\n}\n' >"$work/full.blood"
+returns filled_host 67108865 jit run "$work/gives.blood" 22 --host "$work/full.blood"
+breaks_off full_host 'cannot run `give`: the lists or texts of the program need more than 64 MiB or find no free range of addresses' jit run "$work/gives.blood" 23 --host "$work/full.blood"
+echo 'fn main(n: u64) -> u64 { give(n) }' >"$work/gives_once.blood"
+stops_early full_first 1 'ask 999 1 23' "$work/gives_once.blood" 23 --host "$work/full.blood" --fuel 1000
+stops_early full_host 2 'ask 998 1 23' "$work/gives.blood" 23 --host "$work/full.blood" --fuel 1000
+stops_early longest_text 23 'ask 121212073 12 9319449974297067520 9319449974297067520' "$work/dropped.blood" 23 0
+echo 'fn main(d: [u8]) -> [u8] { d }' >"$work/returned.blood"
+head -c 65536 /dev/zero >"$work/zeros.bin"
+expect returned_text 0 jit run "$work/returned.blood" --fuel 256 --context "$work/zeros.bin"
+traps unpaid_text fuel_exhausted jit run "$work/returned.blood" --fuel 255 --context "$work/zeros.bin"
+breaks_off no_record 'a run that ends for lack of fuel or memory has a record only with 1 to 4096 requests' jit certificate "$work/returned.blood" --fuel 255 --context "$work/zeros.bin" --observe
 breaks_off wide_host 'cannot run `ask`: the call depth needs more stack memory than allowed' jit run "$work/requests.blood" 9 --host "$work/wide.blood" --stack 1
 returns unused_host 0 jit run "$work/requests.blood" 0 --host "$work/wide.blood" --stack 1
 echo 'fn ask(i: u64) { while true { } }' >"$work/endless.blood"
@@ -299,11 +371,6 @@ wait $!
 undelivered closed "$closed"
 exec {full}>&- {closed}>&-
 
-in_megabytes() {
-  local limit=$1
-  shift
-  (ulimit -v $((limit * 1024)) && "$@")
-}
 repeat sum +0 500000
 echo "fn main(b: u8) -> u8 { b$sum }" >"$work/chain.blood"
 refuses chain_memory "$work/chain.blood:1:24: this expression has too many operators" in_megabytes 128 jit run "$work/chain.blood" 1
@@ -318,10 +385,27 @@ returns long_text_memory 1040000 in_megabytes 384 jit run "$work/long_text.blood
 certify long_text 5 520371 0 1 1 accepted
 truncate -s 1G "$work/gigabyte.bin"
 echo 'fn main(ctx: [u8]) -> u64 { echo(ctx).len() + echo(ctx).len() }' >"$work/answers.blood"
-breaks_off answers 'the answers of the host exceed 2047 MiB' jit run "$work/answers.blood" --host "$work/echo.blood" --context "$work/gigabyte.bin"
-echo 'fn main(ctx: [u8], more: u64) -> u64 { echo(ctx).len() + echo(ctx[1048576..]).len() + echo(ctx[..more]).len() }' >"$work/most_answers.blood"
+cat >"$work/not_copied.blood" <<'EOF'
+fn main(d: str, n: u64) -> u64 {
+    let s = ""
+    s.push(d)
+    s.push("")
+    for _ in 0..n { s.push("x") }
+    s.len()
+}
+EOF
+returns not_copied 1073741824 jit run "$work/not_copied.blood" 0 --context "$work/gigabyte.bin"
+breaks_off copied_context 'the lists or texts of the program need more than 64 MiB or find no free range of addresses' jit run "$work/not_copied.blood" 1 --context "$work/gigabyte.bin"
+returns answers 2147483648 jit run "$work/answers.blood" --host "$work/echo.blood" --context "$work/gigabyte.bin"
+echo 'fn main(ctx: [u8]) { while echo(ctx).len() > 0 { } }' >"$work/endless_answers.blood"
+traps endless_answers fuel_exhausted jit run "$work/endless_answers.blood" --host "$work/echo.blood" --context "$work/gigabyte.bin" --fuel 10000000
+traps unpaid_answer fuel_exhausted in_megabytes 1600 jit run "$work/endless_answers.blood" --host "$work/echo.blood" --context "$work/gigabyte.bin" --fuel 10
+printf 'fn main(ctx: [u8], more: u64) -> u64 {\n    let a = echo(ctx)\n    let b = echo(ctx[1048576..])\n    let c = echo(ctx[..more])\n    a.len() + b.len() + c.len()\n}\n' >"$work/most_answers.blood"
 returns most_answers 2146435072 jit run "$work/most_answers.blood" 0 --host "$work/echo.blood" --context "$work/gigabyte.bin"
-breaks_off one_answer_more 'the answers of the host exceed 2047 MiB' jit run "$work/most_answers.blood" 1 --host "$work/echo.blood" --context "$work/gigabyte.bin"
+breaks_off one_answer_more 'the lists or texts of the program need more than 64 MiB or find no free range of addresses' jit run "$work/most_answers.blood" 1 --host "$work/echo.blood" --context "$work/gigabyte.bin"
+printf 'fn main(ctx: [u8], more: u64) -> u64 {\n    let a = echo(ctx)\n    let b = echo(ctx[1048576..])\n    let s = if more > 0 { "a$more" } else { "" }\n    a.len() + b.len() + s.len()\n}\n' >"$work/no_addresses.blood"
+returns no_addresses 2146435072 jit run "$work/no_addresses.blood" 0 --host "$work/echo.blood" --context "$work/gigabyte.bin"
+breaks_off no_address_left 'the lists or texts of the program need more than 64 MiB or find no free range of addresses' jit run "$work/no_addresses.blood" 1 --host "$work/echo.blood" --context "$work/gigabyte.bin"
 rm "$work/gigabyte.bin"
 
 repeat sum +0 250
@@ -344,6 +428,17 @@ done
 returns most_places a in_megabytes 384 jit run "$work/places_2097.blood"
 refuses places_memory "$work/places_2098.blood:3099:15: the program is too large from here on" in_megabytes 384 jit run "$work/places_2098.blood"
 refuses sums_memory "$work/sums.blood:1:703579: the program is too large from here on" in_megabytes 384 jit run "$work/sums.blood" --depth 10
+many_moves=$(
+  printf 'fn all('
+  for i in {0..63}; do printf 'a%s: str, ' "$i"; done
+  printf ') -> u64 { 1 }\nfn main() -> u64 {\n'
+  for i in {0..999}; do printf '    let s%s = "a"\n' "$i"; done
+  printf '    all('
+  for i in {0..62}; do printf 's%s, ' "$i"; done
+)
+repeat body '${if true{s63}else{s63}}' 35000
+printf '%s"%s")\n}\n' "$many_moves" "$body" >"$work/many_moves.blood"
+refuses many_moves "$work/many_moves.blood:1003:840314: this expression changes or moves a \`str\` variable whose text is in use; do that in a statement of its own" timeout 10 "$root/build/jit-blood" run "$work/many_moves.blood"
 repeat body $'for i in 0..0 { }\n' 3200
 printf 'priv fn main() {\n    if false {\n%s    }\n    main()\n}\n' "$body" >"$work/frames.blood"
 for count in 1701 1702 13000; do

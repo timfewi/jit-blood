@@ -4371,3 +4371,1018 @@ fn main(d: [u8]) -> u64 fails { std.Malformed } { std.text.from_utf8_slice(d).le
 === file
 fn text(d: [u8]) -> [u8] fails { std.Malformed } { d.to_str()? }
 fn main(d: [u8]) -> u64 { (text(d) ?? d).len() }
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    if "$d" == "[97, 98, 99]" { 1 } else { 0 }
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    "$d".len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "a\$n"
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "$d.len()"
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "x"
+    s.push(s)
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "x"
+    let t: [u8] = s
+    s.push("y")
+    t.len()
+}
+=== file
+fn g(s: str) -> str { s }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab").len()
+}
+=== file
+fn g(d: [u8]) -> str { d }
+fn main(d: [u8], n: u64) -> u64 {
+    g(d).len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "ab"
+    s.push('c')
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "x" + "y"
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    "${1}".len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "x"
+    let t = s
+    s.push("y")
+    t.len() * 10 + s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "x$n"
+    let t = s
+    s.push("y")
+    t.len() * 10 + s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "x$n"
+    let t = s
+    t.push("y")
+    t.len() * 10 + s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "x$n"
+    let t: str = s
+    s.push("y")
+    t.len() * 10 + s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "x$n"
+    let t: [u8] = s
+    s = "abc"
+    t.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    let t: [u8] = s
+    let u = t[1..]
+    s.push("k")
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    let t: [u8] = d
+    t = s
+    s.push("k")
+    t.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    let t: [u8] = d
+    t = s
+    s.push("k")
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    let t: [u8] = d
+    for i in 0..2 { s.push("k")
+    t = s }
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    let t: [u8] = d
+    for i in 0..2 { s.push("k")
+    t = s }
+    t.len()
+}
+=== file
+fn g(a: [u8]) -> [u8] { a[1..] }
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    let t = g(s)
+    s.push("k")
+    t.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t: [u8] = d
+    if n > 0 { t = "a$n" }
+    t.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t: [u8] = d
+    for i in 0..3 { t = "a$i" }
+    t.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t: [u8] = d
+    for i in 0..3 { let s = "a$i"
+    t = s }
+    t.len()
+}
+=== file
+fn g(s: str) -> u64 { s.push("k")
+s.len() }
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    g(s) + g(s)
+}
+=== file
+fn g(s: str) -> u64 { let t = s
+t.push("k")
+t.len() }
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    g(s) + g(s)
+}
+=== file
+fn g(s: str) -> str { let t = s
+t }
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    g(s).len()
+}
+=== file
+fn g(s: str) -> str { let t = s
+t.push("k")
+t }
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    g(s).len()
+}
+=== file
+fn g(s: str) -> str { if s.len() > 9 { s } else { "kk" } }
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    g(s).len()
+}
+=== file
+fn g(s: str) -> str { return s }
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    g(s).len()
+}
+=== file
+fn g(s: str) -> str { let t = "a"
+t = s
+t }
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    g(s).len()
+}
+=== file
+fn g(d: [u8]) -> str { "a$d" }
+fn main(d: [u8], n: u64) -> u64 {
+    g(d).len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    let t = s == if n > 0 { s.push("k")
+    "abc" } else { "x" }
+    if t { 1 } else { 0 }
+}
+=== file
+fn g(a: [u8], n: u64) -> u64 { a.len() * 10 + n }
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    let t = g(s, if n > 0 { s.push("k")
+    s.len() } else { 0 })
+    t
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    s.push(if n > 0 { s } else { "" })
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    let t = "zz"
+    s = t
+    s.push("k")
+    s.len() + t.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    s.push(d)
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let b = ""
+    b.push_byte(200)
+    b.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "a${}b"
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "$true"
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "$if"
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "${'a'}"
+    s.len()
+}
+=== file
+fn g(s: str) -> str { let k = "x"
+k = s
+k }
+fn main(d: [u8], n: u64) -> u64 {
+    g("abc").len()
+}
+=== file
+fn g(s: str) -> u64 { let k = "x"
+k = s
+k.push("j")
+k.len() }
+fn main(d: [u8], n: u64) -> u64 {
+    g("abc")
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let k = "x"
+    if n > 0 { let j = "y$n"
+    k = j
+    if j.len() > 5 { return 0 } }
+    k.push("a")
+    k.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let k = "x"
+    let j = "y"
+    for i in 0..2 { k = j }
+    k.push("a")
+    k.len()
+}
+=== file
+fn g(s: str) -> u64 { let t = s
+t.push("x")
+t.len() }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab")
+}
+=== file
+fn g(s: str) -> str { let t = s
+t }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab").len()
+}
+=== file
+fn h(n: u64) -> str { "a$n" }
+fn g(n: u64) -> [u8] { h(n) }
+fn main(d: [u8], n: u64) -> u64 {
+    g(n).len()
+}
+=== file
+fn g(n: u64) -> [u8] { "a$n" }
+fn main(d: [u8], n: u64) -> u64 {
+    g(n).len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "a"
+    s.push_byte(200)
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "a"
+    if n > 5 { s.push_byte(200) }
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "a"
+    s.push_u64(d[0])
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    "a".push("x")
+    1
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "a"
+    s.push(d)
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "a"
+    s.push(b"x")
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let a = "a"
+    let b = "b$n"
+    let v: [u8] = b
+    b.push("x")
+    a.len() + v.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u = if n == 1 { t } else { "x$n" }
+    t.push("a")
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u: [u8] = if n == 1 { t } else { "x$n" }
+    t.push("a")
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u = "ab"
+    let w = if n == 1 { t } else { d }
+    w.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u = "ab"
+    t.push(if n == 1 { t } else { u })
+    t.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u = "ab"
+    if t == (if n == 1 { t } else { u }) { 1 } else { 0 }
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u = "ab"
+    if t == if n == 1 { t } else { u } { 1 } else { 0 }
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let k: u64 = 0
+    for b in if n == 1 { t } else { "ab" } { k += 1 }
+    k
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let k: u64 = 0
+    for b in (if n == 1 { t } else { "ab" }) { t.push("x")
+    k += 1 }
+    k
+}
+=== file
+fn g(s: str) -> str { if s.len() > 1 { s } else { "a" } }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab").len()
+}
+=== file
+fn g(s: str) -> u64 { let t = if s.len() > 1 { s } else { "a" }
+t.push("x")
+t.len() }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab")
+}
+=== file
+fn g(a: str, b: str) -> u64 { a.len() * 10 + b.len() }
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u = "ab"
+    g(if n == 1 { t } else { u }, if n == 1 { t } else { u })
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let v: [u8] = t
+    let w = if n == 1 { t } else { "x$n" }.len()
+    w + v.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let v: [u8] = t
+    let w = "a"
+    w.push(if n == 1 { t } else { "x$n" })
+    w.len() + v.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u = "ab"
+    if (if n == 1 { t } else { u }) == (if n == 2 { t } else { u }) { 1 } else { 0 }
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let k: [u8] = if n == 1 { t } else { "x" }
+    if t == (if n == 1 { t } else { "abc" }) { 1 } else { k.len() }
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let v: [u8] = t
+    let w = "a"
+    w.push(d.to_str() ?? t)
+    w.len() + v.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let v: [u8] = t
+    let w = "a"
+    w.push(d.to_str() catch { std.Malformed { at } => t })
+    w.len() + v.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let v: [u8] = t
+    let w = "a"
+    w.push(match d.rfind("b") { .Some(i) => t, .None => "k" })
+    w.len() + v.len()
+}
+=== file
+fn g(a: str, b: str) -> u64 { a.len() * 10 + b.len() }
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let v: [u8] = t
+    g("a", d.to_str() ?? t) + v.len()
+}
+=== file
+fn g(s: str, n: u64) -> str { let t = s
+if n > 1 { t } else { "a" } }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", n).len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let v: [u8] = t
+    let u: [u8] = if n == 1 { let k: u64 = 7
+    t } else { "a" }
+    u.len() + v.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u: [u8] = if n == 1 { let k: u64 = 7
+    t } else { "a" }
+    let v: [u8] = if n == 1 { let k: u64 = 7
+    t } else { "a" }
+    u.len() + v.len()
+}
+=== file
+fn g(a: str) -> u64 { a.len() }
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let v: [u8] = t
+    g(if n == 1 { let k: u64 = 7
+    t } else { "a" }) + v.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u: [u8] = d
+    for i in 0..3 { t.push("x")
+    u = t }
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u: [u8] = d
+    for i in 0..3 { t.push("x")
+    u = t }
+    t.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u: [u8] = d
+    let w = "a"
+    for i in 0..3 { w.push(if n == i { t } else { "x" })
+    u = t }
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u: [u8] = d
+    let w = "a"
+    for i in 0..3 { w.push(if n == i { t } else { "x" })
+    u = t }
+    w.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let t = "bcd"
+    let u: [u8] = d
+    let w = "a"
+    for i in 0..3 { w.push(if n == i { let k: u64 = 1
+    t } else { "x" })
+    u = t }
+    u.len() + w.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let u: [u8] = if n > 1 { let k = "x"
+    k.push("$n")
+    k } else { "a" }
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let u: [u8] = if n > 1 { let k = "x"
+    k.push("$n")
+    k } else { d }
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let u = "a"
+    let v: [u8] = d
+    if n > 1 { let k = "x"
+    v = k }
+    v.len()
+}
+=== file
+fn g(n: u64) -> [u8] { let k = "ab"
+if n > 1 { k } else { "a" } }
+fn main(d: [u8], n: u64) -> u64 {
+    g(n).len()
+}
+=== file
+fn g(d: [u8], n: u64) -> [u8] { let k = "ab"
+if n > 1 { let z: u64 = 1
+k } else { d } }
+fn main(d: [u8], n: u64) -> u64 {
+    g(d, n).len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    if s == (if n > 1 { let k = "x"
+    k } else { s }) { 1 } else { 0 }
+}
+=== file
+fn g(a: [u8], b: [u8]) -> u64 { a.len() * 10 + b.len() }
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    g(s, if n > 1 { let k: u64 = 1
+    s } else { "x" })
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let s = "abc"
+    for b in if n > 1 { let k: u64 = 1
+    s } else { d } { if b == 'a' { return 9 } }
+    s.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let k: u64 = 0
+    for b in if n > 1 { let s = "x"
+    s.push("y")
+    s } else { d } { k += 1 }
+    k
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let u = if n > 1 { let s = "x"
+    s.push("y")
+    s } else { d }
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let u: [u8] = (if n > 1 { let s = "x"
+    s.push("y")
+    s } else { "a" })
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let u: [u8] = if n > 1 { if n > 2 { let s = "x"
+    s.push("y")
+    s } else { "b" } } else { "a" }
+    u.len()
+}
+=== file
+fn g(a: [u8]) -> u64 { a.len() }
+fn main(d: [u8], n: u64) -> u64 {
+    g(if n > 1 { let s = "x"
+    s.push("y")
+    s } else { "a" })
+}
+=== file
+fn g(a: [u8]) -> u64 { a.len() }
+fn main(d: [u8], n: u64) -> u64 {
+    g((if n > 1 { let s = "x"
+    s.push("y")
+    s } else { "a" }))
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    if d == if n > 1 { let s = "x"
+    s.push("y")
+    s } else { "a" } { 1 } else { 0 }
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    if d == (if n > 1 { let s = "x"
+    s.push("y")
+    s } else { "a" }) { 1 } else { 0 }
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    if (if n > 1 { let s = "x"
+    s.push("y")
+    s } else { "a" }) == d { 1 } else { 0 }
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    d.rfind(if n > 1 { let s = "x"
+    s.push("y")
+    s } else { "a" }) ?? 9
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    if d.starts_with(if n > 1 { let s = "x"
+    s.push("y")
+    s } else { "a" }) { 1 } else { 0 }
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let u: [u8] = d.to_str() ?? if n > 1 { let s = "x"
+    s.push("y")
+    s } else { "a" }
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let u: [u8] = d.to_str() catch { std.Malformed { at } => { let s = "x"
+    s.push("y")
+    s } }
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let u: [u8] = match d.rfind("b") { .Some(i) => { let s = "x"
+    s.push("y")
+    s }
+    .None => "z" }
+    u.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let x: [u8] = d
+    x = if n > 1 { let s = "x"
+    s.push("y")
+    s } else { d }
+    x.len()
+}
+=== file
+fn main(d: [u8], n: u64) -> u64 {
+    let x: [u8] = d
+    x = if n > 1 { let s = "x"
+    s.push("y")
+    s } else { "a" }
+    x.len()
+}
+=== file
+fn g(n: u64) -> [u8] { let t: [u8] = if n > 1 { let s = "x"
+s.push("y")
+s } else { "a" }
+t[1..] }
+fn main(d: [u8], n: u64) -> u64 {
+    g(n).len()
+}
+=== file
+fn g(s: str, n: u64) -> str { let t = s
+t }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", n).len()
+}
+=== file
+fn g(s: str, n: u64) -> str { s }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", n).len()
+}
+=== file
+fn g(s: str, n: u64) -> str { if n > 1 { s } else { "a" } }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", n).len()
+}
+=== file
+fn g(s: str, n: u64) -> str { return if n > 1 { s } else { "a" } }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", n).len()
+}
+=== file
+fn g(s: str, n: u64) -> str { let t = s
+return if n > 1 { "a" } else { t } }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", n).len()
+}
+=== file
+fn g(s: str, n: u64) -> str { let u = "k"
+let t = s
+if n > 1 { u } else { t } }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", n).len()
+}
+=== file
+fn g(s: str, d: [u8]) -> str { let t = s
+match d.rfind("b") { .Some(_) => "x", .None => t } }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", d).len()
+}
+=== file
+fn g(s: str, d: [u8]) -> str { let t = s
+d.to_str() catch { std.Malformed { .. } => t } }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", d).len()
+}
+=== file
+fn g(s: str, n: u64) -> str { if n > 1 { let k: u64 = 2
+s } else { "a" } }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", n).len()
+}
+=== file
+fn g(s: str, n: u64) -> str { let t = s
+if n > 1 { let k: u64 = 2
+t } else { "a" } }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", n).len()
+}
+=== file
+fn g(s: str, n: u64) -> str { while true { if n > 1 { return s }
+return "k" }
+"a" }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", n).len()
+}
+=== file
+fn g(s: str, n: u64) -> str { let t = s
+while true { return if n > 1 { t } else { "k" } }
+"a" }
+fn main(d: [u8], n: u64) -> u64 {
+    g("ab", n).len()
+}
+=== u64
+let s = "a$n
+=== u64
+let s = "a${n"
+s.len()
+=== u64
+let s = "a${n // b}"
+s.len()
+=== u64
+let s = "a${n n}"
+s.len()
+=== u64
+let s = "a${n;}"
+s.len()
+=== u64
+let s = "a${"b$n}"
+s.len()
+=== u64
+let s = "$x"
+s.len()
+=== u64
+let s = "$main"
+s.len()
+=== u64
+let s = "${}"
+s.len()
+=== u64
+let s = "$d"
+s.len()
+=== u64
+let s = "${b"a"}"
+s.len()
+=== u64
+let s = "${if p { 1 } else { 2 }}"
+s.len()
+=== u64
+let s = "${1 + 2}"
+s.len()
+=== u64
+let s = "$n"
+s += "a"
+s.len()
+=== u64
+let s = "$n"
+s.append("a")
+s.len()
+=== u64
+let s = "$n"
+s.push()
+s.len()
+=== u64
+let s = "$n"
+s.push("a", "b")
+s.len()
+=== u64
+let s = "$n"
+s.push(1)
+s.len()
+=== u64
+let s = "$n"
+s.push_u64("1")
+s.len()
+=== u64
+let s = "$n"
+s.push_byte("a")
+s.len()
+=== u64
+let s = "$n"
+s.push_byte(n)
+s.len()
+=== u64
+let s = "$n"
+s.push_byte(300)
+s.len()
+=== u64
+let s = "$n"
+s.clear(1)
+s.len()
+=== u64
+NAME.push("a")
+n
+=== u64
+let t = NAME
+d.push("a")
+n
+=== u64
+d.clear()
+n
+=== u64
+let s = "$n"
+s = n
+s.len()
+=== u64
+let s = "$n"
+s = d
+s.len()
+=== u64
+let s = "$n"
+s.push("a").len()
+=== u64
+let s: u64 = "$n"
+s
+=== u64
+let s: str = d
+s.len()
+=== u64
+"$n"
+=== u64
+if "$n" { 1 } else { 2 }
+=== u64
+"$n" + 1
+=== u64
+let s = "$n"
+s[0].to_u64()
+=== u64
+let s = "a"
+let t = s
+t.push("b")
+s.len()
+=== u64
+let s = "a"
+for i in 0..n { let t = s; t.push("b") }
+1
+=== [u8]
+"$n"
+=== [u8]
+let s = "$n"
+s
+=== [u8]
+let s: [u8] = "$n"
+s
+=== [u8]
+let s: [u8] = "$n"
+t(s)
+=== str
+d
+=== str
+let s: [u8] = "a"
+s
+=== str
+n
+=== str
+if p { "a" }
+=== str
+let s = "a"
+s.push("b")
+=== str
+d.to_str()
+=== str
+b"a"
+=== str
+"${}${n "$n"}"
+=== str
+"${n "$n"}"
+=== str
+"$n${n "$n"}"
+=== str
+"${"$n" "$n"}"
+=== str
+"$n${}"
+=== file
+fn text_of(s: str) -> [u8] { s }
+fn main(n: u64) -> u64 {
+    let s = "$n"
+    (text_of(s)[0] + if n > 1 { s = "zz"
+1u8 } else { 0u8 }).to_u64()
+}
+=== file
+fn text_of(s: str) -> [u8] { s }
+fn main(n: u64) -> u64 {
+    let s = "$n"
+    if text_of(s)[0] == if n > 1 { s.clear()
+1u8 } else { 0u8 } { 1 } else { 2 }
+}
+=== file
+fn text_of(s: str) -> [u8] { s }
+fn main(n: u64) -> u64 {
+    let s = "$n"
+    if (text_of(s)[..1][0]) < if n > 1 { s.push("0")
+1u8 } else { 0u8 } { 1 } else { 2 }
+}
+=== file
+fn text_of(s: str) -> [u8] { s }
+fn main(n: u64) -> u64 {
+    let s = "$n"
+    (text_of(s)[1] & if n > 1 { s.clear()
+1u8 } else { 2u8 }).to_u64()
+}

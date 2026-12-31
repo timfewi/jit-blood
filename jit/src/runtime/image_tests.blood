@@ -19,6 +19,8 @@ test "fuel pays for the start and then for whole units" {
     assert image.fuel_for(first) == .Some(0) && image.fuel_for(first + 30) == .Some(0)
     assert image.fuel_for(first + 31) == .Some(1) && image.fuel_for(first + 62) == .Some(2)
     assert image.fuel_for(std.u64.MAX) == .Some((std.u64.MAX - first) / 31)
+    assert image.cost_of(0) == 0 && image.cost_of(1) == 1 && image.cost_of(31) == 1 && image.cost_of(32) == 2
+    assert image.cost_of(std.u64.MAX) == std.u64.MAX / 31 + 1
 }
 
 test "a unit covers the way to the host only if there is one" {

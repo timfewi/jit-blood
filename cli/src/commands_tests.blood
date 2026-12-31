@@ -93,6 +93,110 @@ priv fn first_run(lines: [str]) -> Option<u64> {
     .None
 }
 
+test "a function of the host pays for a `str` at each call" {
+    provide { std.Unsafe, std.sys.Stdio.Capture } {
+        provide { jit_blood.Memory, jit_blood.Code } {
+            let options = parse_options("run main.blood".split(" "))?
+            for size in [0u64, 1, 128, 255, 256, 257, 25_600] {
+                let costs = [0u64, 0]
+                for kind in 0..2 {
+                    let host = jit_blood.lower("fn size(text: ${["str", "[u8]"][kind]}) -> u64 { text.len() }")?
+                    let module = jit_blood.lower_with("fn main(d: str) -> u64 { size(d) + size(d) }", host.host_functions()?)?
+                    let loaded = jit_blood.load(module.image("main")?, 5, 1_048_576)?
+                    defer unload(move loaded)?
+                    let fuel: Option<u64> = .Some(1_000_000)
+                    let context = std.bytes.Bytes.zeroed(size)
+                    let end = loaded.run_with([], context, 1000) { request => answer(host, "size", request, options, mut fuel)? }?
+                    assert end.outcome == .Returned(2 * size)
+                    costs[kind] = 1_000_000 - (fuel ?? 0)
+                    fuel = .Some(costs[kind] - 1)
+                    let is_answered = try {
+                        let _ = loaded.run_with([], context, 1000) { request => answer(host, "size", request, options, mut fuel)? }?
+                        true
+                    } catch {
+                        HostStopped { outcome, .. } => {
+                            assert outcome == .Trapped(.Fuel)
+                            false
+                        }
+                        _ => ?
+                    }
+                    assert !is_answered
+                }
+                assert costs[0] == costs[1] + 2 * ((size + 255) / 256)
+            }
+        }
+    }
+}
+
+test "loading a function of the host costs fuel for all its code" {
+    provide { std.Unsafe, std.sys.Stdio.Capture } {
+        provide { jit_blood.Memory, jit_blood.Code } {
+            let options = parse_options("run main.blood".split(" "))?
+            let costs: Vec<u64> = []
+            for others in [0u64, 100, 200, 0, 0] {
+                let is_long = costs.len() == 3
+                let name = if costs.len() == 4 { "one".repeat(100_000) } else { "one" }
+                let source = if is_long { "struct E${"e".repeat(256_000)} { }\nfn one() -> u64 fails { E${"e".repeat(256_000)} } { 1 }\n" } else { "fn $name() -> u64 { 1 }\n" }
+                for i in 0..others { source.push("fn other$i() -> u64 { $i }\n") }
+                let host = jit_blood.lower(source)?
+                let request = jit_blood.lower_with("fn main(calls: u64) -> u64 {\n    let sum: u64 = 0\n    for _ in 0..calls { sum += $name()${if is_long { " ?? 0" } else { "" }} }\n    sum\n}", host.host_functions()?)?
+                let loaded = jit_blood.load(request.image("main")?, 5, 1_048_576)?
+                defer unload(move loaded)?
+                let fuel: Option<u64> = .Some(1_000_000)
+                assert loaded.run_with([1], "", 100) { asked => answer(host, name, asked, options, mut fuel)? }?.outcome == .Returned(1)
+                let cost = 1_000_000 - (fuel ?? 0)
+                let image = host.image(name)?
+                let run: u64 = if is_long { 1 } else { 0 }
+                assert cost == image.cost_of(LOAD_WORK * image.code_size()) + (image.text_size() + name.len() + 255) / 256 + run
+                costs.push(cost)
+                fuel = .Some(7 * cost)
+                assert loaded.run_with([7], "", 100) { asked => answer(host, name, asked, options, mut fuel)? }?.outcome == .Returned(7)
+                assert fuel == .Some(0)
+                fuel = .Some(cost - 1)
+                let ending = try { loaded.run_with([1], "", 100) { asked => answer(host, name, asked, options, mut fuel)? }?.outcome } catch {
+                    HostStopped { outcome, .. } => outcome
+                    _ => ?
+                }
+                assert ending == .Trapped(.Fuel)
+            }
+            assert costs[1] > 5 * costs[0] && costs[2] - costs[1] > 5 * costs[0]
+            assert costs[3] > 1000 && costs[0] < 1000 && costs[4] > costs[0] + 1100
+        }
+    }
+}
+
+test "the host pays for the texts in a trace before it shows them" {
+    provide { std.Unsafe, std.sys.Stdio.Capture } {
+        provide { jit_blood.Memory, jit_blood.Code } {
+            let host = jit_blood.lower("fn size(d: [u8]) -> u64 { d.len() }\nfn same(d: [u8]) -> [u8] { d }")?
+            let module = jit_blood.lower_with("fn main(d: [u8]) -> u64 { size(d) + same(d).len() }", host.host_functions()?)?
+            let loaded = jit_blood.load(module.image("main")?, 5, 1_048_576)?
+            defer unload(move loaded)?
+            let options = [parse_options("run main.blood".split(" "))?, parse_options("run main.blood --trace".split(" "))?]
+            for size in [0u64, 1, 65_535, 65_536, 65_537, 200_000] {
+                let costs = [0u64, 0]
+                let context = std.bytes.Bytes.zeroed(size)
+                for traced in 0..2 {
+                    let fuel: Option<u64> = .Some(1_000_000)
+                    let end = loaded.run_with([], context, 100_000) { request => answer(host, ["size", "same"][request.function], request, options[traced], mut fuel)? }?
+                    assert end.outcome == .Returned(2 * size)
+                    costs[traced] = 1_000_000 - (fuel ?? 0)
+                }
+                assert costs[1] == costs[0] + 3 * std.num.min(size, 65_536)
+                let shown = std.sys.Stdio.Capture.stderr_text()?
+                assert shown.split("ask ").len() == 3
+                std.sys.Stdio.Capture.clear_stderr()
+                let fuel: Option<u64> = .Some(std.num.min(size, 65_536))
+                let ending = try { loaded.run_with([], context, 100_000) { request => answer(host, "size", request, options[1], mut fuel)? }?.outcome } catch {
+                    HostStopped { outcome, .. } => outcome
+                    _ => ?
+                }
+                assert ending == .Trapped(.Fuel) && std.sys.Stdio.Capture.stderr_text()? == ""
+            }
+        }
+    }
+}
+
 test "a certificate records at most 4096 calls" {
     provide { std.Unsafe } {
         provide { jit_blood.Memory, jit_blood.Code } {

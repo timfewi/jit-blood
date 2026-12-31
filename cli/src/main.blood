@@ -7,12 +7,15 @@ const CONTEXT_LIMIT: u64 = 1_073_741_824
 
 /// Default budget of executed code bytes, some ten seconds of simple instructions.
 const WORK_LIMIT: u64 = 100_000_000_000
+/// Compiling and loading a byte of code takes about as long as running this many.
+const LOAD_WORK: u64 = 64
 
 /// Requests that a certificate records. The checker replays the program for each of them.
 const RECORD_LIMIT: u64 = 4096
 const TOO_MANY_REQUESTS: str = "a certificate records at most 4096 calls of host functions"
+const NO_RECORD: str = "a run that ends for lack of fuel or memory has a record only with 1 to 4096 requests"
 
-const LISTS_FULL: str = "the lists of the program need more than 64 MiB"
+const MEMORY_FULL: str = "the lists or texts of the program need more than 64 MiB or find no free range of addresses"
 
 /// The program was accepted, but its run or the output broke off.
 pub struct Unfinished { pub reason: str }
@@ -39,7 +42,7 @@ priv fn print_result(ty: jit_blood.Type, value: u64, text: [u8]) needs { std.sys
     match ty {
         .Bool => print_out(if value == 0 { "false\n" } else { "true\n" })?
         .Unit => {}
-        .Bytes => {
+        .Bytes | .Text => {
             print_out(text)?
             print_out("\n")?
         }
@@ -67,15 +70,21 @@ priv fn compile(path: str, hosts: Vec<jit_blood.HostFunction>) -> jit_blood.Modu
     }
 }
 
-/// A function of the host stopped with a trap, which also ends the program.
-@derive(Copy)
-priv struct HostTrapped { trap: jit_blood.Trap }
+/// A function of the host stopped with a trap or for lack of memory, which also ends the program.
+priv struct HostStopped { name: str, outcome: jit_blood.Outcome }
 
 /// Runs one function of the host file in fresh memory. All of them share `fuel`, which the
-/// first call sets from the size of their code.
-priv fn answer(host: jit_blood.Module, name: str, request: jit_blood.Request, options: Options, mut fuel: Option<u64>) -> jit_blood.Answer needs { jit_blood.Memory, jit_blood.Code, std.Unsafe } fails { HostTrapped, Unfinished } {
+/// first call sets from the size of their code. Each call costs fuel for compiling and
+/// loading the code, for copying its strings and names, for checking a `str` and for each byte
+/// of a text in the trace. A call without the fuel for all but its answer is not in the trace,
+/// and one that stops later has no answer there.
+priv fn answer(host: jit_blood.Module, name: str, request: jit_blood.Request, options: Options, mut fuel: Option<u64>) -> jit_blood.Answer needs { jit_blood.Memory, jit_blood.Code, std.Unsafe, std.sys.Stdio } fails { HostStopped, Unfinished } {
     try {
         let image = host.image(name)?
+        let left = fuel ?? image.fuel_for(WORK_LIMIT) ?? 0
+        let started = image.cost_of(LOAD_WORK * image.code_size()) + (image.text_size() + name.len() + jit_blood.BYTES_PER_FUEL - 1) / jit_blood.BYTES_PER_FUEL
+        if started > left { fail HostStopped { name: name.clone(), outcome: .Trapped(.Fuel) } }
+        left -= started
         let loaded = jit_blood.load(image, options.depth, options.stack * 1_048_576)?
         defer unload(move loaded)?
         let types = image.parameter_types()
@@ -84,17 +93,23 @@ priv fn answer(host: jit_blood.Module, name: str, request: jit_blood.Request, op
         for i in 0..types.len() {
             if types[i].is_text() { text = request.text(i) } else { numbers.push(request.arguments[i]) }
         }
-        let report = loaded.run(numbers, text, fuel ?? image.fuel_for(WORK_LIMIT) ?? 0)?
-        fuel = .Some(report.fuel_left)
+        loaded.limit_result(request.affordable())
+        let checked = if types.contains(.Text) { (text.len() + jit_blood.BYTES_PER_FUEL - 1) / jit_blood.BYTES_PER_FUEL } else { 0 }
+        if options.trace { checked += std.num.min(text.len(), jit_blood.TRACE_LIMIT) }
+        if checked > left { fail HostStopped { name: name.clone(), outcome: .Trapped(.Fuel) } }
+        if options.trace { print_error(request.trace(types))? }
+        let report = loaded.run(numbers, text, left - checked)?
+        let shown = if options.trace { std.num.min(report.text().len(), jit_blood.TRACE_LIMIT) } else { 0 }
+        if shown > report.fuel_left { fail HostStopped { name: name.clone(), outcome: .Trapped(.Fuel) } }
+        fuel = .Some(report.fuel_left - shown)
         match report.outcome {
             .Returned(value) => match image.result_type() {
                 .Unit => .Done
-                .Bytes => .Text(jit_blood.Report.into_text(move report))
+                .Bytes | .Text => .Text(jit_blood.Report.into_text(move report))
                 _ => .Number(value)
             }
             .Failed(error) => .Failed(error, report.fields().to_vec())
-            .Trapped(trap) => fail HostTrapped { trap }
-            .OutOfMemory => fail Unfinished { reason: "cannot run `$name`: $LISTS_FULL" }
+            stopped => fail HostStopped { name: name.clone(), outcome: stopped }
         }
     } catch {
         std.os.Errno { .. } => fail Unfinished { reason: "the system refused executable memory for `$name`" }
@@ -134,12 +149,12 @@ priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_b
     let requests: u64 = 0
     let left: u64 = fuel
     let report: Option<jit_blood.Report> = .None
+    let full = MEMORY_FULL.clone()
     let outcome = try {
         let finished = loaded.run_with(options.arguments, context.view_of(), fuel) { request =>
             requests += 1
             left = request.fuel_left
             if certifies && requests > RECORD_LIMIT { fail Unfinished { reason: TOO_MANY_REQUESTS } }
-            if options.trace { print_error(request.trace(functions[request.function].parameters))? }
             let value = answer(host, functions[request.function].name, request, options, mut host_fuel)?
             if options.trace { print_error(value.trace())? }
             value
@@ -149,7 +164,10 @@ priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_b
         report = .Some(finished)
         ending
     } catch {
-        HostTrapped { trap } => jit_blood.Outcome.Trapped(trap)
+        HostStopped { name, outcome } => {
+            full = "cannot run `$name`: $MEMORY_FULL"
+            outcome
+        }
         _ => ?
     }
     let finished = std.perf.now_ns()
@@ -157,7 +175,7 @@ priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_b
         print_error("compile ${compiled - started} ns, load ${entered - mapping} ns, run ${finished - entered} ns, code ${image.code_size()} bytes, fuel ${fuel - left}, host calls $requests\n")?
     }
     if certifies {
-        let .Some(exchanges) = loaded.exchanges() else { fail Unfinished { reason: TOO_MANY_REQUESTS } }
+        let .Some(exchanges) = loaded.exchanges() else { fail Unfinished { reason: if outcome == .Trapped(.Fuel) || outcome == .OutOfMemory { NO_RECORD } else { TOO_MANY_REQUESTS } } }
         let observed = jit_blood.observation(report, exchanges, options.arguments, context.view_of(), fuel, options.depth)
         print_out("$certificate$observed")?
         return 0
@@ -176,7 +194,7 @@ priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_b
             print_error("trap: ${trap.name()}\n")?
             TRAPPED
         }
-        .OutOfMemory => fail Unfinished { reason: LISTS_FULL }
+        .OutOfMemory => fail Unfinished { reason: full }
     }
 }
 
