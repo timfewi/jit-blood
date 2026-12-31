@@ -494,7 +494,7 @@ priv fn Parser.skip_block(mut p: Parser) fails { SourceError } {
 priv fn Parser.qualified_name(mut p: Parser) -> str fails { SourceError } {
     let name = p.name()?
     let parts: u64 = 1
-    while p.take(".") {
+    while p.token().from == p.tokens[p.at - 1].to && p.take(".") {
         let part = p.name()?
         name = "$name.$part"
         parts += 1
@@ -1950,7 +1950,7 @@ priv fn Parser.is_pattern(mut p: Parser, option: Value, binds: bool) -> Value fa
     p.check_own_type(option)?
     let some = p.variant_name()?
     let expected = p.program.add(.Lit(if some { 1 } else { 0 }))
-    if some && p.take("(") {
+    if some && !p.token().first_on_line && p.take("(") {
         let name = p.pattern()?
         p.expect(")")?
         if name != "" {
@@ -2753,6 +2753,7 @@ priv fn Parser.arm(mut p: Parser, ty: Type, slot: u64, earlier: Option<bool>) ->
         let named = p.variant_name()?
         if earlier == .Some(named) { fail p.value_error("the other variant is missing") }
         if named {
+            if p.token().first_on_line { fail p.error("this belongs on the line above") }
             p.expect("(")?
             let name = p.pattern()?
             p.expect(")")?
@@ -2828,6 +2829,7 @@ priv fn Parser.let_statement(mut p: Parser) -> Value fails { SourceError } {
 priv fn Parser.let_else(mut p: Parser) -> Value fails { SourceError } {
     let some = p.variant_name()?
     if !some { fail p.value_error("only `.Some(name)` is supported here") }
+    if p.token().first_on_line { fail p.error("this belongs on the line above") }
     p.expect("(")?
     let name = p.pattern()?
     p.expect(")")?

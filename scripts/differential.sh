@@ -782,7 +782,7 @@ check_group() {
     expected=190
   elif [ "$seed" = builds ]; then
     cp "$root"/tests/builds/* "$dir/" || return 1
-    expected=139
+    expected=146
     listed=13
     kept=steps
   elif ! "$fuzz" "$seed" "$dir" || [ ! -s "$dir/runs.txt" ]; then

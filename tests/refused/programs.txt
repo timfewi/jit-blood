@@ -5386,3 +5386,253 @@ fn main(n: u64) -> u64 {
     (text_of(s)[1] & if n > 1 { s.clear()
 1u8 } else { 2u8 }).to_u64()
 }
+=== str
+let s = r#"a"
+s
+=== str
+let s = r "a"
+s
+=== str
+let s = r#"a"##
+s
+=== str
+let s = r##"a"#
+s
+=== str
+let s = br"a\n"
+s
+=== str
+let s = br#"a"b"#
+s
+=== str
+let s = rb"a"
+s
+=== str
+let s = b#"a"#
+s
+=== str
+let s = R"a"
+s
+=== str
+let s = """a"""
+s
+=== str
+let s = """"""
+s
+=== str
+let s = """
+    a
+  b
+    """
+s
+=== str
+let s = """
+    a"""
+s
+=== str
+let s = """
+    a b """
+s
+=== str
+let s = """ // x
+    a
+    """
+s
+=== str
+let s = """
+	a
+    """
+s
+=== str
+let s = """
+    a
+	"""
+s
+=== str
+let s = """
+    a"""""
+s
+=== str
+let s = """
+    a\
+    b
+    """
+s
+=== str
+let s = b"""
+    a
+    """
+s
+=== str
+let s = r"""
+    a\n$n
+    """
+s
+=== str
+let s = """
+    a
+    """"
+s
+=== str
+let s = """
+    a
+    
+s
+=== str
+let s = """
+    \  a
+    """
+s
+=== str
+let s = """
+  a
+      """
+s
+=== str
+let s = "a\
+b"
+s
+=== str
+let s = b"é"
+s
+=== str
+let s = "${n // c
+}"
+s
+=== str
+let s = "${n
+(1)}"
+s
+=== str
+let s = """
+    ${n // c
+    }
+    """
+s
+=== str
+let s = """
+    $n"""
+s
+=== str
+let s = """
+    ${n}"""
+s
+=== str
+let s = """
+${n}
+    """
+s
+=== str
+let s = """
+  ${n}
+    """
+s
+=== str
+let s = """
+    a${n}
+  b
+    """
+s
+=== str
+let s = """
+    a$n
+  b
+    """
+s
+=== str
+let s = """
+    a\
+    b
+    """
+s
+=== str
+let s = """
+   \ta
+    """
+s
+=== str
+let s = """
+	
+    """
+s
+=== str
+let s = """
+    a
+	
+    """
+s
+=== str
+let s = """
+    a
+  	
+    """
+s
+=== str
+let s = """
+    a """"
+s
+=== str
+let s = """
+    """""
+s
+=== str
+let s = """
+    """"
+s
+=== str
+let s = """
+    a """ b
+    """
+s
+=== str
+let s = """
+    \e
+    """
+s
+=== str
+let s = """
+    \x80
+    """
+s
+=== str
+let s = "a\<CR>
+b"
+s
+=== file
+fn one(n: u64) -> Option<u64> { if n > 1 { .Some(n) } else { .None } }
+fn fails_late(n: u64) -> u64 fails { std.NotFound } { if n > 1 { fail std.NotFound { } } else { n } }
+fn main(n: u64) -> u64 {
+    match one(n) {
+        .Some
+        (q) => q
+        .None => 1
+    }
+}
+=== file
+fn one(n: u64) -> Option<u64> { if n > 1 { .Some(n) } else { .None } }
+fn fails_late(n: u64) -> u64 fails { std.NotFound } { if n > 1 { fail std.NotFound { } } else { n } }
+fn main(n: u64) -> u64 {
+    if one(n) is .Some
+    (q) { q } else { 1 }
+}
+=== file
+fn one(n: u64) -> Option<u64> { if n > 1 { .Some(n) } else { .None } }
+fn fails_late(n: u64) -> u64 fails { std.NotFound } { if n > 1 { fail std.NotFound { } } else { n } }
+fn main(n: u64) -> u64 {
+    let .Some
+    (q) = one(n) else { return 1 }
+    q
+}
+=== file
+fn one(n: u64) -> Option<u64> { if n > 1 { .Some(n) } else { .None } }
+fn fails_late(n: u64) -> u64 fails { std.NotFound } { if n > 1 { fail std.NotFound { } } else { n } }
+fn main(n: u64) -> u64 {
+    fails_late(n) catch { std .NotFound { } => 9 }
+}
+=== file
+fn one(n: u64) -> Option<u64> { if n > 1 { .Some(n) } else { .None } }
+fn fails_late(n: u64) -> u64 fails { std.NotFound } { if n > 1 { fail std.NotFound { } } else { n } }
+fn main(n: u64) -> u64 {
+    fails_late(n) catch { std
+.NotFound { } => 9 }
+}

@@ -137,3 +137,10 @@ returns_a_shown_text 0
 returns_a_shown_text 1
 returns_a_shown_text 2
 returns_a_shown_text 3
+raw_text 5
+text_of_lines 1
+text_of_lines 4
+lines_with_effects 0
+lines_with_effects 1
+lines_with_effects 2
+finds_a_line 1

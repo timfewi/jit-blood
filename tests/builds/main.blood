@@ -148,4 +148,11 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 136 { std.sys.Stdio.write_out("${returns_a_shown_text(1)}\n")? }
     if run == 137 { std.sys.Stdio.write_out("${returns_a_shown_text(2)}\n")? }
     if run == 138 { std.sys.Stdio.write_out("${returns_a_shown_text(3)}\n")? }
+    if run == 139 { show(raw_text(5))? }
+    if run == 140 { show(text_of_lines(1))? }
+    if run == 141 { show(text_of_lines(4))? }
+    if run == 142 { show(lines_with_effects(0))? }
+    if run == 143 { show(lines_with_effects(1))? }
+    if run == 144 { show(lines_with_effects(2))? }
+    if run == 145 { std.sys.Stdio.write_out("${finds_a_line(ctx, 1)}\n")? }
 }

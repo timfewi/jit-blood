@@ -170,13 +170,11 @@ test "a scalar becomes its UTF-8 bytes" {
 }
 
 test "broken strings are refused" {
-    for text in ["\"", "\"a", "b\"a", "\"a\nb\"", "\"\\\"", "\"\n"] { assert lexed("a $text") == "1:3 unterminated string" }
-    for text in ["\"\"\"a\"\"\"", "\"\"\"", "b\"\"\"a\"\"\""] { assert lexed("a $text") == "1:3 multi-line strings are not supported" }
-    for text in ["r\"a\"", "r#\"a\"#", "r#a", "ab\"c\"", "x\"c\""] { assert lexed("a $text") == "1:3 raw strings and raw names are not supported" }
+    for text in ["\"", "\"a", "b\"a", "\"a\nb", "\"\\\"", "\"\n", "r\"", "r\"a\n", "r#\"a\"", "r##\"a\"#", "r#\"a\\\"b", "\"\"\"\na", "\"\"\"\n", "\"\"\"\n\"\""] { assert lexed("a $text") == "1:3 unterminated string" }
+    for text in ["r#a", "ab\"c\"", "x\"c\"", "R\"a\"", "br\"a\"", "rb\"a\"", "b#\"a\"#", "r##a"] { assert lexed("a $text") == "1:3 unknown prefix of a string or a raw name" }
     for text in ["\"\\a\"", "b\"\\u{41}\"", "\"\\X41\"", "\"\\ \""] { assert lexed(text).ends_with("unsupported escape in a string") }
     for text in ["\"\\x80\"", "\"\\xff\"", "\"\\x4\"", "\"\\x\"", "\"\\xg0\"", "\"\\x4g\"", "\"\\x4G\"", "\"\\x4/\"", "\"\\x4:\"", "\"\\x4@\"", "b\"\\x80\""] { assert lexed(text).ends_with("`\\x` needs two hexadecimal digits up to 7F") }
     assert lexed("b\"é\"") == "1:3 byte strings hold ASCII only"
-    assert lexed("\"a\r\nb\"") == "1:3 write a carriage return as `\\r`"
 }
 
 test "strings with holes are split into their parts" {
@@ -193,7 +191,67 @@ test "strings with holes are split into their parts" {
     let words = [t.value for t in tokens.list if t.kind == .Piece || t.kind == .Middle || t.kind == .Rest || t.kind == .Text]
     assert words == [packed(TEXTS, 2), packed(TEXTS + 2, 2), packed(TEXTS + 4, 0), packed(TEXTS + 4, 1)]
     for source in ["\"$${", "\"$${a", "\"$${a}", "\"$$a", "\"$${\"", "\"$${\"$${a}\""] { assert lexed(source).ends_with("unterminated string") }
-    for source in ["\"$${a\n}\"", "\"$${a // b}\"", "\"$${\"$${\n}\"}\""] { assert lexed(source).ends_with("a string and its holes end on the same line, without comments") }
+    for source in ["\"$${a // b}\"", "\"$${a // b\n}\"", "\"$${\"$${// }\"}\""] { assert lexed(source).ends_with("a hole of a string cannot have a comment") }
+    for source in ["\"$${a\n}\"", "\"$${\"$${\na}\"}\"", "\"\"\"\n$${\na}\n\"\"\""] { assert lexed(source) == "accepted" }
+}
+
+/// The texts of all strings in a source, joined by `|`, or its error.
+priv fn texts(source: str) -> str {
+    try {
+        let tokens = tokenize(source)?
+        let bytes = tokens.texts.view_of()
+        let parts = [std.text.from_utf8_slice(bytes[(t.value >> 32) - TEXTS..(t.value >> 32) - TEXTS + (t.value & 0xffffffff)])? for t in tokens.list if t.kind == .Text || t.kind == .Bytes || t.kind == .Piece || t.kind == .Middle || t.kind == .Rest]
+        std.text.join(parts, "|")
+    } catch {
+        SourceError { line, column, message } => "$line:$column $message"
+        std.Malformed { .. } => "not UTF-8"
+    }
+}
+
+test "raw strings keep every byte" {
+    let cases = [
+        ("r\"\"", ""), ("r\"a\\n$$b$${c}$$$$\\\"", "a\\n$$b$${c}$$$$\\"), ("r#\"a\"b\"#", "a\"b"), ("r##\"\"#\"##", "\"#"), ("r#\"\"\"#", "\""), ("r#\"##\"#", "##"), ("r#\"\"\"\"\n a\n\"\"\"\"#", "\"\"\"\n a\n\"\"\"")
+        ("r\"a\r\n  b\n\"", "a\r\n  b\n"), ("r\"é // x\"", "é // x"), ("r\"a\" \"b\" r#\"c\"#", "a|b|c"), ("\"$${r\"}\"}\"", "|}|"), ("r\"\x01\t\"", "\x01\t")
+    ]
+    for case in cases {
+        let (source, expected) = case
+        assert texts(source) == expected
+    }
+    assert shapes("a r\"b\nc\" d\nr\"e\"")? == "|ntn|t|."
+}
+
+test "a multi-line string loses the indentation of its closing quotes" {
+    let q = "\"\"\""
+    let cases = [
+        ("$q\n    a\n    b\n    $q", "a\nb"), ("$q\n    $q", ""), ("$q\n$q", ""), ("$q\n\n$q", ""), ("$q\n\n\n  $q", "\n"), ("$q\n    a\n      b\n\n  \n    c \n    $q", "a\n  b\n\n\nc "), ("$q\n  a\n$q", "  a")
+        ("$q \t\n\ta\n\t$q", "a"), ("$q\r\n  a\r\n\r\n  b\r\n  $q", "a\n\nb"), ("$q\n  \"q\" \"\"r\"\"\n  $q", "\"q\" \"\"r\"\""), ("$q\n  \\$q\\t\\u{e9}\\x41\\n\n  $q", "\"\"\"\té\u{41}\n"), ("$q\n    a // b\n    $q", "a // b")
+        ("$q\n  $${a}b$$c\n    $$$$d $${e} \n  $q", "|b|\n  $$d | "), ("$q\n  $${\"x$$y\"}\n  $q", "|x||"), ("$q\n  $${\n$q\n    a\n    $q\n}\n  b\n  $q", "|a|\nb"), ("$q\n  a\n  $q $q\n    b\n    $q \"c\"", "a|b|c")
+    ]
+    for case in cases {
+        let (source, expected) = case
+        assert texts(source) == expected
+        assert texts("$source x").starts_with(expected)
+    }
+    assert shapes("a $q\n  b\n  $q c\nd")? == "|ntn|n|."
+    let refused = [
+        ("${q}a$q", "1:1 the text of a multi-line string starts on the next line"), (q.clone(), "1:1 the text of a multi-line string starts on the next line"), ("$q // a\n$q", "1:1 the text of a multi-line string starts on the next line"), ("$q$q", "1:1 the text of a multi-line string starts on the next line")
+        ("$q\n    a$q", "2:6 the closing quotes of a multi-line string need a line of their own"), ("$q\n  a\n  $q\"", "3:3 a multi-line string ends with three quotes"), ("$q\n    a\n  b\n    $q", "3:1 this line has to start with the indentation of the closing quotes"), ("$q\n\ta\n    $q", "2:1 this line has to start with the indentation of the closing quotes")
+        ("$q\n    a\n \t\n    $q", "3:1 this line has to start with the indentation of the closing quotes"), ("$q\n  a\\\n  $q", "2:4 unsupported escape in a string"), ("b$q\n  a\n  $q", "1:1 a multi-line string cannot have a prefix"), ("r$q\n  a\n  $q", "1:1 a multi-line string cannot have a prefix"), ("$q\n  $${a\n  $q", "3:3 the text of a multi-line string starts on the next line")
+    ]
+    for case in refused {
+        let (source, expected) = case
+        assert texts(source) == expected
+    }
+}
+
+test "plain strings can span lines" {
+    let cases = [("\"a\nb\"", "a\nb"), ("\"a\r\n  b\"", "a\r\n  b"), ("b\"a\nb\"", "a\nb"), ("\"a$$b\nc$${d}\n\"", "a|\nc|\n")]
+    for case in cases {
+        let (source, expected) = case
+        assert texts(source) == expected
+    }
+    assert shapes("a \"b\nc\" d\ne")? == "|ntn|n|."
+    assert lexed("\"\n\n\" #") == "3:3 unsupported character"
 }
 
 test "the strings of a source follow each other" {

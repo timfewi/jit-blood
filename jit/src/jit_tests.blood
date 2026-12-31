@@ -1715,7 +1715,7 @@ test "the holes of a string show texts and typed numbers" {
         ("\"$$n$${n}$$c$${c && n > 1}$$s$${s.len()}$${n.to_u8()}\"", "accepted"), ("\"$${\"$${\"a$$n\"}\"}\"", "accepted"), ("\"$${if c { \"}\" } else { \"{$$n\" }}\"", "accepted"), ("\"$$n.len()$$$$n$$\"", "accepted")
         ("\"$${1}\"", "give the number a type, for example 5u64"), ("\"$${if c { 1 } else { 2 }}\"", "give the number a type, for example 5u64"), ("\"$$d\"", "$shows [u8]"), ("\"$${d.rfind_byte(1)}\"", "$shows Option<u64>"), ("\"$${b\"a\"}\"", "$shows an array of bytes")
         ("\"$$true\"", "`true` is a keyword or an unsupported construct"), ("\"$$x\"", "unknown name `x`"), ("\"$$main\"", "unknown name `main`"), ("\"$${}\"", "expected an expression"), ("\"$${n n}\"", "expected `}`"), ("\"$${}$${n \"$$n\"}\"", "expected an expression"), ("\"$${n \"$$n\"}\"", "expected `}`"), ("\"$$n$${s \"$$n\"}\"", "expected `}`"), ("\"$${\"$$n\" \"$$n\"}\"", "expected `}`"), ("\"$${n;}\"", "expected `}`")
-        ("\"$${n // a\n}\"", "a string and its holes end on the same line, without comments"), ("\"$${\nn}\"", "a string and its holes end on the same line, without comments"), ("\"$$n", "unterminated string")
+        ("\"$${n // a\n}\"", "a hole of a string cannot have a comment"), ("\"$${\nn}\"", "accepted"), ("\"$${n\n(1)}\"", "expected `}`"), ("\"$$n", "unterminated string")
     ]
     let wrong: Vec<str> = []
     for case in cases {

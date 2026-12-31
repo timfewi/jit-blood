@@ -169,51 +169,134 @@ priv fn lex_scalar(source: str, from: u64) -> (u64, u32) fails { SourceError } {
     (i + 1, value.to_u32())
 }
 
-/// Reads a string from its opening quote, or the rest of one behind a hole, and appends its
-/// bytes to `texts`. The text starts at `at` and ends in front of a quote or the next hole. A
-/// byte string has no holes and no byte above 0x7F, because Blood treats such a string as a
-/// temporary value.
-priv fn lex_text(source: str, from: u64, at: u64, kind: TokenKind, first_on_line: bool, mut texts: std.bytes.Bytes) -> Token fails { SourceError } {
-    let is_bytes = kind == .Bytes
-    let start = texts.len()
+/// The spaces and tabs in front of the closing quotes of a multi-line string.
+@derive(Copy)
+priv struct Indent { from: u64, to: u64 }
+
+/// The bytes of all strings so far. A multi-line string is known by its number among those of
+/// the source, and `indents` has what each of its lines loses.
+priv struct Strings { texts: std.bytes.Bytes, indents: Vec<Indent>, opened: u64 }
+
+/// Whether three quotes are at a position.
+priv fn has_quotes(source: str, at: u64) -> bool { peek(source, at) == '"' && peek(source, at + 1) == '"' && peek(source, at + 2) == '"' }
+
+/// The position behind the spaces and tabs at `at`.
+priv fn behind_blanks(source: str, at: u64) -> u64 {
     let i = at
-    if kind != .Rest && peek(source, i) == '"' && peek(source, i + 1) == '"' { fail error_at(source, from, "multi-line strings are not supported") }
-    while peek(source, i) != '"' {
+    while peek(source, i) == ' ' || peek(source, i) == '\t' { i += 1 }
+    i
+}
+
+/// The start of the text in a line of a multi-line string. A line without a text can be shorter
+/// than the indentation.
+priv fn behind_indent(source: str, line: u64, indent: Indent) -> u64 fails { SourceError } {
+    for i in 0..indent.to - indent.from {
+        let c = peek(source, line + i)
+        if c == '\n' || c == '\r' { return line + i }
+        if c != source.byte(indent.from + i) { fail error_at(source, line, "this line has to start with the indentation of the closing quotes") }
+    }
+    line + indent.to - indent.from
+}
+
+/// Opens the multi-line string whose quotes are at `from` and returns its number and the start
+/// of its first line.
+priv fn open_block(source: str, from: u64, mut strings: Strings) -> (u64, u64) fails { SourceError } {
+    let end = behind_blanks(source, from + 3)
+    if peek(source, end) == '\r' { end += 1 }
+    if peek(source, end) != '\n' { fail error_at(source, from, "the text of a multi-line string starts on the next line") }
+    if strings.opened == strings.indents.len() { strings.indents.push(Indent { from: 0, to: 0 }) }
+    strings.opened += 1
+    (strings.opened - 1, end + 1)
+}
+
+/// Reads a string from its opening quote, or the rest of one behind a hole, and appends its
+/// bytes to `strings`. The text starts at `at` and ends in front of the closing quotes or the
+/// next hole. A `block` is the number of a multi-line string. A byte string has no holes and no
+/// byte above 0x7F, because Blood treats such a string as a temporary value.
+priv fn lex_text(source: str, from: u64, at: u64, kind: TokenKind, block: Option<u64>, first_on_line: bool, mut strings: Strings) -> Token fails { SourceError } {
+    let is_bytes = kind == .Bytes
+    let start = strings.texts.len()
+    let i = at
+    let line: Option<u64> = if kind == .Text && block is .Some(_) { .Some(at) } else { .None }
+    loop {
+        if line is .Some(begin) {
+            line = .None
+            let number = block ?? 0
+            let end = behind_blanks(source, begin)
+            if has_quotes(source, end) {
+                if peek(source, end + 3) == '"' { fail error_at(source, end, "a multi-line string ends with three quotes") }
+                strings.indents[number] = Indent { from: begin, to: end }
+                i = end + 2
+                break
+            }
+            if begin != at { strings.texts.push_byte('\n') }
+            i = behind_indent(source, begin, strings.indents[number])?
+        }
         let c = peek(source, i)
-        if c == 0 || c == '\n' { fail error_at(source, from, "unterminated string") }
         let next = peek(source, i + 1)
+        if c == 0 { fail error_at(source, from, "unterminated string") }
+        if c == '"' && block is .None { break }
+        if block is .Some(_) {
+            if has_quotes(source, i) { fail error_at(source, i, "the closing quotes of a multi-line string need a line of their own") }
+            if c == '\n' || c == '\r' {
+                line = .Some(if c == '\r' { i + 2 } else { i + 1 })
+                continue
+            }
+        }
         if c == '\\' {
             if next == 'x' {
                 let high = digit_value(peek(source, i + 2))
                 let low = digit_value(peek(source, i + 3))
                 if high > 7 || low > 15 { fail error_at(source, i, "`\\x` needs two hexadecimal digits up to 7F") }
-                texts.push_byte((high * 16 + low).to_u8())
+                strings.texts.push_byte((high * 16 + low).to_u8())
                 i += 4
             } else if next == 'u' && !is_bytes {
                 let (end, scalar) = lex_scalar(source, i + 2)?
-                let _ = texts.push_scalar(scalar)
+                let _ = strings.texts.push_scalar(scalar)
                 i = end
             } else {
                 let .Some(byte) = escaped(next) else { fail error_at(source, i, "unsupported escape in a string") }
-                texts.push_byte(byte)
+                strings.texts.push_byte(byte)
                 i += 2
             }
             continue
         }
-        if c == '\r' { fail error_at(source, i, "write a carriage return as `\\r`") }
         if is_bytes && c > 127 { fail error_at(source, i, "byte strings hold ASCII only") }
         if c == '$' && !is_bytes && (next == '{' || is_name_start(next)) {
-            return Token { kind: if kind == .Rest { .Middle } else { .Piece }, from, to: if next == '{' { i + 2 } else { i + 1 }, value: packed(TEXTS + start, texts.len() - start), suffix: .Absent, first_on_line }
+            return Token { kind: if kind == .Rest { .Middle } else { .Piece }, from, to: if next == '{' { i + 2 } else { i + 1 }, value: packed(TEXTS + start, strings.texts.len() - start), suffix: .Absent, first_on_line }
         }
-        texts.push_byte(c)
+        strings.texts.push_byte(c)
         i += if c == '$' && !is_bytes && next == '$' { 2 } else { 1 }
     }
-    Token { kind, from, to: i + 1, value: packed(TEXTS + start, texts.len() - start), suffix: .Absent, first_on_line }
+    Token { kind, from, to: i + 1, value: packed(TEXTS + start, strings.texts.len() - start), suffix: .Absent, first_on_line }
+}
+
+/// The number of `#` in front of the opening quote of a raw string whose `r` is at `at`.
+priv fn raw_marks(source: str, at: u64) -> Option<u64> {
+    let i = at + 1
+    while peek(source, i) == '#' { i += 1 }
+    if peek(source, at) == 'r' && peek(source, i) == '"' { .Some(i - at - 1) } else { .None }
+}
+
+/// Reads a raw string, which ends at a quote with as many `#` as in front of it.
+priv fn lex_raw(source: str, from: u64, marks: u64, first_on_line: bool, mut strings: Strings) -> Token fails { SourceError } {
+    let start = strings.texts.len()
+    let i = from + marks + 2
+    let run: Option<u64> = .None
+    while i < source.len() && run != .Some(marks) {
+        let c = source.byte(i)
+        run = if c == '"' { .Some(0) } else if c == '#' && run is .Some(count) { .Some(count + 1) } else { .None }
+        i += 1
+    }
+    if run != .Some(marks) { fail error_at(source, from, "unterminated string") }
+    let text = source[from + marks + 2..i - marks - 1]
+    strings.texts.push_str(text)
+    Token { kind: .Text, from, to: i, value: packed(TEXTS + start, text.len()), suffix: .Absent, first_on_line }
 }
 
 /// Reads a string up to its end or into its next hole in braces, and returns the position
 /// behind that and whether it is in such a hole.
-priv fn lex_pieces(source: str, first: Token, mut tokens: Vec<Token>, mut texts: std.bytes.Bytes) -> (u64, bool) fails { SourceError } {
+priv fn lex_pieces(source: str, first: Token, block: Option<u64>, mut tokens: Vec<Token>, mut strings: Strings) -> (u64, bool) fails { SourceError } {
     let token = first
     loop {
         tokens.push(token)
@@ -222,7 +305,7 @@ priv fn lex_pieces(source: str, first: Token, mut tokens: Vec<Token>, mut texts:
         let end = token.to
         while is_name_part(peek(source, end)) { end += 1 }
         tokens.push(Token { kind: .Name, from: token.to, to: end, value: 0, suffix: .Absent, first_on_line: false })
-        token = lex_text(source, end, end, .Rest, false, mut texts)?
+        token = lex_text(source, end, end, .Rest, block, false, mut strings)?
     }
 }
 
@@ -243,21 +326,36 @@ priv fn lex_doc(source: str, from: u64, first_on_line: bool) -> Token fails { So
     Token { kind: .Doc, from, to: end, value: 0, suffix: .Absent, first_on_line }
 }
 
-/// The hole of a string that is being read, with the braces that are open in it.
+/// The hole of a string that is being read, with the braces that are open in it and the number
+/// of the string if it has several lines.
 @derive(Copy)
-priv struct Hole { from: u64, braces: u64 }
+priv struct Hole { from: u64, braces: u64, block: Option<u64> }
 
 /// Splits a source file into tokens. The last token is always `End`. The limit on the source
 /// also keeps the strings within their range of addresses. Blood ends a line at a carriage
 /// return, even inside of a comment, so one without a line feed behind it is refused.
+///
+/// What the lines of a multi-line string lose is only known at its end. So a source with such
+/// strings is read twice, first to find all ends and then to take the texts.
 pub fn tokenize(source: str) -> Tokens fails { SourceError } {
     check_length(source.len())?
     for at in 0..source.len() {
         if source.byte(at) == 0 { fail error_at(source, at, "a source file cannot contain zero bytes") }
         if source.byte(at) == '\r' && peek(source, at + 1) != '\n' { fail error_at(source, at, "a carriage return needs a line feed behind it") }
     }
+    let strings = Strings { texts: std.bytes.Bytes.new(), indents: [], opened: 0 }
+    let tokens = split(source, mut strings)?
+    if strings.opened > 0 {
+        strings.texts.clear()
+        strings.opened = 0
+        tokens = split(source, mut strings)?
+    }
+    Tokens { list: move tokens, texts: move strings.texts }
+}
+
+/// The tokens of a source. The lines of its multi-line strings lose what `strings` knows.
+priv fn split(source: str, mut strings: Strings) -> Vec<Token> fails { SourceError } {
     let tokens: Vec<Token> = []
-    let texts = std.bytes.Bytes.new()
     let i: u64 = 0
     let first_on_line = true
     let holes: Vec<Hole> = []
@@ -265,12 +363,14 @@ pub fn tokenize(source: str) -> Tokens fails { SourceError } {
         let c = source.byte(i)
         if holes.len() > 0 {
             let hole = holes.len() - 1
-            if c == '\n' || c == '/' && peek(source, i + 1) == '/' { fail error_at(source, holes[hole].from, "a string and its holes end on the same line, without comments") }
+            if c == '/' && peek(source, i + 1) == '/' { fail error_at(source, i, "a hole of a string cannot have a comment") }
             if c == '{' { holes[hole].braces += 1 }
             if c == '}' {
                 if holes[hole].braces == 0 {
-                    let (next, is_open) = lex_pieces(source, lex_text(source, i, i + 1, .Rest, false, mut texts)?, mut tokens, mut texts)?
+                    let block = holes[hole].block
+                    let (next, is_open) = lex_pieces(source, lex_text(source, i, i + 1, .Rest, block, false, mut strings)?, block, mut tokens, mut strings)?
                     if !is_open { holes.truncate(hole) }
+                    first_on_line = false
                     i = next
                     continue
                 }
@@ -293,22 +393,31 @@ pub fn tokenize(source: str) -> Tokens fails { SourceError } {
         let token = if is_name_start(c) {
             let end = i
             while is_name_part(peek(source, end)) { end += 1 }
-            if peek(source, end) == '"' && end == i + 1 && c == 'b' {
-                let token = lex_text(source, i, end + 1, .Bytes, first_on_line, mut texts)?
+            let marks = raw_marks(source, i)
+            if marks is .Some(_) || c == 'b' && peek(source, i + 1) == '"' {
+                if has_quotes(source, i + 1) && marks.unwrap_or(0) == 0 { fail error_at(source, i, "a multi-line string cannot have a prefix") }
+                let token = if marks is .Some(count) { lex_raw(source, i, count, first_on_line, mut strings)? } else { lex_text(source, i, end + 1, .Bytes, .None, first_on_line, mut strings)? }
                 tokens.push(token)
                 first_on_line = false
                 i = token.to
                 continue
             }
-            if peek(source, end) == '"' || peek(source, end) == '#' { fail error_at(source, i, "raw strings and raw names are not supported") }
+            if peek(source, end) == '"' || peek(source, end) == '#' { fail error_at(source, i, "unknown prefix of a string or a raw name") }
             Token { kind: .Name, from: i, to: end, value: 0, suffix: .Absent, first_on_line }
         } else if is_digit(c) {
             lex_number(source, i, first_on_line)?
         } else if c == '\'' {
             lex_char(source, i, first_on_line)?
         } else if c == '"' {
-            let (next, is_open) = lex_pieces(source, lex_text(source, i, i + 1, .Text, first_on_line, mut texts)?, mut tokens, mut texts)?
-            if is_open { holes.push(Hole { from: i, braces: 0 }) }
+            let block: Option<u64> = .None
+            let at = i + 1
+            if has_quotes(source, i) {
+                let (number, line) = open_block(source, i, mut strings)?
+                block = .Some(number)
+                at = line
+            }
+            let (next, is_open) = lex_pieces(source, lex_text(source, i, at, .Text, block, first_on_line, mut strings)?, block, mut tokens, mut strings)?
+            if is_open { holes.push(Hole { from: i, braces: 0, block }) }
             first_on_line = false
             i = next
             continue
@@ -325,5 +434,5 @@ pub fn tokenize(source: str) -> Tokens fails { SourceError } {
     }
     if holes.len() > 0 { fail error_at(source, holes[holes.len() - 1].from, "unterminated string") }
     tokens.push(Token { kind: .End, from: source.len(), to: source.len(), value: 0, suffix: .Absent, first_on_line: true })
-    Tokens { list: move tokens, texts: move texts }
+    tokens
 }
