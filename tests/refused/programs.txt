@@ -3744,3 +3744,532 @@ struct A { }
 fn g(d: [u8]) -> [u8] fails { A } { d }
 fn f(d: [u8]) -> [u8] { let s: str = "abc"
     g(s) ?? d }
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v.push(1u8)
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v.push(true)
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v.push()
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v.push(1, 2)
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v.clear(1)
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v.truncate(true)
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v.pop()
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v.get(1)
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: u64 = v.get(true) ?? 1
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: u64 = v.get(1) + 1
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: bool = v.contains(1u8)
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v[0] = true
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v[0] = 1u8
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v[0] += true
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v[0] /= 0
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v[0] /= 2u64 - 2u64
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v[0] %= 3 - 3
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v[true]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: u64 = v[true]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: u64 = v[0][0]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v = 1
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v = [1u8]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v += [1]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec<u64> = v + v
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: bool = v == 1
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec = [1]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec<u64> = [1 2]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec<u64> = [1,, 2]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec<u64> = [,]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec<u64> = [1u8]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec<u64> = [1, true]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec<u8> = [300]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec<u8> = "ab"
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x = []
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x = [1, 2]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x = [1u64, 2u8]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec<u64> = [[1]]
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x = Vec.new<u64>(1)
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    for x in v { v.push(x) }
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    for x in v { v[0] = x }
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    for x in v { v = [x] }
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    for x in v { let _ = v.pop() ?? 0 }
+    n
+}
+=== file
+fn h(mut v: Vec<u64>) { v.push(1) }
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    for x in v { h(mut v) }
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    for x in v { x = 1 }
+    n
+}
+=== file
+fn h(mut v: Vec<u64>) { v.push(1) }
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    h(v)
+    n
+}
+=== file
+fn h(mut v: Vec<u64>) { v.push(1) }
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    h(mut 1)
+    n
+}
+=== file
+fn h(mut v: Vec<u64>) { v.push(1) }
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    h([1])
+    n
+}
+=== file
+fn g(v: Vec<u64>) -> u64 { v.len() }
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    g(mut v)
+    n
+}
+=== file
+fn g(v: Vec<u64>) -> u64 { v.len() }
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    g([1u8])
+    n
+}
+=== file
+fn g(v: Vec<u64>) -> u64 { v.len() }
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    g(1)
+    n
+}
+=== file
+fn g(v: Vec<u64>) -> u64 { v.len() }
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    g()
+    n
+}
+=== file
+fn t(mut v: Vec<u64>, mut w: Vec<u64>) { v.push(w.len()) }
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    t(mut v, mut v)
+    n
+}
+=== file
+fn t(mut v: Vec<u64>, mut w: Vec<u64>) { v.push(w.len()) }
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    t(mut v, v)
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec<u8> = v.clone()
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v?
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: u64 = v ?? 1
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: Vec<u64> = if n > 1 { [1] } else { 1 }
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: u64 = v.len
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v.length()
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: u64 = v.last()
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    n.push(1)
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: bool = !v
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    if v { }
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v.push(3).len()
+    n
+}
+=== file
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: bool = v == [v.pop() ?? 1]
+    n
+}
+=== file
+fn p(mut v: Vec<u64>) -> Vec<u64> { v.push(1)
+    v.clone() }
+fn f(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let x: bool = v != p(mut v)
+    n
+}
+=== file
+fn f(v: Vec<u64>) -> u64 { v.push(1)
+1 }
+=== file
+fn f(v: Vec<u64>) -> u64 { v = [1]
+1 }
+=== file
+fn f(v: Vec<u64>) -> u64 { v[0] = 1
+1 }
+=== file
+fn h(mut v: Vec<u64>) { v.push(1) }
+fn f(v: Vec<u64>) -> u64 { h(mut v)
+1 }
+=== file
+fn f(v: Vec<u64>) -> Vec<u64> { v }
+=== file
+fn f(v: Vec<u64>) -> Vec<u64> { return v }
+=== file
+fn f(mut v: Vec<u64>) -> Vec<u64> { v }
+=== file
+fn f(mut v: Vec<u64>, v: u64) -> u64 { 1 }
+=== file
+fn f(v: mut Vec<u64>) -> u64 { 1 }
+=== file
+fn f(v: Vec<>) -> u64 { 1 }
+=== file
+fn f(v: Vec<u64) -> u64 { 1 }
+=== file
+fn f() -> Vec<u8> { [1u64, 2] }
+=== file
+fn f() -> Vec<u64> { }
+=== file
+fn f() -> Vec<u64> { 1 }
+=== file
+fn f() -> Vec<u64> { let v: Vec<u8> = [1]
+v }
+=== file
+fn f(v: Vec<u64>) { v.len() }
+=== file
+fn f(v: Vec<u8>) -> u64 { v[0] }
+=== file
+struct B { }
+fn f(v: Vec<u64>) -> Vec<u64> fails { B } { v }
+=== file
+struct B { }
+fn q() -> Vec<u64> fails { B } { [1] }
+fn f() -> u64 { q().len() }
+=== file
+fn f(v: Vec<u64>) -> u64 { let x: u64 = v.pop() ?? 1
+x }
+=== file
+fn f(v: Vec<u64>) -> u64 { v.clear()
+1 }
+=== file
+fn g(v: Vec<u8>, d: [u8]) -> [u8] { if v[0] == 1 { return "" }
+d }
+fn f(d: [u8]) -> [u8] { g([1], d) }
+=== file
+fn g(v: Vec<u8>, d: [u8]) -> [u8] { if v[0] == 1 { return "" }
+d }
+fn f(d: [u8]) -> [u8] { let v: Vec<u8> = [1]
+let x = g(v, d)
+v.push(1)
+d[x.len()..] }
+=== file
+fn g(mut v: Vec<u8>, d: [u8]) -> [u8] { v.push(1)
+d }
+fn f(d: [u8]) -> [u8] { let v: Vec<u8> = [1]
+g(mut v, d) }
+=== file
+fn g(v: Vec<u8>) -> [u8] { if v[0] == 1 { "a" } else { "b" } }
+fn f() -> [u8] { return g([1])[1..] }
+=== file
+fn part(o: Option<u8>, d: [u8]) -> [u8] { if o is .None { d[1..] } else { d } }
+fn f(d: [u8]) -> [u8] {
+    let o: Option<u8> = .Some(1)
+    let x = part(o, d)
+    o = .None
+    x
+}
+=== file
+fn part(o: Option<u8>, d: [u8]) -> [u8] { if o is .None { d[1..] } else { d } }
+fn f(d: [u8]) -> [u8] {
+    let o: Option<u8> = .Some(1)
+    let x = part(o, d)
+    o = .None
+    d[x.len()..]
+}
+=== file
+fn part(o: Option<u8>, d: [u8]) -> [u8] { if o is .None { d[1..] } else { d } }
+fn f(d: [u8]) -> [u8] {
+    let o: Option<u8> = .Some(1)
+    let x = d
+    for i in 0..2 { x = part(.None, x) }
+    x
+}
+=== file
+fn part(o: Option<u8>, d: [u8]) -> [u8] { if o is .None { d[1..] } else { d } }
+fn f(d: [u8]) -> [u8] {
+    let o: Option<u8> = .Some(1)
+    let x = d
+    while x.len() > 1 { x = part(.Some(1), x[1..]) }
+    d
+}
+=== file
+fn part(o: Option<u8>, d: [u8]) -> [u8] { if o is .None { d[1..] } else { d } }
+fn f(d: [u8]) -> [u8] {
+    let o: Option<u8> = .Some(1)
+    let x = d
+    for i in 0..2 { let q: Option<u8> = .None
+    x = part(q, x) }
+    x
+}
+=== file
+fn part(o: Option<u8>, d: [u8]) -> [u8] { if o is .None { d[1..] } else { d } }
+fn f(d: [u8]) -> [u8] {
+    let o: Option<u8> = .Some(1)
+    let x = if d.len() > 1 { part(o, d) } else { d }
+    o = .None
+    x
+}

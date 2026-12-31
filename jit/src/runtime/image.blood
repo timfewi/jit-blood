@@ -69,9 +69,10 @@ priv fn Module.has_signatures(m: Module) -> bool {
     true
 }
 
-priv fn has_option(types: [Type]) -> bool {
+/// Whether one of the types is only for the functions of a program.
+priv fn has_inner(types: [Type]) -> bool {
     for ty in types {
-        if ty.is_option() { return true }
+        if ty.is_option() || ty.is_list() { return true }
     }
     false
 }
@@ -82,7 +83,7 @@ priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
         if ty.is_text() { texts += 1 }
     }
     if texts > 1 { fail Unsupported { reason: "an entry function takes at most one `[u8]` or `str`" } }
-    if m.results[index].is_option() || has_option(m.parameters[index]) { fail Unsupported { reason: "an entry function cannot take or return an `Option`" } }
+    if has_inner([m.results[index]]) || has_inner(m.parameters[index]) { fail Unsupported { reason: "an entry function cannot take or return an `Option` or a `Vec`" } }
     if m.fallible.contains(index) { fail Unsupported { reason: "an entry function cannot fail; handle the errors inside of it" } }
     if !m.has_signatures() { fail Unsupported { reason: "the program and its host functions disagree" } }
     Image {

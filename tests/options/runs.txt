@@ -226,3 +226,14 @@ uses_byte 63
 uses_byte 64
 uses_byte 127
 uses_byte 128
+lends 0
+lends 1
+lends 2
+lends 3
+lends 4
+lends 255
+lends 256
+lends_out 0
+lends_out 1
+lends_out 3
+lends_out 256

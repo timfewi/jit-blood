@@ -212,6 +212,32 @@ pub fn host_last(ctx: [u8], c: u8) -> u64 { last(ctx, c) * 100 + last("xyx", c) 
 
 pub fn bytes_add(n: u64) -> u8 { small(n) ?? 255 + 1 }
 
+fn picked(o: Option<u8>, d: [u8]) -> [u8] { if o is .Some(c) && c > 1 { d[1..] } else { d } }
+
+pub fn lends(d: [u8], n: u64) -> [u8] {
+    let o: Option<u8> = .None
+    o = small(n)
+    let x = picked(o, d)
+    let y = picked(.None, x)
+    for _ in 0..n % 2 { y = x }
+    if n > 2 { y = picked(small(n), y) } else { x = picked(.Some(2), x) }
+    if x == y { return "same" }
+    if n > 3 { return x }
+    picked(o, y)
+}
+
+fn lent(o: Option<u8>) -> [u8] { if o is .None { "none" } else { b"some!" } }
+
+pub fn lends_out(d: [u8], n: u64) -> u64 {
+    let s = d
+    if n > 0 {
+        let o: Option<u8> = small(n)
+        s = lent(o)
+        if n > 2 { s = picked(o, s) }
+    }
+    s.len()
+}
+
 fn byte_content(n: u64) -> Option<u8> { small(n * 2) }
 
 pub fn uses_byte(n: u64) -> u64 {

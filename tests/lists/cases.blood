@@ -1,0 +1,487 @@
+namespace cases
+
+struct Bad { at: u64 }
+
+fn plus_five(mut v: Vec<u64>) -> u64 {
+    v.push(5)
+    v.len()
+}
+
+fn double(mut v: Vec<u64>) -> u64 {
+    for i in 0..v.len() { v[i] *= 2 }
+    100
+}
+
+fn add(mut v: Vec<u64>, x: u64) -> u64 {
+    v.push(x)
+    v.len()
+}
+
+fn sum(v: Vec<u64>) -> u64 {
+    let s: u64 = 0
+    for x in v { s = s * 10 + x }
+    s
+}
+
+fn up_to(n: u64) -> Vec<u64> {
+    let v: Vec<u64> = []
+    for i in 0..n { v.push(i) }
+    v
+}
+
+fn early(n: u64) -> Vec<u64> {
+    let v: Vec<u64> = [n]
+    loop {
+        v.push(v.len())
+        if v.len() > n { return v }
+        if v.len() > 5 { return [] }
+    }
+}
+
+fn even(n: u64) -> Vec<u64> fails { Bad } {
+    if n % 2 == 1 { fail Bad { at: n } }
+    [n / 2, n]
+}
+
+fn passes(n: u64) -> Vec<u64> fails { Bad } {
+    let v = even(n)?
+    v.push(7)
+    v
+}
+
+fn trap(n: u64) -> u64 { 1 / n }
+
+fn joined(v: Vec<u64>, n: u64) -> u64 { v.len() * 100 + n }
+
+pub fn literals(n: u64) -> u64 {
+    let v: Vec<u64> = [n, n + 1, 3,]
+    let w: Vec<u8> = [1, n.to_u8()]
+    let b: Vec<bool> = [n > 2, true]
+    let e: Vec<u64> = []
+    v[0] + v[1] * v[2] + w[1].to_u64() + (if b[0] { 1000 } else { 0 }) + e.len()
+}
+
+pub fn new_lists(n: u64) -> u64 {
+    let v = Vec.new<u64>()
+    let w: Vec<u8> = Vec.new()
+    let b = Vec.new<bool>()
+    let e = if v.is_empty() && w.len() == 0 && b == [] { 1000 } else { 0u64 }
+    v.push(n)
+    w.push(200)
+    b.push(n > 2)
+    v = if b[0] { Vec.new() } else { v.clone() }
+    e + v.len() * 100 + w[0].to_u64()
+}
+
+fn discarded(v: Vec<u64>, n: u64) -> u64 {
+    let _ = if n > 1 { v } else { Vec.new<u64>() }
+    let _ = if n > 2 { up_to(n) } else { v }
+    let _ = v
+    v.len() * 10 + v[0]
+}
+
+pub fn discards(n: u64) -> u64 {
+    let v = Vec
+        .new<u64>()
+    let w = Vec.
+        new<u64>()
+    v.push(n)
+    v.push(1)
+    w.push(n)
+    let _ = if n > 1 { v } else { up_to(n) }
+    discarded(v, n) + v.len() + w.len() * 1000
+}
+
+pub fn repeats_in_condition(n: u64) -> u64 {
+    let i: u64 = 0
+    let s: u64 = 0
+    while if i < n { let v = up_to(i)
+        i += 1
+        if v.len() % 2 == 1 { continue }
+        s += v.len()
+        true
+    } else { false } {
+        let w: Vec<u64> = [i]
+        s = s * 10 + w[0]
+    }
+    s
+}
+
+pub fn reads(n: u64) -> u64 {
+    let v: Vec<u64> = [4, 5, 6]
+    v[n]
+}
+
+pub fn reads_u8(n: u64) -> u8 {
+    let v: Vec<u8> = [250, 'a', 6]
+    v[n.to_u8()] + 5
+}
+
+pub fn reads_bool(n: u64) -> bool {
+    let v: Vec<bool> = [true, false]
+    !v[n] && v[0]
+}
+
+pub fn writes(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v[n] = 9
+    sum(v)
+}
+
+pub fn updates(n: u64) -> u64 {
+    let v: Vec<u64> = [100, 7]
+    v[0] += n
+    v[0] -= 5
+    v[1] *= n
+    v[0] /= n
+    v[1] %= 10
+    v[1] <<= n
+    v[1] >>= 1
+    v[0] |= 16
+    v[0] &= 63
+    v[0] ^= 3
+    sum(v)
+}
+
+pub fn updates_u8(n: u64) -> u8 {
+    let v: Vec<u8> = [200]
+    v[0] += n.to_u8()
+    v[0]
+}
+
+pub fn index_before_value(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    v[9 / n] = trap(n - 1)
+    v[0]
+}
+
+pub fn value_before_bounds(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    v[1] = trap(n)
+    v[0]
+}
+
+pub fn inner_bounds_before_value(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    v[v[1]] = trap(n)
+    v[0]
+}
+
+pub fn operand_before_bounds(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    v[1] += trap(n)
+    v[0]
+}
+
+pub fn bounds_before_division(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    v[n] /= n
+    v[0]
+}
+
+pub fn right_before_bounds(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    v[1] + trap(n)
+}
+
+pub fn compares_before_bounds(n: u64) -> bool {
+    let v: Vec<u64> = [1]
+    v[1] == trap(n)
+}
+
+pub fn nested_operand_first(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    (v[1] + 1) + trap(n)
+}
+
+pub fn converted_first(n: u64) -> u64 {
+    let v: Vec<u8> = [1]
+    v[1].to_u64() + trap(n)
+}
+
+pub fn condition_first(n: u64) -> bool {
+    let v: Vec<bool> = [false]
+    v[n] && trap(0) == 1
+}
+
+pub fn arguments_in_order(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    add(mut v, v[n]) + joined(v, trap(n))
+}
+
+pub fn byte_index_first(n: u64) -> u64 {
+    let v: Vec<u64> = [4, 5]
+    let u: Vec<u8> = [1, 2]
+    v[u[n]] + trap(n)
+}
+
+pub fn text_index_first(n: u64) -> u64 {
+    let v: Vec<u64> = [4, 5]
+    let d: [u8] = b"\x01\x02"
+    v[d[n]] + trap(n)
+}
+
+pub fn condition_before_change(n: u64) -> u64 {
+    let v: Vec<u64> = [n]
+    if v[0] == 1 && plus_five(mut v) == 2 && double(mut v) == 100 { sum(v) } else { v.len() }
+}
+
+pub fn list_of_elements(n: u64) -> u64 {
+    let v: Vec<u64> = [n, 3]
+    let w: Vec<u64> = [v[1], v[n], v[0], 7, n]
+    sum(w)
+}
+
+pub fn length_before_change(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    v.len() * 10 + add(mut v, n)
+}
+
+pub fn change_before_element(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    add(mut v, n) + v[1]
+}
+
+pub fn change_in_arguments(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    joined(v, add(mut v, n)) + add(mut v, v.len()) + add(mut v, add(mut v, v[0])) * 1000
+}
+
+pub fn pushes_popped() -> u64 {
+    let v: Vec<u64> = [1, 2, 0]
+    v.push(v.pop() ?? 9)
+    let x = v[v.pop() ?? 9]
+    let y = (v.pop() ?? 9) + v.len()
+    let z = v.len() * 100 + (v.pop() ?? 9)
+    x * 100_000 + y * 10_000 + z
+}
+
+pub fn pops(n: u64) -> u64 {
+    let v = up_to(n)
+    let a = v.pop() ?? 77
+    let b = v.pop() catch { std.NotFound {} => 88 }
+    let c = v.pop() catch { _ => return 99 }
+    a * 10_000 + b * 100 + c + v.len()
+}
+
+pub fn pops_until_empty(n: u64) -> u64 {
+    let v = up_to(n)
+    let s: u64 = 0
+    loop {
+        let x = v.pop() ?? break
+        s = s * 10 + x
+    }
+    s
+}
+
+pub fn finds(n: u64) -> u64 {
+    let v: Vec<u64> = [3, 1, 4]
+    let b: Vec<bool> = [false, true]
+    let w: Vec<u8> = [9, 200]
+    let t = b.get(n) ?? false
+    (v.get(n) ?? 9) * 1000 + (w.get(n) ?? 1).to_u64() * 10 + (if t { 1 } else { 0 })
+}
+
+pub fn finds_nothing_first(n: u64) -> u64 {
+    let v: Vec<u64> = [3]
+    v.get(n) ?? trap(n - 1)
+}
+
+pub fn contains_element(n: u64) -> bool {
+    let v: Vec<u64> = [3, 1, 4]
+    let e: Vec<u64> = []
+    v.contains(n) && !e.contains(n)
+}
+
+pub fn shortens(n: u64) -> u64 {
+    let v: Vec<u64> = [3, 1, 4]
+    v.truncate(n)
+    let len = v.len()
+    v.push(8)
+    let s = sum(v)
+    v.clear()
+    if v.is_empty() { s * 10 + len } else { 0 }
+}
+
+pub fn clones(n: u64) -> u64 {
+    let v: Vec<u64> = [n]
+    let w = v.clone()
+    w.push(2)
+    v[0] = 9
+    let x = w.clone().len()
+    sum(v) * 1000 + sum(w) * 10 + x
+}
+
+pub fn compares(n: u64) -> u64 {
+    let v = up_to(n)
+    let w: Vec<u64> = [0, 1]
+    let a: u64 = if v == w { 1 } else { 0 }
+    let b: u64 = if v != up_to(n) { 10 } else { 0 }
+    let c: u64 = if v == [0, 5] || v == [] { 100 } else { 0 }
+    a + b + c
+}
+
+pub fn assigns(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    let w: Vec<u64> = [2, 2]
+    v = up_to(n)
+    v.push(6)
+    w = v.clone()
+    v = w.clone()
+    w = if n > 2 { [5] } else { w.clone() }
+    v[0] = 7
+    sum(v) * 1000 + sum(w)
+}
+
+pub fn assigns_in_loop(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    for i in 0..n {
+        let w: Vec<u64> = [i]
+        for x in v { w.push(x) }
+        v = w.clone()
+        if i == 4 { break }
+    }
+    sum(v)
+}
+
+pub fn assigns_parameter(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    let w: Vec<u64> = [2]
+    replaces(mut v, n)
+    w.push(3)
+    sum(v) * 100 + sum(w)
+}
+
+fn replaces(mut v: Vec<u64>, n: u64) {
+    v = up_to(n)
+    v.push(n)
+    let _ = add(mut v, 1)
+}
+
+pub fn iterates(n: u64) -> u64 {
+    let s: u64 = 0
+    for x in up_to(n) {
+        if x == 2 { continue }
+        if x == 5 { break }
+        s = s * 10 + x + 1
+    }
+    let b: Vec<bool> = [true, false, true]
+    for x in b { s = s * 2 + if x { 1 } else { 0 } }
+    let w: Vec<u8> = [1, 200]
+    for x in w { s += x.to_u64() }
+    s
+}
+
+pub fn iterates_in_loop(n: u64) -> u64 {
+    let s: u64 = 0
+    for i in 0..n {
+        let v = up_to(i)
+        for x in v {
+            let w: Vec<u64> = [x, s % 9]
+            for y in w.clone() { s += y + v.len() }
+        }
+    }
+    s
+}
+
+pub fn returns_from_loop(n: u64) -> u64 {
+    for x in up_to(9) {
+        let v = up_to(x)
+        if v.len() == n { return sum(v) + 1 }
+    }
+    0
+}
+
+pub fn returns_early(n: u64) -> u64 { sum(early(n)) }
+
+pub fn fails_with_list(n: u64) -> u64 {
+    let v = even(n) ?? [8]
+    let w: Vec<u64> = passes(n) catch { Bad { at } => [at, 1] }
+    sum(v) * 10_000 + sum(w)
+}
+
+pub fn fails_in_arms(n: u64) -> u64 {
+    let v = even(n) catch { Bad { at } => return at }
+    sum(v)
+}
+
+pub fn chooses(n: u64) -> u64 {
+    let v: Vec<u64> = if n > 1 { up_to(n) } else { [4, 4] }
+    let d: [u8] = "a,b"
+    let w: Vec<u64> = match d.rfind(",") { .Some(i) => [i, n], .None => [] }
+    sum(v) * 100 + sum(w)
+}
+
+pub fn changes_three(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    let w: Vec<u64> = [2]
+    exchanges(mut v, mut w, n)
+    sum(v) * 1000 + sum(w)
+}
+
+fn exchanges(mut v: Vec<u64>, mut w: Vec<u64>, n: u64) {
+    let old = v.clone()
+    v = w.clone()
+    w = old.clone()
+    if n > 0 { exchanges(mut w, mut v, n - 1) }
+    v.push(n)
+}
+
+pub fn recurses(n: u64) -> u64 {
+    let v: Vec<u64> = []
+    descends(mut v, n)
+    sum(v)
+}
+
+fn descends(mut v: Vec<u64>, n: u64) {
+    let own: Vec<u64> = [n]
+    if n > 0 { descends(mut v, n - 1) }
+    v.push(own[0])
+}
+
+pub fn sorts(d: [u8]) -> u64 {
+    let v: Vec<u8> = []
+    for b in d { v.push(b) }
+    for i in 0..v.len() {
+        for j in 0..v.len() - i - 1 {
+            if v[j] > v[j + 1] {
+                let x = v[j]
+                v[j] = v[j + 1]
+                v[j + 1] = x
+            }
+        }
+    }
+    let s: u64 = 0
+    for b in v { s = s * 31 + b.to_u64() }
+    s
+}
+
+pub fn asks_in_order(n: u64) -> u64 {
+    let v: Vec<u64> = [next(n), next(n + 1)]
+    v[next(0)] = next(5)
+    v.push(next(v[0]))
+    sum(v)
+}
+
+pub fn asks_before_bounds(n: u64) -> u64 {
+    let v: Vec<u64> = [1]
+    v[n] + next(n)
+}
+
+pub fn sieve(n: u64) -> u64 {
+    let composite: Vec<bool> = []
+    for _ in 0..n { composite.push(false) }
+    let primes: Vec<u64> = []
+    for i in 2..n {
+        if composite[i] { continue }
+        primes.push(i)
+        let j = i * i
+        while j < n {
+            composite[j] = true
+            j += i
+        }
+    }
+    let s: u64 = 0
+    for p in primes { s += p }
+    s * 100 + primes.len()
+}

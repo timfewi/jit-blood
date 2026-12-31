@@ -223,6 +223,9 @@ traps host_trap division_by_zero jit run "$work/requests.blood" 9 --host "$work/
 echo 'fn ask(i: u64) { x }' >"$work/broken.blood"
 refuses broken_host "$work/broken.blood:1:18: unknown name \`x\`" jit run "$work/requests.blood" 9 --host "$work/broken.blood"
 echo 'fn ask(i: u64) { let a = i; let b = a; let c = b; let d = c; let e = d; let f = e; let g = f; let h = g; let j = h; let k = j; let l = k; let m = l; let _ = m }' >"$work/wide.blood"
+printf 'fn main(n: u64) -> u64 {\n    let v: Vec<u64> = []\n    for i in 0..n { v.push(i) }\n    v[n - 1]\n}\n' >"$work/long_list.blood"
+returns long_list 8388599 jit run "$work/long_list.blood" 8388600
+breaks_off longer_list 'the lists of the program need more than 64 MiB' jit run "$work/long_list.blood" 8388601
 breaks_off wide_host 'cannot run `ask`: the call depth needs more stack memory than allowed' jit run "$work/requests.blood" 9 --host "$work/wide.blood" --stack 1
 returns unused_host 0 jit run "$work/requests.blood" 0 --host "$work/wide.blood" --stack 1
 echo 'fn ask(i: u64) { while true { } }' >"$work/endless.blood"
