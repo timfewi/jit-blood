@@ -177,8 +177,8 @@ priv fn Generator.literal(mut g: Generator, k: Kind) -> str {
         .Bool => if g.chance(50) { "true" } else { "false" }
         .U8 => "${g.pick(256)}u8"
         .U64 => if g.chance(20) { "${EDGES[g.pick(EDGES.len())]}u64" } else { "${g.pick(40)}u64" }
-        .Bytes | .Shown => if g.chance(50) { "b\"${g.piece()}${g.pieces(3)}\"" } else { "\"${g.pieces(4)}\"" }
-        .Text | .Name | .Grown => "\"${g.pieces(4)}\""
+        .Bytes | .Shown => if g.chance(50) { "b\"${g.piece()}${g.pieces(3)}\"" } else { g.string() }
+        .Text | .Name | .Grown => g.string()
         .MaybeU64 | .MaybeU8 | .MaybeBool => if g.chance(30) { ".None" } else { ".Some(${g.literal(inner(k))})" }
         .ListU64 | .ListU8 | .ListBool => "[${std.text.join([g.literal(element(k)) for _ in 0..g.pick(4)], ", ")}]"
     }
@@ -192,6 +192,26 @@ priv fn Generator.piece(mut g: Generator) -> str { PIECES[g.pick(PIECES.len())].
 priv fn Generator.pieces(mut g: Generator, limit: u64) -> str {
     let parts = [g.piece() for _ in 0..g.pick(limit + 1)]
     std.text.join(parts, "")
+}
+
+const RAW_PIECES: [str; 10] = ["a", "b", ",", " ", "\\", "\\n", "$$x", "$${", "a,b", "\n  "]
+
+/// A string without holes in one of its forms.
+priv fn Generator.string(mut g: Generator) -> str {
+    if !g.chance(15) {
+        let text = g.pieces(4)
+        return g.quoted(text)
+    }
+    let text = std.text.join([RAW_PIECES[g.pick(RAW_PIECES.len())].clone() for _ in 0..g.pick(5)], "")
+    if g.chance(50) { "r\"$text\"" } else { "r#\"$text${["", "\"", "\"\"", "\\\""][g.pick(4)]}$text\"#" }
+}
+
+/// `text` between quotes, sometimes with a line of its own and an empty or another one behind it.
+priv fn Generator.quoted(mut g: Generator, text: str) -> str {
+    if !g.chance(12) { return "\"$text\"" }
+    let indent = ["", " ", "    ", "\t"][g.pick(4)]
+    let more = if g.chance(50) { "\n\n$indent${g.pieces(2)}" } else { "" }
+    "\"\"\"\n$indent$text$more\n$indent\"\"\""
 }
 
 priv fn Generator.variable(mut g: Generator, k: Kind, mutable: bool) -> Option<u64> {
@@ -500,7 +520,7 @@ priv fn Generator.shown(mut g: Generator, depth: u64) -> str {
         })
         out.push(g.pieces(2))
     }
-    "\"$out\""
+    g.quoted(out)
 }
 
 /// A `str` that is no variable.

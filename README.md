@@ -162,8 +162,9 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
   of a `Vec`, `break`, `continue`, `return`
 - All integer, comparison and logic operators with Blood's traps, `.to_u64()`,
   `.to_u8()`, `std.u64.MAX`
-- Strings `"..."` and `b"..."` with their escapes, and in `"..."` holes like `$name` and
-  `${n + 1}` that show a `str`, `u64`, `u8` or `bool`
+- Strings `"..."` and `b"..."` with their escapes, raw ones like `r"..."` and `r#"..."#`, and
+  `"""` with a text of whole lines, which lose the indentation of the closing `"""`. In
+  `"..."` and `"""` holes like `$name` and `${n + 1}` show a `str`, `u64`, `u8` or `bool`
 - For an `Option` `.Some(x)` and `.None`, `x ?? y`, also with `return`, `break` or
   `continue` as `y`, `x is .Some(name)` between the `&&` of an `if` or `while`,
   `let .Some(name) = x else { ... }`, `match` with one arm for each case, `==`, `!=`,
@@ -196,11 +197,10 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
   text, `push`, `push_byte` with an ASCII byte, `push_u64` and `clear`. It passes as a
   `[u8]` where Blood allows that. A function can return a new text as a `str`
 
-There are no arrays, maps, enums, signed or floating-point numbers, effects or imports yet, no
-`Option` or `Vec` of anything but `u64`, `u8` and `bool` and no structs besides errors.
-Strings cannot be raw or span lines, also not in their holes. A file with `test`
-blocks is refused as well, because the JIT could not check them. A carriage return is
-accepted only in front of a line feed, because Blood ends a line, and with it a comment,
+There are no arrays, maps, enums, signed or floating-point numbers, effects or imports yet,
+no `Option` or `Vec` of anything but `u64`, `u8` and `bool` and no structs besides errors. A
+file with `test` blocks is refused, because the JIT could not check them. A carriage return
+is accepted only in front of a line feed, because Blood ends a line, and with it a comment,
 at any other one as well.
 
 The JIT refuses some programs with texts that Blood accepts. It asks for a declared type in

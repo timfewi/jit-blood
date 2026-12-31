@@ -1,6 +1,6 @@
 Package {
     name: "jit_blood"
-    version: "0.1.4"
+    version: "0.1.5"
     src: "src"
     ffi: Ffi { symbols: ["mmap", "mprotect", "munmap", "@indirect"] }
 }

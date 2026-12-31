@@ -391,3 +391,57 @@ fn viewed(n: u64) -> str {
 }
 
 pub fn returns_a_shown_text(n: u64) -> u64 { note(viewed(n), n) }
+
+const MENU: str = """
+    soup   3
+      with bread
+    tea\t1
+
+    """
+
+pub fn raw_text(n: u64) -> str {
+    let s = r"\n$n${n}$$"
+    s.push(r#"|"quoted" \"#)
+    s.push(r##"|"# // no comment
+    fn second() { }"##)
+    "${s}${r"}"}$n${r"a
+"}"
+}
+
+pub fn text_of_lines(n: u64) -> str {
+    let s = """
+        "first" $n ""
+          deeper\t${if n > 3 { "big" } else { """
+            inner $n
+              more
+            """ }}
+
+        $$n ${n /
+            2}\"""
+        """
+    s.push(MENU)
+    s.push("""
+""")
+    s.push("""
+
+        """)
+    s
+}
+
+pub fn lines_with_effects(n: u64) -> str {
+    let s = """
+        ${note("a", n)}
+        ${10 / n}${if n == 2 { return "left" } else { n }}
+        ${note("b", n)}
+        """
+    note(s, 1)
+    s
+}
+
+pub fn finds_a_line(d: [u8], n: u64) -> u64 {
+    let end: [u8] = "
+"
+    let text: [u8] = b"a
+b"
+    std.bytes.count_byte(d, 10) * 100 + (d.rfind(end) ?? 99) + text.len() + n
+}
