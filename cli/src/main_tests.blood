@@ -131,14 +131,17 @@ test "a host file can have functions that the program cannot call" {
             provide { jit_blood.Memory, jit_blood.Code } {
                 std.sys.Fs.write("main.blood", std.bytes.of_str("fn main(d: [u8]) -> u64 { same(d) }"))?
                 std.sys.Fs.write("pair.blood", std.bytes.of_str("fn main(d: [u8]) -> bool { equal(d, d) }"))?
+                std.sys.Fs.write("fails.blood", std.bytes.of_str("fn main(d: [u8]) -> u64 { if d.len() > 9 { first(d, d) ?? 7 } else { 5 } }"))?
                 let first = "fn equal(a: [u8], b: [u8]) -> bool { a == b }\n"
-                let second = "fn same(a: [u8]) -> u64 { if equal(a, a) { 7 } else { 8 } }\n"
+                let second = "fn same(a: [u8]) -> u64 { if equal(a, a) { 7 } else { 8 } }\nfn first(a: [u8], b: [u8]) -> u64 fails { std.NotFound } { if a.is_empty() { fail std.NotFound { } }; b.len() }\n"
                 for source in ["$first$second", "$second$first"] {
                     std.sys.Fs.write("host.blood", std.bytes.of_str(source))?
                     assert respond(["run", "main.blood", "--host", "host.blood"]) == 0
                     assert std.sys.Stdio.Capture.stdout_text()?.ends_with("7\n")
-                    assert respond(["run", "pair.blood", "--host", "host.blood"]) == FAILED
-                    assert std.sys.Stdio.Capture.stderr_text()?.ends_with("jit-blood: cannot run `equal`: an entry function takes at most one `[u8]` or `str`\n")
+                    for (file, name) in [("pair.blood", "equal"), ("fails.blood", "first")] {
+                        assert respond(["run", file.clone(), "--host", "host.blood"]) == REFUSED
+                        assert std.sys.Stdio.Capture.stderr_text()?.ends_with("jit-blood: the program can only call functions of a host file with at most one `[u8]` or `str`, unlike `$name`\n")
+                    }
                 }
             }
         }

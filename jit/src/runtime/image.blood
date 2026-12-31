@@ -10,7 +10,12 @@ pub struct Image {
     priv texts: std.bytes.Bytes
     priv parameters: Vec<Type>
     priv result: Type
+    /// The errors that the function can fail with and their positions among all of the program.
+    priv errors: Vec<ErrorType>
+    priv raises: Vec<u64>
     priv hosts: Vec<HostFunction>
+    /// The positions of the errors of each function of the host.
+    priv host_raises: Vec<Vec<u64>>
     /// Entry arguments on the stack, which leaves out the text.
     priv arity: u64
     /// Largest frame of any function in words.
@@ -25,6 +30,9 @@ pub fn Image.code_size(image: Image) -> u64 { image.bytes.len() }
 pub fn Image.parameter_types(image: Image) -> Vec<Type> { image.parameters.clone() }
 
 pub fn Image.result_type(image: Image) -> Type { image.result }
+
+/// The errors that the function can fail with, see `Outcome.Failed`.
+pub fn Image.error_types(image: Image) -> Vec<ErrorType> { image.errors.clone() }
 
 /// Fuel with which every run stays within `code_bytes` executed bytes of code. This is a
 /// conservative estimate: it charges the whole wrapper and one unit at the start and another
@@ -41,6 +49,15 @@ pub fn Module.find(m: Module, name: str) -> Option<u64> {
         if m.program.functions[i].name == name { return .Some(i) }
     }
     .None
+}
+
+/// Whether the program calls each of the functions of its host.
+pub fn Module.host_calls(m: Module) -> Vec<bool> {
+    let called = [false for _ in m.hosts]
+    for node in m.program.nodes {
+        if node is .Host(function, _) && function < called.len() { called[function] = true }
+    }
+    called
 }
 
 pub fn Module.image(m: Module, entry: str) -> Image fails { UnknownEntry, Unsupported } {
@@ -84,14 +101,16 @@ priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
     }
     if texts > 1 { fail Unsupported { reason: "an entry function takes at most one `[u8]` or `str`" } }
     if has_inner([m.results[index]]) || has_inner(m.parameters[index]) { fail Unsupported { reason: "an entry function cannot take or return an `Option` or a `Vec`" } }
-    if m.fallible.contains(index) { fail Unsupported { reason: "an entry function cannot fail; handle the errors inside of it" } }
     if !m.has_signatures() { fail Unsupported { reason: "the program and its host functions disagree" } }
     Image {
         bytes: assemble(m.program, index)?
         texts: m.texts.clone()
         parameters: m.parameters[index].clone()
         result: m.results[index]
+        errors: m.errors_of(index)
+        raises: m.raises[index].clone()
         hosts: m.hosts.clone()
+        host_raises: m.host_raises.clone()
         arity: m.program.functions[index].arity
         frame: m.program.largest_frame()
         unit: m.program.longest_pass() + if m.program.hosts.is_empty() { 0 } else { SWITCH_BYTES }

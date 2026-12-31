@@ -14,7 +14,7 @@ pub fn packed(address: u64, length: u64) -> u64 { address << 32 | length }
 pub fn unpacked(word: u64) -> (u64, u64) { (word >> 32, word & LENGTH) }
 
 /// The functions of `std.bytes` that programs can call. The library also has `std.num.parse_u64`.
-const LIBRARY_NAMES: [str; 13] = ["rfind", "rfind_byte", "eq", "starts_with", "ends_with", "find_byte", "find", "count_byte", "trim_ascii", "trim_ascii_start", "trim_ascii_end", "next_line", "is_space"]
+const LIBRARY_NAMES: [str; 14] = ["to_str", "rfind", "rfind_byte", "eq", "starts_with", "ends_with", "find_byte", "find", "count_byte", "trim_ascii", "trim_ascii_start", "trim_ascii_end", "next_line", "is_space"]
 
 pub fn is_library_name(name: str) -> bool {
     for known in LIBRARY_NAMES {
@@ -113,6 +113,28 @@ pub const LIBRARY: str = """
         let next = if end < d.len() { end + 1 } else { end }
         if end > at && d[end - 1] == 13 { end -= 1 }
         end << 32 | next
+    }
+    fn to_str(d: [u8]) -> [u8] fails { std.Malformed } {
+        let at: u64 = 0
+        while at < d.len() {
+            let b = d[at]
+            if b < 128 {
+                at += 1
+                continue
+            }
+            let width: u64 = if b < 194 || b > 244 { 0 } else if b < 224 { 2 } else if b < 240 { 3 } else { 4 }
+            if width == 0 { fail std.Malformed { at } }
+            let first: u8 = if b == 224 { 160 } else if b == 240 { 144 } else { 128 }
+            let last: u8 = if b == 237 { 159 } else if b == 244 { 143 } else { 191 }
+            for i in at + 1..at + width {
+                if i == d.len() { fail std.Malformed { at: i } }
+                if d[i] < first || d[i] > last { fail std.Malformed { at: i } }
+                first = 128
+                last = 191
+            }
+            at += width
+        }
+        d
     }
     fn parse_u64(s: str) -> u64 fails { std.Malformed, std.Overflow } {
         let d: [u8] = s

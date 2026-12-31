@@ -1,0 +1,202 @@
+namespace cases
+
+fn show(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+    std.sys.Stdio.write_out("\n")?
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, Refused, Busy, Own, std.NotFound, Wide } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { std.sys.Stdio.write_out("${falls_back(ctx, 0)}\n")? }
+    if run == 1 { std.sys.Stdio.write_out("${falls_back(ctx, 1)}\n")? }
+    if run == 2 { std.sys.Stdio.write_out("${falls_back(ctx, 2)}\n")? }
+    if run == 3 { std.sys.Stdio.write_out("${falls_back(ctx, 3)}\n")? }
+    if run == 4 { std.sys.Stdio.write_out("${falls_back(ctx, 4)}\n")? }
+    if run == 5 { std.sys.Stdio.write_out("${falls_back(ctx, 5)}\n")? }
+    if run == 6 { std.sys.Stdio.write_out("${falls_back(ctx, 6)}\n")? }
+    if run == 7 { std.sys.Stdio.write_out("${falls_back(ctx, 7)}\n")? }
+    if run == 8 { show(falls_back_to_context(ctx, 0))? }
+    if run == 9 { show(falls_back_to_context(ctx, 1))? }
+    if run == 10 { show(falls_back_to_context(ctx, 2))? }
+    if run == 11 { show(falls_back_to_context(ctx, 3))? }
+    if run == 12 { show(falls_back_to_context(ctx, 4))? }
+    if run == 13 { show(falls_back_to_context(ctx, 5))? }
+    if run == 14 { show(falls_back_to_context(ctx, 6))? }
+    if run == 15 { show(falls_back_to_string(ctx, 0))? }
+    if run == 16 { show(falls_back_to_string(ctx, 1))? }
+    if run == 17 { show(falls_back_to_string(ctx, 2))? }
+    if run == 18 { show(falls_back_to_string(ctx, 3))? }
+    if run == 19 { show(falls_back_to_string(ctx, 4))? }
+    if run == 20 { show(falls_back_to_answer(ctx, 0))? }
+    if run == 21 { show(falls_back_to_answer(ctx, 1))? }
+    if run == 22 { show(falls_back_to_answer(ctx, 2))? }
+    if run == 23 { show(falls_back_to_answer(ctx, 3))? }
+    if run == 24 { show(falls_back_to_answer(ctx, 4))? }
+    if run == 25 { show(falls_back_to_answer(ctx, 5))? }
+    if run == 26 { std.sys.Stdio.write_out("${falls_back_to_length(ctx, 0)}\n")? }
+    if run == 27 { std.sys.Stdio.write_out("${falls_back_to_length(ctx, 1)}\n")? }
+    if run == 28 { std.sys.Stdio.write_out("${falls_back_to_length(ctx, 2)}\n")? }
+    if run == 29 { std.sys.Stdio.write_out("${falls_back_to_length(ctx, 3)}\n")? }
+    if run == 30 { std.sys.Stdio.write_out("${falls_back_to_length(ctx, 4)}\n")? }
+    if run == 31 { std.sys.Stdio.write_out("${falls_back_to_length(ctx, 5)}\n")? }
+    if run == 32 { std.sys.Stdio.write_out("${catches(ctx, 0)}\n")? }
+    if run == 33 { std.sys.Stdio.write_out("${catches(ctx, 1)}\n")? }
+    if run == 34 { std.sys.Stdio.write_out("${catches(ctx, 2)}\n")? }
+    if run == 35 { std.sys.Stdio.write_out("${catches(ctx, 3)}\n")? }
+    if run == 36 { std.sys.Stdio.write_out("${catches(ctx, 4)}\n")? }
+    if run == 37 { std.sys.Stdio.write_out("${catches(ctx, 5)}\n")? }
+    if run == 38 { std.sys.Stdio.write_out("${catches_some(ctx, 0)}\n")? }
+    if run == 39 { std.sys.Stdio.write_out("${catches_some(ctx, 2)}\n")? }
+    if run == 40 { std.sys.Stdio.write_out("${catches_some(ctx, 3)}\n")? }
+    if run == 41 { std.sys.Stdio.write_out("${catches_fields(0)}\n")? }
+    if run == 42 { std.sys.Stdio.write_out("${catches_fields(1)}\n")? }
+    if run == 43 { std.sys.Stdio.write_out("${catches_fields(4)}\n")? }
+    if run == 44 { std.sys.Stdio.write_out("${catches_fields(5)}\n")? }
+    if run == 45 { std.sys.Stdio.write_out("${catches_fields(6)}\n")? }
+    if run == 46 { std.sys.Stdio.write_out("${catches_fields(7)}\n")? }
+    if run == 47 { std.sys.Stdio.write_out("${catches_numbers(0)}\n")? }
+    if run == 48 { std.sys.Stdio.write_out("${catches_numbers(1)}\n")? }
+    if run == 49 { std.sys.Stdio.write_out("${catches_numbers(2)}\n")? }
+    if run == 50 { std.sys.Stdio.write_out("${catches_numbers(3)}\n")? }
+    if run == 51 { std.sys.Stdio.write_out("${catches_numbers(4)}\n")? }
+    if run == 52 { std.sys.Stdio.write_out("${catches_numbers(6)}\n")? }
+    if run == 53 { std.sys.Stdio.write_out("${catches_rest(1)}\n")? }
+    if run == 54 { std.sys.Stdio.write_out("${catches_rest(2)}\n")? }
+    if run == 55 { std.sys.Stdio.write_out("${catches_rest(3)}\n")? }
+    if run == 56 { std.sys.Stdio.write_out("${catches_rest(8)}\n")? }
+    if run == 57 { std.sys.Stdio.write_out("${catches_wide(0)}\n")? }
+    if run == 58 { std.sys.Stdio.write_out("${catches_wide(1)}\n")? }
+    if run == 59 { std.sys.Stdio.write_out("${catches_wide(2)}\n")? }
+    if run == 60 { std.sys.Stdio.write_out("${catches_wide(3)}\n")? }
+    if run == 61 { std.sys.Stdio.write_out("${catches_always(0)}\n")? }
+    if run == 62 { std.sys.Stdio.write_out("${catches_always(4)}\n")? }
+    if run == 63 { std.sys.Stdio.write_out("${catches_never(0)}\n")? }
+    if run == 64 { std.sys.Stdio.write_out("${catches_never(7)}\n")? }
+    if run == 65 { std.sys.Stdio.write_out("${statements(0)}\n")? }
+    if run == 66 { std.sys.Stdio.write_out("${statements(1)}\n")? }
+    if run == 67 { std.sys.Stdio.write_out("${statements(2)}\n")? }
+    if run == 68 { std.sys.Stdio.write_out("${statements(3)}\n")? }
+    if run == 69 { std.sys.Stdio.write_out("${statements(4)}\n")? }
+    if run == 70 { std.sys.Stdio.write_out("${statements(5)}\n")? }
+    if run == 71 { std.sys.Stdio.write_out("${statements(7)}\n")? }
+    if run == 72 { std.sys.Stdio.write_out("${passed(ctx, 0)}\n")? }
+    if run == 73 { std.sys.Stdio.write_out("${passed(ctx, 1)}\n")? }
+    if run == 74 { std.sys.Stdio.write_out("${passed(ctx, 2)}\n")? }
+    if run == 75 { std.sys.Stdio.write_out("${passed(ctx, 3)}\n")? }
+    if run == 76 { std.sys.Stdio.write_out("${passed(ctx, 4)}\n")? }
+    if run == 77 { std.sys.Stdio.write_out("${passed(ctx, 6)}\n")? }
+    if run == 78 { std.sys.Stdio.write_out("${passed(ctx, 7)}\n")? }
+    if run == 79 { std.sys.Stdio.write_out("${passed_twice(ctx, 0)}\n")? }
+    if run == 80 { std.sys.Stdio.write_out("${passed_twice(ctx, 1)}\n")? }
+    if run == 81 { std.sys.Stdio.write_out("${passed_twice(ctx, 2)}\n")? }
+    if run == 82 { std.sys.Stdio.write_out("${passed_twice(ctx, 3)}\n")? }
+    if run == 83 { std.sys.Stdio.write_out("${passed_twice(ctx, 4)}\n")? }
+    if run == 84 { std.sys.Stdio.write_out("${renamed(0)}\n")? }
+    if run == 85 { std.sys.Stdio.write_out("${renamed(1)}\n")? }
+    if run == 86 { std.sys.Stdio.write_out("${renamed(2)}\n")? }
+    if run == 87 { std.sys.Stdio.write_out("${renamed(3)}\n")? }
+    if run == 88 { std.sys.Stdio.write_out("${renamed(12)}\n")? }
+    if run == 89 { std.sys.Stdio.write_out("${fails_like_host(0)}\n")? }
+    if run == 90 { std.sys.Stdio.write_out("${fails_like_host(1)}\n")? }
+    if run == 91 { std.sys.Stdio.write_out("${fails_like_host(2)}\n")? }
+    if run == 92 { std.sys.Stdio.write_out("${fails_like_host(6)}\n")? }
+    if run == 93 { std.sys.Stdio.write_out("${fails_like_host(7)}\n")? }
+    if run == 94 { std.sys.Stdio.write_out("${nested(0)}\n")? }
+    if run == 95 { std.sys.Stdio.write_out("${nested(3)}\n")? }
+    if run == 96 { std.sys.Stdio.write_out("${nested_failure(0)}\n")? }
+    if run == 97 { std.sys.Stdio.write_out("${nested_failure(1)}\n")? }
+    if run == 98 { std.sys.Stdio.write_out("${nested_failure(2)}\n")? }
+    if run == 99 { std.sys.Stdio.write_out("${nested_failure(3)}\n")? }
+    if run == 100 { std.sys.Stdio.write_out("${nested_failure(4)}\n")? }
+    if run == 101 { std.sys.Stdio.write_out("${nested_failure(7)}\n")? }
+    if run == 102 { std.sys.Stdio.write_out("${nested_failure(16)}\n")? }
+    if run == 103 { std.sys.Stdio.write_out("${nested_passing(0)}\n")? }
+    if run == 104 { std.sys.Stdio.write_out("${nested_passing(1)}\n")? }
+    if run == 105 { std.sys.Stdio.write_out("${nested_passing(2)}\n")? }
+    if run == 106 { std.sys.Stdio.write_out("${nested_passing(4)}\n")? }
+    if run == 107 { std.sys.Stdio.write_out("${nested_passing(8)}\n")? }
+    if run == 108 { std.sys.Stdio.write_out("${nested_passing(16)}\n")? }
+    if run == 109 { show(both_answers(ctx, 0))? }
+    if run == 110 { show(both_answers(ctx, 1))? }
+    if run == 111 { show(both_answers(ctx, 2))? }
+    if run == 112 { show(both_answers(ctx, 3))? }
+    if run == 113 { show(both_answers(ctx, 4))? }
+    if run == 114 { show(both_answers(ctx, 5))? }
+    if run == 115 { show(both_answers(ctx, 6))? }
+    if run == 116 { std.sys.Stdio.write_out("${in_loop(0)}\n")? }
+    if run == 117 { std.sys.Stdio.write_out("${in_loop(1)}\n")? }
+    if run == 118 { std.sys.Stdio.write_out("${in_loop(3)}\n")? }
+    if run == 119 { std.sys.Stdio.write_out("${in_loop(5)}\n")? }
+    if run == 120 { std.sys.Stdio.write_out("${in_loop(9)}\n")? }
+    if run == 121 { std.sys.Stdio.write_out("${in_loop(13)}\n")? }
+    if run == 122 { std.sys.Stdio.write_out("${in_condition(0)}\n")? }
+    if run == 123 { std.sys.Stdio.write_out("${in_condition(1)}\n")? }
+    if run == 124 { std.sys.Stdio.write_out("${in_condition(2)}\n")? }
+    if run == 125 { std.sys.Stdio.write_out("${in_condition(3)}\n")? }
+    if run == 126 { std.sys.Stdio.write_out("${in_condition(4)}\n")? }
+    if run == 127 { std.sys.Stdio.write_out("${in_condition(6)}\n")? }
+    if run == 128 { std.sys.Stdio.write_out("${in_option(0)}\n")? }
+    if run == 129 { std.sys.Stdio.write_out("${in_option(1)}\n")? }
+    if run == 130 { std.sys.Stdio.write_out("${in_option(4)}\n")? }
+    if run == 131 { std.sys.Stdio.write_out("${in_option(8)}\n")? }
+    if run == 132 { std.sys.Stdio.write_out("${in_option(9)}\n")? }
+    if run == 133 { std.sys.Stdio.write_out("${in_option(12)}\n")? }
+    if run == 134 { std.sys.Stdio.write_out("${in_list(0)}\n")? }
+    if run == 135 { std.sys.Stdio.write_out("${in_list(1)}\n")? }
+    if run == 136 { std.sys.Stdio.write_out("${in_list(2)}\n")? }
+    if run == 137 { std.sys.Stdio.write_out("${in_list(3)}\n")? }
+    if run == 138 { std.sys.Stdio.write_out("${in_list(4)}\n")? }
+    if run == 139 { std.sys.Stdio.write_out("${in_list(7)}\n")? }
+    if run == 140 { std.sys.Stdio.write_out("${in_list(10)}\n")? }
+    if run == 141 { std.sys.Stdio.write_out("${in_sum(0)}\n")? }
+    if run == 142 { std.sys.Stdio.write_out("${in_sum(1)}\n")? }
+    if run == 143 { std.sys.Stdio.write_out("${in_sum(4)}\n")? }
+    if run == 144 { std.sys.Stdio.write_out("${in_sum(10)}\n")? }
+    if run == 145 { std.sys.Stdio.write_out("${after_words(0)}\n")? }
+    if run == 146 { std.sys.Stdio.write_out("${after_words(3)}\n")? }
+    if run == 147 { std.sys.Stdio.write_out("${after_words(4)}\n")? }
+    if run == 148 { std.sys.Stdio.write_out("${after_words(20)}\n")? }
+    if run == 149 { std.sys.Stdio.write_out("${decodes_answer(ctx, 0)}\n")? }
+    if run == 150 { std.sys.Stdio.write_out("${decodes_answer(ctx, 1)}\n")? }
+    if run == 151 { std.sys.Stdio.write_out("${decodes_answer(ctx, 3)}\n")? }
+    if run == 152 { std.sys.Stdio.write_out("${decodes_answer(ctx, 4)}\n")? }
+    if run == 153 { std.sys.Stdio.write_out("${decodes_answer(ctx, 6)}\n")? }
+    if run == 154 { show(entry_passes(ctx, 0)?)? }
+    if run == 155 { show(entry_passes(ctx, 1)?)? }
+    if run == 156 { show(entry_passes(ctx, 2)?)? }
+    if run == 157 { show(entry_passes(ctx, 3)?)? }
+    if run == 158 { show(entry_passes(ctx, 4)?)? }
+    if run == 159 { show(entry_passes(ctx, 5)?)? }
+    if run == 160 { show(entry_passes(ctx, 6)?)? }
+    if run == 161 { std.sys.Stdio.write_out("${entry_numbers(0)?}\n")? }
+    if run == 162 { std.sys.Stdio.write_out("${entry_numbers(1)?}\n")? }
+    if run == 163 { std.sys.Stdio.write_out("${entry_numbers(2)?}\n")? }
+    if run == 164 { std.sys.Stdio.write_out("${entry_numbers(3)?}\n")? }
+    if run == 165 { std.sys.Stdio.write_out("${entry_numbers(4)?}\n")? }
+    if run == 166 { std.sys.Stdio.write_out("${entry_numbers(8)?}\n")? }
+    if run == 167 { std.sys.Stdio.write_out("${entry_numbers(10)?}\n")? }
+    if run == 168 { std.sys.Stdio.write_out("${entry_flag(0)?}\n")? }
+    if run == 169 { std.sys.Stdio.write_out("${entry_flag(1)?}\n")? }
+    if run == 170 { std.sys.Stdio.write_out("${entry_flag(6)?}\n")? }
+    if run == 171 { std.sys.Stdio.write_out("${entry_flag(7)?}\n")? }
+    if run == 172 { std.sys.Stdio.write_out("${entry_byte(0)?}\n")? }
+    if run == 173 { std.sys.Stdio.write_out("${entry_byte(1)?}\n")? }
+    if run == 174 { std.sys.Stdio.write_out("${entry_byte(201)?}\n")? }
+    if run == 175 { std.sys.Stdio.write_out("${entry_of_entry(1)?}\n")? }
+    if run == 176 { std.sys.Stdio.write_out("${entry_of_entry(2)?}\n")? }
+    if run == 177 { std.sys.Stdio.write_out("${entry_of_entry(3)?}\n")? }
+    if run == 178 { std.sys.Stdio.write_out("${entry_of_entry(4)?}\n")? }
+    if run == 179 { std.sys.Stdio.write_out("${entry_of_entry(11)?}\n")? }
+    if run == 180 { std.sys.Stdio.write_out("${entry_fails(ctx)?}\n")? }
+    if run == 181 { entry_checks(0)? }
+    if run == 182 { entry_checks(6)? }
+    if run == 183 { entry_checks(7)? }
+    if run == 184 { entry_checks(10)? }
+    if run == 185 { entry_tells(0)? }
+    if run == 186 { entry_tells(1)? }
+    if run == 187 { entry_tells(2)? }
+    if run == 188 { entry_ends(1) }
+    if run == 189 { entry_ends(2) }
+}

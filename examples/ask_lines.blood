@@ -2,7 +2,7 @@ namespace examples.ask_lines
 
 /// Asks the host to explain every line that starts with "error" and returns the longest
 /// answer. The program decides which parts of the context the host sees. `explain` is not
-/// declared here.
+/// declared here and can fail.
 pub fn main(log: [u8]) -> [u8] {
     let longest: [u8] = "no errors"
     let asked = false
@@ -10,7 +10,7 @@ pub fn main(log: [u8]) -> [u8] {
     while at < log.len() {
         let line = log[at..log.next_line(mut at)]
         if !line.starts_with("error") { continue }
-        let answer = explain(line["error".len()..].trim_ascii())
+        let answer = explain(line["error".len()..].trim_ascii()) ?? b"unknown"
         if !asked || answer.len() > longest.len() { longest = answer }
         asked = true
     }

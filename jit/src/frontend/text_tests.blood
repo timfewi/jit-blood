@@ -19,7 +19,7 @@ test "address and length of a text share a word" {
 }
 
 test "the library has the names of its functions" {
-    let expected = ["count_byte", "ends_with", "eq", "find", "find_byte", "is_space", "next_line", "rfind", "rfind_byte", "starts_with", "trim_ascii", "trim_ascii_end", "trim_ascii_start"]
+    let expected = ["count_byte", "ends_with", "eq", "find", "find_byte", "is_space", "next_line", "rfind", "rfind_byte", "starts_with", "to_str", "trim_ascii", "trim_ascii_end", "trim_ascii_start"]
     assert LIBRARY_NAMES.len() == expected.len()
     for name in expected {
         assert is_library_name(name)
@@ -88,7 +88,7 @@ test "the reader of strings returns every byte at its address" {
                 let p = Program.new([])
                 p.add_text_reader(texts)
                 assert p.is_well_formed() && p.functions.len() == 1
-                let module = Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64]], results: [.U64] }
+                let module = Module { program: p.clone(), texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64]], results: [.U64], raises: [[]], host_raises: [] }
                 let loaded = load(build_image(module, 0)?, 1, STACK_LIMIT)?
                 defer release(move loaded)?
                 for i in 0..length {

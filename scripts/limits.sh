@@ -346,6 +346,27 @@ refuses places_memory "$work/places_2098.blood:3099:15: the program is too large
 refuses sums_memory "$work/sums.blood:1:703579: the program is too large from here on" in_megabytes 384 jit run "$work/sums.blood" --depth 10
 repeat body $'for i in 0..0 { }\n' 3200
 printf 'priv fn main() {\n    if false {\n%s    }\n    main()\n}\n' "$body" >"$work/frames.blood"
+for count in 1701 1702 13000; do
+  awk -v count="$count" 'BEGIN {
+    for (e = 0; e < 16; e++) {
+      printf "struct E%d { ", e
+      for (f = 0; f < 16; f++) printf "f%d: u64%s", f, f < 15 ? ", " : " }\n"
+      list = list (e ? "," : "") "E" e
+    }
+    for (i = 0; i < count; i++) printf "fn a%d()fails{%s}{}\n", i, list
+  }' >"$work/wide_errors_$count.blood"
+done
+awk 'BEGIN {
+  name = "f"
+  while (length(name) < 524288) name = name name
+  printf "struct E { %s: u64 }\n", name
+  for (i = 0; i < 16000; i++) printf "fn a%d()fails{E}{}\n", i
+}' >"$work/long_errors.blood"
+printf 'fn main() -> u64 {\n    a7() ?? return 5\n    1\n}\n' >"$work/calls_host.blood"
+returns wide_errors_1701 1 in_megabytes 384 jit run "$work/calls_host.blood" --host "$work/wide_errors_1701.blood"
+for name in wide_errors_1702 wide_errors_13000 long_errors; do
+  refuses "$name" 'the errors of the host functions need more than 16 MiB' in_megabytes 256 jit run "$work/calls_host.blood" --host "$work/$name.blood"
+done
 refuses frames_refused 'the call depth needs more stack memory than allowed' in_megabytes 512 jit run "$work/frames.blood"
 traps frames_shallow call_depth_exceeded in_megabytes 512 jit run "$work/frames.blood" --depth 1000
 

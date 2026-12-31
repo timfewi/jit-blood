@@ -472,3 +472,41 @@ fn longest_line(d: [u8]) -> [u8] {
     }
     longest
 }
+
+pub fn decodes(d: [u8], n: u64, end: u64) -> u64 {
+    let part = d[n..end]
+    let text = part.to_str() catch { std.Malformed { at } => return 900 + at }
+    let bytes: [u8] = text
+    text.len() * 100 + bytes.count_byte('c') * 10 + (if text.contains("b") { 1 } else { 0 })
+}
+
+pub fn decodes_or(d: [u8], n: u64, end: u64) -> bool {
+    let text: str = std.bytes.to_str(d[n..end]) ?? "bad"
+    text == "bad" || text == "ab"
+}
+
+pub fn decodes_each(d: [u8], n: u64) -> u64 {
+    let total: u64 = 0
+    for i in n..d.len() + 1 {
+        let text = std.text.from_utf8_slice(d[i..]) ?? "none"
+        total = total * 3 % 1000003 + text.len()
+    }
+    total
+}
+
+pub fn decodes_passing(d: [u8], n: u64) -> u64 { lengths(d, n) catch { std.Malformed { at } => 1000 + at } }
+
+fn lengths(d: [u8], n: u64) -> u64 fails { std.Malformed } {
+    let end = d.len()
+    std.text.from_utf8_slice(d[..n])?.len() * 100 + std.text.from_utf8_slice(d[n..end])?.len()
+}
+
+pub fn decodes_number(n: u64) -> u64 {
+    let d: [u8] = "12,+7,x,"
+    let end = d.find_byte(n, d.len(), ',')
+    std.num.parse_u64(std.text.from_utf8_slice(d[n..end]) ?? "0") catch { std.Malformed { at } => 100 + at, std.Overflow { } => 200 }
+}
+
+pub fn decodes_first(d: [u8], n: u64) -> u64 { joined(std.text.from_utf8_slice(d[n..]) catch { std.Malformed { at } => return at + 70 }, 10 / n) }
+
+fn joined(s: str, n: u64) -> u64 { s.len() * 1000 + n }

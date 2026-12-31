@@ -63,6 +63,10 @@ priv struct Callable { name: str, params: Vec<Kind>, result: Kind, raises: Vec<u
 /// The errors that functions can fail with. Those with a name in `std` need no declaration.
 const ERRORS: [str; 5] = ["Plain", "Full", "std.NotFound", "std.Malformed", "std.Overflow"]
 
+/// The declarations of the first ones. They are in the file of the host if one of its functions
+/// can fail with the error.
+const STRUCTS: [str; 2] = ["struct Plain { }", "struct Full { a: u64, b: u8, c: bool }"]
+
 /// The fields of an error with the names `a`, `b` and so on. The one of `std.Malformed` is `at`.
 priv fn error_fields(error: u64) -> Vec<Kind> {
     match error {
@@ -589,6 +593,14 @@ priv fn Generator.call(mut g: Generator, k: Kind, depth: u64) -> Option<str> {
     .Some("($name($arguments) catch { ${g.arms(raises, k, depth)} })")
 }
 
+/// Whether a function that exists so far can fail with this error.
+priv fn Generator.is_raised(g: Generator, error: u64) -> bool {
+    for callable in g.callables {
+        if callable.raises.contains(error) { return true }
+    }
+    false
+}
+
 /// Whether the current place may leave the function with each of these errors.
 priv fn Generator.passes(g: Generator, errors: Vec<u64>) -> bool {
     if g.guarded > 0 { return false }
@@ -620,6 +632,18 @@ priv fn Generator.failure(mut g: Generator) -> str {
         parts.push("${field_name(error, field)}: ${g.leaf(kinds[field])}")
     }
     "fail ${ERRORS[error]} { ${std.text.join(parts, ", ")} }"
+}
+
+/// Writes a function that returns its first argument or fails with one of two errors, which its
+/// second argument decides.
+priv fn Generator.trying(mut g: Generator, name: str, k: Kind, raises: Vec<u64>) {
+    g.line("pub fn $name(x: ${kind_name(k)}, n: u64) -> ${kind_name(k)} fails { ${ERRORS[raises[0]]}, ${ERRORS[raises[1]]} } {")
+    for i in 0..raises.len() {
+        let error = raises[i]
+        g.line("    if n % 4 == ${i + 1} { fail ${ERRORS[error]} { ${["", "a: n, b: n.to_u8(), c: n > 9", "", "at: n", ""][error]} } }")
+    }
+    g.line("    x\n}\n")
+    g.callables.push(Callable { name: name.clone(), params: [k, .U64], result: k, raises: raises.clone() })
 }
 
 /// The arms of a `catch` for these errors in a random order.
@@ -729,11 +753,41 @@ priv fn Generator.effect(mut g: Generator, k: Kind, depth: u64) -> str {
 
 /// A number from a text, which often is none.
 priv fn Generator.parsed(mut g: Generator, depth: u64) -> str {
-    let text = if g.chance(60) { "\"${["", "+", "12x"][g.pick(3)]}${g.pick(300)}\"" } else if g.chance(30) { "\"1844674407370955161${g.pick(10)}\"" } else { g.name() }
     let raises: Vec<u64> = [3, 4]
-    if g.chance(50) && g.passes(raises) { return "std.num.parse_u64($text)?" }
-    if g.chance(50) { return "(std.num.parse_u64($text) ?? ${g.expression(.U64, depth - 1)})" }
-    "(std.num.parse_u64($text) catch { ${g.arms(raises, .U64, depth - 1)} })"
+    let form = g.pick(4)
+    if form == 3 {
+        g.guarded += 1
+        let text = g.digits(depth)
+        g.guarded -= 1
+        return "(std.num.parse_u64($text) catch { ${g.arms(raises, .U64, depth - 1)} })"
+    }
+    let text = g.digits(depth)
+    if form < 2 && g.passes(raises) { return "std.num.parse_u64($text)?" }
+    "(std.num.parse_u64($text) ?? ${g.expression(.U64, depth - 1)})"
+}
+
+/// A `str` that can be a number.
+priv fn Generator.digits(mut g: Generator, depth: u64) -> str {
+    match g.pick(10) {
+        0 => "\"1844674407370955161${g.pick(10)}\""
+        1 | 2 => g.name()
+        3 | 4 | 5 => g.decoded(depth - 1)
+        _ => "\"${["", "+", "12x"][g.pick(3)]}${g.pick(300)}\""
+    }
+}
+
+/// A `str` from bytes that can be invalid UTF-8.
+priv fn Generator.decoded(mut g: Generator, depth: u64) -> str {
+    let raises: Vec<u64> = [3]
+    let form = g.pick(4)
+    if form == 3 { g.guarded += 1 }
+    let named = g.variable(.Bytes, false)
+    let call = if named is .Some(id) && g.chance(40) { "v$id.to_str()" } else { "${if g.chance(70) { "std.text.from_utf8_slice" } else { "std.bytes.to_str" }}(${g.given(depth, false)})" }
+    if form == 3 {
+        g.guarded -= 1
+        return "$call catch { std.Malformed { .. } => ${g.literal(.Text)} }"
+    }
+    if form < 2 && g.passes(raises) { "$call?" } else { "$call ?? ${g.literal(.Text)}" }
 }
 
 priv fn Generator.expression(mut g: Generator, k: Kind, depth: u64) -> str {
@@ -1013,7 +1067,7 @@ priv fn Generator.statement(mut g: Generator) {
         }
         12 => {
             let c = g.expression(.Bool, 1)
-            let value = if g.chance(50) { g.leaf(.Text) } else { "if $c { ${g.leaf(.Text)} } else { ${g.literal(.Name)} }" }
+            let value = if g.chance(30) { g.decoded(1) } else if g.chance(50) { g.leaf(.Text) } else { "if $c { ${g.leaf(.Text)} } else { ${g.literal(.Name)} }" }
             let id = g.bind(.Name, false)
             g.line("let v$id = $value")
             if g.chance(50) {
@@ -1079,7 +1133,7 @@ priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) 
         while g.result == .Bytes { g.result = g.any_kind() }
     }
     g.raises.clear()
-    if !g.apart && !runs && g.chance(70) {
+    if g.chance(if runs { 40 } else { 70 }) {
         for error in 0..ERRORS.len() {
             if g.chance(50) { g.raises.push(error) }
         }
@@ -1130,6 +1184,9 @@ test "every seed starts the generator" {
     assert first_state(std.u64.MAX) == 1
 }
 
+/// The results of functions of the host and names for them.
+const RESULTS: [str; 4] = ["u64", "u8", "bool", "bytes"]
+const RESULT_KINDS: [Kind; 4] = [.U64, .U8, .Bool, .Bytes]
 const HOSTS: u64 = 3
 const HELPERS: u64 = 3
 const CASES: u64 = 10
@@ -1166,6 +1223,14 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     for _ in 0..20 { let _ = g.next() }
     g.line("namespace cases\n")
     for i in 0..HOSTS { g.function("host_$i", 1, false) }
+    for i in 0..RESULTS.len() {
+        let error = g.pick(ERRORS.len())
+        g.trying("reply_${RESULTS[i]}", RESULT_KINDS[i], [error, (error + 1 + g.pick(ERRORS.len() - 1)) % ERRORS.len()])
+    }
+    let shared = [g.is_raised(error) for error in 0..STRUCTS.len()]
+    for error in 0..STRUCTS.len() {
+        if shared[error] { g.line(STRUCTS[error]) }
+    }
     std.sys.Fs.write("$directory/host.blood", g.out.view_of().to_vec())?
 
     g.apart = false
@@ -1179,18 +1244,10 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     g.line("const WORD: u64 = $word\nconst BYTE: u8 = $byte\nconst FLAG: bool = $flag\nconst NAME: str = $name\nconst BYTES: [u8] = $bytes\n")
     for name in ["u64", "u8", "bool"] { g.line("fn maybe_$name(x: $name, c: bool) -> Option<$name> { if c { .Some(x) } else { .None } }\n") }
     for name in ["u64", "u8", "bool"] { g.line("fn made_$name(x: $name, n: u64) -> Vec<$name> {\n    let v: Vec<$name> = [x]\n    for _ in 0..n % 3 { v.push(x) }\n    if n % 16 == 3 { v.clear() }\n    v\n}\n") }
-    g.line("struct Plain { }\nstruct Full { a: u64, b: u8, c: bool }\n")
-    for k in [Kind.U64, .U8, .Bool, .Bytes] {
-        let name = ["u64", "u8", "bool", "bytes"][match k {
-            .U64 => 0
-            .U8 => 1
-            .Bool => 2
-            _ => 3
-        }]
-        g.line("fn try_$name(x: ${kind_name(k)}, n: u64) -> ${kind_name(k)} fails { Plain, Full } {")
-        g.line("    if n % 4 == 1 { fail Plain { } }\n    if n % 4 == 2 { fail Full { a: n, b: n.to_u8(), c: n > 9 } }\n    x\n}\n")
-        g.callables.push(Callable { name: "try_$name", params: [k, .U64], result: k, raises: [0, 1] })
+    for error in 0..STRUCTS.len() {
+        if !shared[error] { g.line(STRUCTS[error]) }
     }
+    for i in 0..RESULTS.len() { g.trying("try_${RESULTS[i]}", RESULT_KINDS[i], [0, 1]) }
     for i in 0..HELPERS { g.function("helper_$i", 1 + i, false) }
     for i in 0..CASES { g.function("case_$i", 1, true) }
     std.sys.Fs.write("$directory/cases.blood", g.out.view_of().to_vec())?
@@ -1205,7 +1262,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     g.line("namespace cases\n")
     g.line("fn show(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {")
     g.line("    std.sys.Stdio.write_out(text)?\n    std.sys.Stdio.write_out(\"\\n\")?\n}\n")
-    g.line("pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {")
+    g.line("pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, ${std.text.join([error.clone() for error in ERRORS], ", ")} } {")
     g.line("    let words = std.os.args()")
     g.line("    let run = std.num.parse_u64(words[0])?")
     g.line("    let ctx = std.sys.Fs.read(words[1])?")
@@ -1224,7 +1281,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
                 plain.push(text.replace("u64", "").replace("u8", ""))
                 shown.push(text)
             }
-            let call = "case_$i(${std.text.join(shown, ", ")})"
+            let call = "case_$i(${std.text.join(shown, ", ")})${if g.callables[index].raises.is_empty() { "" } else { "?" }}"
             g.line(if g.callables[index].result == .Bytes {
                 "    if run == ${i * RUNS + r} { show($call)? }"
             } else {

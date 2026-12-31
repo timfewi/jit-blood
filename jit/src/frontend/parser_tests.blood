@@ -199,7 +199,7 @@ test "a source file is decoded or refused at the broken byte" {
 
 test "a module lists its functions for another program" {
     let module = lower("fn b(x: u8, d: [u8]) -> bool { true }\nconst A: u64 = 1\npriv fn a(s: str) { }\npub fn c() -> [u8] { \"c\" }")?
-    let functions = module.host_functions()
+    let functions = module.host_functions()?
     assert functions.len() == 3
     assert functions[0].name == "b" && functions[0].parameters == [Type.U8, .Bytes] && functions[0].result == .Bool
     assert functions[1].name == "a" && functions[1].parameters == [Type.Text] && functions[1].result == .Unit

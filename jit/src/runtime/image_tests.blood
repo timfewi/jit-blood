@@ -88,7 +88,7 @@ test "a program outside the limits of the checker has an image but no certificat
     let deep = with_body(.Lit(5))
     let last: u64 = 0
     for _ in 0..DEPTH_LIMIT { last = deep.add(.CtxAt(last)) }
-    let module = Module { program: move deep, texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64]], results: [.U64] }
+    let module = Module { program: move deep, texts: std.bytes.Bytes.new(), hosts: [], parameters: [[.U64]], results: [.U64], raises: [[]], host_raises: [] }
     let image = module.image("main")?
     let reason = try {
         let _ = module.certificate("main", image)?

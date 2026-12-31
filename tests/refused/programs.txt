@@ -4273,3 +4273,101 @@ fn f(d: [u8]) -> [u8] {
     o = .None
     x
 }
+=== u64
+d.to_str().len()
+=== u64
+let s = d.to_str()
+s.len()
+=== u64
+(d.to_str()) ?? ""
+=== u64
+s(d.to_str() ?? 1)
+=== u64
+s(d.to_str(0) ?? "")
+=== u64
+s(d.to_str ?? "")
+=== u64
+s("ab".to_str() ?? "")
+=== u64
+s(NAME.to_str() ?? "")
+=== u64
+s(n.to_str() ?? "")
+=== u64
+s(std.text.from_utf8_slice() ?? "")
+=== u64
+s(std.text.from_utf8_slice(d, d) ?? "")
+=== u64
+s(std.text.from_utf8_slice(n) ?? "")
+=== u64
+s(std.text.from_utf8_slice(d))
+=== u64
+s(std.text.from_utf8_slice(d)?)
+=== u64
+s(std.text.to_str(d) ?? "")
+=== u64
+s(std.bytes.from_utf8_slice(d) ?? "")
+=== u64
+s(std.bytes.to_str() ?? "")
+=== u64
+s(std.bytes.to_str(n) ?? "")
+=== u64
+s(std.text.from_utf8_slice(d) catch { std.Overflow { } => "" })
+=== u64
+s(std.text.from_utf8_slice(d) catch { std.Malformed { to } => "" })
+=== u64
+s(std.text.from_utf8_slice(d) catch { std.Malformed { at } => at })
+=== u64
+s(std.text.from_utf8_slice(d) catch { })
+=== [u8]
+std.text.from_utf8_slice(d) ?? ""
+=== [u8]
+let x = d.to_str() ?? ""
+x
+=== [u8]
+let x: [u8] = d.to_str() ?? ""
+x
+=== [u8]
+let x = d.to_str() ?? ""
+t(x)
+=== [u8]
+t(d.to_str() ?? "")
+=== [u8]
+let x: str = std.bytes.to_str(d) ?? ""
+let y: [u8] = x
+y[1..]
+=== [u8]
+let x = d
+if p {
+    let y = d.to_str() ?? ""
+    x = y
+}
+x
+=== u64
+let x = d
+if p {
+    let y = d.to_str() ?? ""
+    x = t(y)
+}
+x.len()
+=== u64
+let x = d
+for i in 0..n {
+    let y = d.to_str() ?? ""
+    x = std.bytes.trim_ascii(y)
+}
+x.len()
+=== u64
+let x = d.to_str() ?? ""
+x[0].to_u64()
+=== u64
+d.to_str() ?? ""
+=== u64
+let x: u64 = d.to_str() ?? ""
+x
+=== file
+fn main(d: [u8]) -> u64 fails { std.NotFound } { d.to_str()?.len() }
+=== file
+fn main(d: [u8]) -> u64 fails { std.Malformed } { std.text.from_utf8_slice(d).len() }
+=== file
+fn text(d: [u8]) -> [u8] fails { std.Malformed } { d.to_str()? }
+fn main(d: [u8]) -> u64 { (text(d) ?? d).len() }

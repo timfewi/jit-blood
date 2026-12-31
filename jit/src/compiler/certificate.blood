@@ -117,6 +117,7 @@ pub fn Request.trace(request: Request, parameters: [Type]) -> str {
 }
 
 /// One line with the answer to a request, zero if there is only the fact that the host is done.
+/// An error has its position in `HostFunction.errors` and its fields.
 pub fn Answer.trace(answer: Answer) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("answer ")
@@ -124,6 +125,10 @@ pub fn Answer.trace(answer: Answer) -> str {
         .Done => out.push_byte('0')
         .Number(value) => out.push_u64(value)
         .Text(text) => push_text(mut out, text)
+        .Failed(error, fields) => {
+            out.push_str("fails $error")
+            for field in fields { out.push_str(" $field") }
+        }
     }
     out.push_byte('\n')
     std.bytes.Bytes.into_str_lossy(move out)
@@ -139,7 +144,8 @@ priv fn push_text(mut out: std.bytes.Bytes, text: [u8]) {
 pub struct Exchange { pub function: u64, pub arguments: Vec<u64>, pub fuel_left: u64, pub answer: Option<u64> }
 
 /// One observed run for the comparison with the interpreter of the proof. There is no report
-/// if the host left the last request without an answer.
+/// if the host left the last request without an answer. The runtime does that in a run without
+/// memory for its lists.
 pub fn observation(report: Option<Report>, exchanges: [Exchange], arguments: [u64], context: [u8], fuel: u64, depth: u64) -> str {
     let out = std.bytes.Bytes.with_capacity(2 * context.len() + 64 * exchanges.len() + 128)
     out.push_str("run $fuel $depth ")
@@ -151,11 +157,11 @@ pub fn observation(report: Option<Report>, exchanges: [Exchange], arguments: [u6
         if exchange.answer is .Some(answer) { out.push_str("answer $answer\n") }
     }
     if report is .Some(end) {
-        let (status, value) = match end.outcome {
-            .Returned(value) => (0u64, value)
-            .Trapped(trap) => (trap.code(), 0u64)
+        match end.outcome {
+            .Returned(_) | .Failed(_) => out.push_str("end 0 ${end.word} ${end.fuel_left}\n")
+            .Trapped(trap) => out.push_str("end ${trap.code()} 0 ${end.fuel_left}\n")
+            .OutOfMemory => {}
         }
-        out.push_str("end $status $value ${end.fuel_left}\n")
     }
     std.bytes.Bytes.into_str_lossy(move out)
 }

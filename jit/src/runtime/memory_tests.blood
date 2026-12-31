@@ -18,6 +18,8 @@ priv fn attempt(source: str, hosts: Vec<HostFunction>, arguments: [u64], context
     }
     match end.outcome {
         .Returned(value) => "$value"
+        .Failed(error) => "fails $error"
+        .OutOfMemory => "out of memory"
         .Trapped(trap) => trap.name()
     }
 }

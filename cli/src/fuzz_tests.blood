@@ -35,6 +35,7 @@ test "a seed always gives the same programs and another one others" (seed: u64) 
 test "the JIT accepts and runs what the generator writes" (seed: u64) {
     let returned: u64 = 0
     let trapped: u64 = 0
+    let failed: u64 = 0
     let asked: u64 = 0
     for number in 0..6 {
         let files: Vec<Vec<u8>> = []
@@ -44,7 +45,7 @@ test "the JIT accepts and runs what the generator writes" (seed: u64) {
             files = written()?
         }
         let host = jit_blood.lower(std.text.from_utf8_slice(files[0])?)?
-        let module = jit_blood.lower_with(std.text.from_utf8_slice(files[1])?, host.host_functions())?
+        let module = jit_blood.lower_with(std.text.from_utf8_slice(files[1])?, host.host_functions()?)?
         let runs = std.text.from_utf8_slice(files[4])?.lines()
         let harness = std.text.from_utf8_slice(files[2])?
         assert runs.len() == 40 && !harness.contains("run == 40 ") && files[3].len() < 40
@@ -60,19 +61,29 @@ test "the JIT accepts and runs what the generator writes" (seed: u64) {
                     defer jit_blood.release(move loaded)?
                     let end = loaded.run_with(arguments, files[3], 5000) { request =>
                         asked += 1
-                        match host.host_functions()[request.function].result {
+                        let called = host.host_functions()?[request.function].clone()
+                        if called.errors.len() > 0 && asked % 3 == 0 {
+                            let error = asked % called.errors.len()
+                            return .Failed(error, [1 for _ in called.errors[error].fields])
+                        }
+                        match called.result {
                             .Unit => .Done
                             .Bytes => .Text([request.arguments.len().to_u8()])
                             _ => .Number(1)
                         }
                     }?
                     assert end.fuel_left <= 5000
-                    if end.outcome is .Returned(_) { returned += 1 } else { trapped += 1 }
+                    match end.outcome {
+                        .Returned(_) => returned += 1
+                        .Failed(_) => failed += 1
+                        .Trapped(_) => trapped += 1
+                        .OutOfMemory => assert false
+                    }
                 }
             }
         }
     }
-    assert returned > 60 && trapped > 20 && asked > 20
+    assert returned > 60 && trapped > 10 && failed > 0 && asked > 20
 }
 
 test "the generator wants a seed and a directory" {

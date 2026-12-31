@@ -1,0 +1,54 @@
+namespace cases
+
+struct Refused { }
+struct Busy { seconds: u64, again: bool, code: u8 }
+struct Wide { a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64, j: u64, k: u64, l: u64, m: u64, n: u64, o: u64, p: bool }
+
+pub fn ask(question: [u8], n: u64) -> [u8] fails { Busy, Refused } {
+    if n == 1 { fail Refused { } }
+    if n == 2 { fail Busy { seconds: 30, again: true, code: 7 } }
+    if n == 3 { return "" }
+    if n == 4 { return "an answer of the host itself" }
+    if n == 6 { return question[1 / (n - 6)..] }
+    question[n..]
+}
+
+pub fn count(n: u64) -> u64 fails { std.Overflow, std.NotFound, std.Malformed } {
+    if n % 4 == 1 { fail std.NotFound { } }
+    if n % 4 == 2 { fail std.Malformed { at: n * 10 } }
+    if n % 4 == 3 { fail std.Overflow { } }
+    n / 4
+}
+
+pub fn small(n: u64) -> u8 fails { Refused } {
+    if n > 200 { fail Refused { } }
+    n.to_u8() + 55
+}
+
+pub fn ready(n: u64) -> bool fails { Busy } {
+    if n > 5 { fail Busy { again: n > 6, seconds: n, code: 1 } }
+    n % 2 == 0
+}
+
+pub fn tell(n: u64) fails { Refused, std.NotFound } {
+    if n == 1 { fail std.NotFound { } }
+    if n == 2 { fail Refused { } }
+}
+
+pub fn wide(n: u64) -> u64 fails { Wide } {
+    if n > 1 { fail Wide { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, k: 11, l: 12, m: 13, n, o: 15, p: n > 2 } }
+    n + 20
+}
+
+pub fn always(n: u64) -> u64 fails { Refused } { fail Refused { } }
+
+pub fn never(n: u64) -> u64 fails { Refused } { n }
+
+pub fn plain(n: u64) -> u64 { inner(n) ?? 1000 }
+
+fn inner(n: u64) -> u64 fails { Hidden } {
+    if n > 9 { fail Hidden { } }
+    n + 1
+}
+
+struct Hidden { }

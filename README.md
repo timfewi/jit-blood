@@ -44,12 +44,13 @@ than `main`, `--context FILE` fills its `[u8]` or `str` parameter with up to 1 G
 `--fuel`, `--depth` and `--stack` set the limits. The functions of a host file share
 fuel of their own, which follows from the size of their code. `--host FILE` names a
 second source file whose functions the program can call, each with at most one text, and
-`--trace` reports each call with its answer. The exit code is 0 for a result, 101 for a
-trap like in compiled Blood programs, and 2 for a refused program, which never runs. It
-is 1 if the run breaks off because a function of the host cannot run, its answers are
-too large or the program needs too much memory for its lists, or if the output cannot be
-written. A signal of the system, for example at a limit on file sizes, ends it like any
-other program.
+`--trace` reports each call with its answer and the fields of the last error. The exit
+code is 0 for a result, 1 for an error of the entry function, whose name goes to the
+error output, and 101 for a trap, all like in compiled Blood programs. It is 2 for a
+refused program, which never runs. It is also 1 if the run breaks off because a function
+of the host cannot run, its answers are too large or the program needs too much memory
+for its lists, or if the output cannot be written. A signal of the system, for example
+at a limit on file sizes, ends it like any other program.
 
 The [library](jit) is a package of its own. From Blood, compile once and run many times:
 
@@ -60,8 +61,10 @@ defer jit_blood.release(move loaded)?
 let report = loaded.run([7], context, fuel)?
 ```
 
-`report.outcome` holds the result as a number or the trap, and `report.text()` the bytes
-of a `[u8]` result.
+`report.outcome` is `.Returned(value)` with the result as a number, `.Trapped(trap)`,
+`.OutOfMemory` if the lists of the run need more than 64 MiB, or `.Failed(error)` with the
+position of the error in `Image.error_types`. `report.text()` has the bytes of a `[u8]`
+result and `report.fields()` the fields of the error.
 
 A program can also call functions that only its host has. `lower_with` gets their names and
 types, and `run_with` a closure that answers each call:
@@ -81,11 +84,25 @@ lends the bytes of a text argument and `request.arguments[i]` holds any other on
 closure returns `.Text(bytes)`, `.Number(value)` or `.Done`, as the declared result
 demands.
 
+A function of the host can also fail. It lists its errors, and the closure returns
+`.Failed(error, fields)` with a position in this list and the fields as numbers. The
+program then has to handle them, for example with `ask(question, part) ?? b"unknown"` or
+`catch { Busy { seconds } => ..., std.NotFound { } => ... }`:
+
+```blood
+let busy = jit_blood.ErrorType { name: "Busy", fields: ["seconds"], types: [.U64] }
+let missing = jit_blood.ErrorType { name: "std.NotFound" }
+let ask = jit_blood.HostFunction { name: "ask", parameters: [.Text, .Bytes], result: .Bytes, errors: [busy, missing] }
+```
+
+The program uses such an error like a struct of its own but does not declare it. A host
+file declares the struct next to its functions.
+
 The closure is ordinary Blood. It can use services, take its time, or end the run with a
 failure of its own. The program is suspended meanwhile, and no generated code is active.
 Passing a text copies nothing. The runtime keeps the texts that the host answers until the
-run ends, at most 2047 MiB of them. An answer beyond that or of another type ends the run
-with `BadAnswer`.
+run ends, at most 2047 MiB of them. An answer beyond that, of another type or with an
+error that the function does not list ends the run with `BadAnswer`.
 
 Blood never lets a package from outside the workspace use raw memory, so the library cannot
 be a `.Git` dependency. Add this repository to your own, for example with
@@ -109,15 +126,17 @@ reason. A refused program never runs. Limits keep hostile sources from exhaustin
 host: 1 MiB of source, 128 levels of nesting, where a parenthesis counts twice, a depth of
 1000 for lowered expressions, where one `u8` operator can add three, 64 parameters, 1024
 variables in scope, where a `for` loop takes up to three more than its own, 16 parts in a
-name, 16 fields of a struct, 16 errors of a function and about two million nodes of the lowered program. A function counts again for each
+name, 16 fields of a struct, 16 errors of a
+function, 16 MiB for the errors of all host functions and about two million nodes of the
+lowered program. A function counts again for each
 parameter that takes the whole context instead of another text. In functions that return a
 `[u8]`, the JIT follows where the texts come from. The places where a variable can change
 and the ways between them have a limit of the same size each. Every loop takes up to one
 place and two ways for each `[u8]` variable in scope that can change, and a `break`,
 `continue` or branch after a change takes more. A call that returns a text, also one of
 the host, takes up to one place and two ways for each of its text arguments. The largest
-sources measured so far needed about one second and less than 300 MB to compile. A host
-with less memory should accept shorter sources. The thread that compiles needs 1 MiB of
+sources measured so far needed about one second and less than 300 MB to compile. A
+host with less memory should accept shorter sources. The thread that compiles needs 1 MiB of
 native stack.
 
 Running needs memory of its own. Every nested call takes a frame, so a small recursive
@@ -129,7 +148,7 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
   context fills the one text parameter of the entry function. All other functions of a
   program can take several. Functions return text as `[u8]`, never as `str`
 - Calls of host functions that take `u64`, `u8`, `bool`, `[u8]` and `str` and return a
-  `u64`, `u8`, `bool`, `[u8]` or nothing
+  `u64`, `u8`, `bool`, `[u8]` or nothing, or fail
 - Functions with recursion, literal constants, `let`, assignments, `if` as statement and
   value, `while`, `loop`, `for` over `a..b`, `a..=b`, the bytes of a `[u8]` and the elements
   of a `Vec`, `break`, `continue`, `return`
@@ -145,10 +164,9 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
   cannot take or return one
 - Functions that fail with `fails { E, ... }`, `fail E { field: x }`, and behind their calls
   `?`, `?? y` and `catch { E { field, .. } => a, _ => b }`, also with `_ => ?`. An error is
-  a `struct` of the program with fields of the types `u64`, `u8` and `bool`, or
-  `std.NotFound`, `std.Malformed` or `std.Overflow`. `std.num.parse_u64` reads a number
-  from a `str`. Entry functions have to handle all errors, and a program cannot call
-  functions of the host that fail
+  a `struct` of the program or the host with fields of the types `u64`, `u8` and `bool`, or
+  `std.NotFound`, `std.Malformed` or `std.Overflow`. Entry functions and functions of the
+  host can fail too. `std.num.parse_u64` reads a number from a `str`
 - For a `Vec` `[a, b]` and `[]` where a type is declared, `Vec.new<u64>()`, `v[i]`,
   `v[i] = x` and `v[i] += x` with all operators, `==`, `!=`, `len`, `is_empty`, `push`, `pop`,
   `get`, `contains`, `truncate`, `clear` and `clone`. Functions take one as `v: Vec<u64>` to
@@ -161,6 +179,9 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
   `find`, `rfind_byte`, `rfind`, `count_byte`, `next_line`, `trim_ascii`,
   `trim_ascii_start`, `trim_ascii_end`.
   `std.bytes.is_space` tests one `u8`
+- `std.text.from_utf8_slice(s)`, `std.bytes.to_str(s)` and `s.to_str()` give the bytes of a
+  `[u8]` as a `str` or fail with `std.Malformed`. Blood makes a new text for it, which ends
+  with the function, so no function can return a part of it. The JIT copies nothing
 - On a `str` `len`, `is_empty`, `==`, `!=`, `eq`, `starts_with`, `ends_with` and
   `contains`. It passes as a `[u8]` where Blood allows that
 
@@ -200,13 +221,14 @@ The runtime keeps the elements of the lists, eight bytes for each, and releases 
 a pass of a loop created when the next pass starts. The lists that exist at one time can take
 64 MiB, where each counts with 64 bytes and the most elements that it had, even if some were
 removed again. An assignment `v = x` frees the elements of `v` and moves those of `x` to it
-with what they count, while the 64 bytes for `x` itself stay until its release. The process can need a few times as much while a list grows. A run that needs more ends with
-`BadAnswer` from `run_with` and `Unsupported` from `run`. `Loaded.list_bytes` tells how much
-the last run needed.
+with what they count, while the 64 bytes for `x` itself stay until its release. The process
+can need a few times as much while a list grows. A run that needs more ends with the outcome
+`.OutOfMemory`. `Loaded.list_bytes` tells how much the last run needed.
 
-The errors of a call have to be handled directly behind it, so `(f(x)) ?? y` and
-`try f(x)` are refused. Blood lets a `catch` also handle the errors of the arguments, which
-the JIT refuses. An arm names one error without conditions on its fields.
+The errors of a call have to be handled directly behind it, so `(f(x)) ?? y` and `try f(x)`
+are refused. Blood lets a `catch` also handle the errors of the arguments and of the value
+in front of a method, which the JIT refuses. An arm names one error without conditions on
+its fields.
 
 A function whose results can only be empty literals is refused altogether, because Blood
 lets no caller return a part of such a result. Blood also looks into the functions of the
@@ -234,7 +256,8 @@ host function. A function returns one machine word. The content of an `Option` r
 result of a function that can fail and each field of an error go through the runtime
 instead. Handing one over takes a request, and so does fetching it, which cost one unit
 each. The caller of an error fetches only the fields that an arm names, and `?` passes an
-error on without requests.
+error on without requests. The host hands over a result or an error with its answer, so
+only the fetching costs fuel.
 
 The runtime also answers everything about a list. Creating one, `push`, `len`, `clear` and
 `truncate` cost one unit, `v[i]` and `v[i] = x` two, one of them for the length, and
@@ -352,8 +375,8 @@ The order of evaluation is tested as well. Random programs contain operands that
 assign variables, return or leave a loop, and [fixed cases](tests/order/cases.blood) let
 two operands compete. Others cover [texts](tests/texts/cases.blood),
 [numbers](tests/numbers/cases.blood), [options](tests/options/cases.blood),
-[errors](tests/errors/cases.blood), [literals](tests/literals/cases.blood) and
-[lists](tests/lists/cases.blood). All of
+[errors](tests/errors/cases.blood), [literals](tests/literals/cases.blood),
+[lists](tests/lists/cases.blood) and [failing hosts](tests/hosts/cases.blood). All of
 them also call functions of a host file, which the official compiler compiles as a part of
 the program. A second official build
 traces these calls, and their order and arguments have to match the requests of the JIT.
