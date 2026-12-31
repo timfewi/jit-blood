@@ -994,6 +994,15 @@ test "the reader of strings counts towards the limit on nodes" {
     assert largest > NODE_LIMIT - 50 && largest <= NODE_LIMIT
 }
 
+test "a list literal counts towards the limit on nodes with all of its steps" {
+    let nodes = [lower("fn main() -> u64 { let v: Vec<u8> = [${repeated("0", ",0", "", "", "", count)}]; v.len() }")?.program.nodes.len() for count in [10u64, 11]]
+    let each = nodes[1] - nodes[0]
+    let most = 10 + (NODE_LIMIT - nodes[0]) / each
+    let largest = lower("fn main() -> u64 { let v: Vec<u8> = [${repeated("0", ",0", "", "", "", most)}]; v.len() }")?.program.nodes.len()
+    assert largest > NODE_LIMIT - each && largest <= NODE_LIMIT
+    assert refusal("fn main() -> u64 { let v: Vec<u8> = [${repeated("0", ",0", "", "", "", most + 1)}]; v.len() }").ends_with("the program is too large from here on")
+}
+
 test "later arguments cannot change texts" {
     let program = "fn f(a: [u8], b: u64) -> u64 { a.len() + b }\nfn g(b: u64, a: [u8]) -> u64 { a.len() + b }\n"
     let start = "fn main(d: [u8]) -> u64 {\n    let s = d\n    let t = d\n"
@@ -1605,7 +1614,7 @@ test "the last position of a text is found" {
 }
 
 test "options stay inside of a program" {
-    let reason = "an entry function cannot take or return an `Option`"
+    let reason = "an entry function cannot take or return an `Option` or a `Vec`"
     let module = lower("${OPTIONS}fn taking(a: Option<u8>) { }\nfn main() { }")?
     for name in ["some", "small", "truth", "taking"] {
         let refused = module.image(name) catch {
@@ -1621,9 +1630,174 @@ test "options stay inside of a program" {
     assert host_refusal("fn main() -> u64 { ask(.None) }", [host]).contains("needs unsupported types")
 }
 
+test "a text never outlives the optional bytes that it was made with" {
+    let start = "fn part(o: Option<u8>, d: [u8]) -> [u8] { if o is .None { d[1..] } else { d } }\nfn wide(o: Option<u64>, d: [u8]) -> [u8] { if o is .None { d[1..] } else { d } }\nfn size(o: Option<u8>, d: [u8]) -> u64 { d.len() }\nfn other(d: [u8]) -> u64 { let o: Option<u8> = .None; o = .Some(1); size(o, d) }\nfn main(d: [u8]) -> [u8] {\n    let o: Option<u8> = .Some(1)\n    let w: Option<u64> = .Some(1)\n    let x = d"
+    for body in ["x = part(o, x)", "o = .None; x = part(o, x); x = part(.None, x)", "x = part(o, x); w = .None; for i in 0..2 { x = wide(w, x); w = .Some(i) }", "for _ in 0..2 { let n = size(o, d); o = .Some(n.to_u8()) }; x = part(o, d)", "x = part(o, x); let o: Option<u8> = .None; let _ = o"] {
+        let _ = lower("$start\n    $body\n    x\n}")?
+    }
+    for body in ["for _ in 0..2 { x = part(.None, x) }", "while x.len() > 1 { x = part(o, x) }", "while part(o, x).len() > 9 { }", "loop { x = part(o, x); break }", "let v: Vec<u64> = [1]; for _ in v { x = part(o, x) }", "for _ in d { if d[0] == 1 { return part(o, x) } }"] {
+        assert refusal("$start\n    $body\n    x\n}").contains("a loop cannot call a function that takes an `Option<u8>` and returns a `[u8]`")
+    }
+    for body in ["x = part(o, x); o = .None", "x = part(.None, x); if d[0] == 1 { o = .Some(2) }", "if d[0] == 1 { x = part(o, x) }; o = .None", "for _ in 0..size(o, part(.None, d)) { o = .None }"] {
+        assert refusal("$start\n    $body\n    x\n}").contains("an `Option<u8>` cannot change behind a call that takes one and returns a `[u8]`")
+    }
+}
+
 test "many options stop early" {
     let deep = "Option<"
     assert refusal(repeated("fn main(a: ", deep, "u64", ">", ") { }", 50_000)).contains("can only hold a u64, u8 or bool")
     assert refusal(repeated("${OPTIONS}fn main(n: u64) -> u64 { ", "some(n) ?? ", "1", "", " }", 5_000)).contains("too")
     assert refusal(repeated("${OPTIONS}fn main(n: u64) -> u64 { ", "match some(n) { .None => 1, .Some(_) => ", "1", " }", " }", 5_000)).contains("too deeply")
+}
+
+/// Functions that create lists, for programs in the tests.
+const LISTS: str = "fn up_to(n: u64) -> Vec<u64> {\n    let v: Vec<u64> = []\n    for i in 0..n { v.push(i) }\n    v\n}\nfn grow(mut v: Vec<u64>) -> u64 { v.push(1); v.len() }\n"
+
+test "each pass of a loop releases the lists of the one before" {
+    let bodies = [
+        "for i in 0..n { s += up_to(10).len() + i }", "for i in 0..=n { s += up_to(10).len() + i }", "for _ in d { let w = up_to(10); s += w[1] }", "for _ in up_to(n) { s += up_to(10).len() }"
+        "while s < n { s += up_to(10).len() / 10 }", "while (if s < n { let w = up_to(10); s += w[1]; continue } else { false }) { }", "while s < up_to(10).len() * n { s += 10; if s % 20 == 0 { continue } }"
+        "while up_to(10).len() + s < n { s += 1 }", "loop { let w: Vec<u64> = [1, 2]; s += w[0]; if s > n { break } }", "for i in 0..n { let w = up_to(9); if i > 0 { continue }; s += w.len() }"
+        "let v = up_to(9); for i in 0..n { v = up_to(10); v.push(i) }; s += v.len()", "for i in 0..n { for j in 0..3 { s += up_to(8).len() + j }; let w = up_to(i % 9); s += w.len() }"
+        "for i in 0..n { s += up_to(9).get(2) ?? 0; let w = up_to(3).clone(); if w == [0, 1, 2] { s += 1 } }"
+    ]
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for body in bodies {
+                let source = "${LISTS}fn main(d: [u8], n: u64) -> u64 {\n    let s: u64 = 0\n    ${body.replace("; ", "\n")}\n    s\n}"
+                let loaded = load(lower(source)?.image("main")?, 10, 1_048_576)?
+                defer release(move loaded)?
+                let short = "abcdefghijklmnopqrst"
+                let texts = [std.text.repeat(short, 1), std.text.repeat(short, 10)]
+                let _ = loaded.run([20], texts[0], 1_000_000)?
+                let few = loaded.list_bytes()
+                let end = loaded.run([200], texts[1], 1_000_000)?
+                let grown = if body.contains("in up_to(n)") { 180 * 8 } else { 0 }
+                assert end.outcome is .Returned(_) && few > 0 && loaded.list_bytes() == few + grown
+            }
+        }
+    }
+}
+
+test "each run starts without lists" {
+    let source = "${LISTS}fn main(n: u64) -> u64 {\n    let v = up_to(n)\n    let w: Vec<u8> = [1]\n    v[1] + w[0].to_u64()\n}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(source)?.image("main")?, 10, 1_048_576)?
+            defer release(move loaded)?
+            for case in [(3u64, Outcome.Returned(2), 160u64), (1, .Trapped(.Bounds), 144), (5, .Returned(2), 176)] {
+                let (n, expected, bytes) = case
+                assert loaded.run([n], "", 1_000)?.outcome == expected
+                assert loaded.list_bytes() == bytes
+            }
+        }
+    }
+}
+
+test "lists cost fuel for each request" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in [("[]", 1u64), ("[1, 2]", 3), ("[1, 2]\nv[1] = 5", 5), ("[1, 2]\nv[1] += 5", 6), ("[1, 2]\nlet x = v[1]", 5), ("[1, 2]\nlet x = v.len()", 4), ("[1, 2]\nv.clear()", 4)] {
+                let (body, cost) = case
+                assert report("fn main() -> u64 {\nlet v: Vec<u64> = $body\n7 }", [], "", 100, 10)?.fuel_left == 100 - cost
+            }
+        }
+    }
+}
+
+test "lists stay inside of a program" {
+    let module = lower("${LISTS}fn main() { }")?
+    let found: Vec<str> = []
+    for name in ["up_to", "grow"] {
+        let reason = try { let _ = module.image(name)?; "none" } catch {
+            UnknownEntry { .. } => "no function"
+            Unsupported { reason } => reason
+        }
+        found.push(reason.clone())
+    }
+    assert found == ["an entry function cannot take or return an `Option` or a `Vec`", "an entry function cannot take or return an `Option` or a `Vec`"]
+    for name in ["list", "answer"] {
+        let host = HostFunction { name: name.clone(), parameters: if name == "list" { [.ListU64] } else { [] }, result: if name == "list" { .U64 } else { .ListU8 } }
+        assert host_refusal("fn main() { $name() }", [host]).ends_with("needs unsupported types")
+    }
+}
+
+test "elements that wait for a later value are refused" {
+    let start = "${LISTS}struct Two { a: u64, b: u64 }\nfn one(n: u64) -> u64 { 1 / n }\nfn main(d: [u8], n: u64) -> u64 {\n    let v: Vec<u64> = [1, 2]\n    let w: Vec<u8> = [1]\n    "
+    for case in [
+        ("v[0] + grow(mut v)", "changes a list"), ("v[0] + (v.pop() ?? 1)", "changes a list"), ("v[0] += grow(mut v)\n1", "changes a list"), ("if v[0] == grow(mut v) { 1 } else { 2 }", "changes a list")
+        ("v[v[0]] + one(n)", "index of this element"), ("(d[v[0]] + one(n).to_u8()).to_u64()", "index of this element"), ("(w[v[0]] + one(n).to_u8()).to_u64()", "index of this element")
+        ("let x: Vec<u64> = [v[0], one(n)]\n1", "read it in a statement"), ("let x: Vec<u64> = [v[0], grow(mut v)]\n1", "read it in a statement"), ("let x: Vec<u8> = [d[0], one(n).to_u8()]\n1", "read it in a statement")
+        ("let x: Vec<u8> = [d[9], d[v[1 / n]]]\n1", "read it in a statement"), ("let x: Vec<u8> = [d[9], 255 + 1]\n1", "read it in a statement"), ("let x: Vec<u8> = [d[9], d[v[0]]]\n1", "read it in a statement")
+        ("v[0] /= 2u64 - 2u64\n1", "this divisor is always zero"), ("v[0] %= 3 - 3\n1", "this divisor is always zero"), ("w[0] /= 3 - 3\n1", "this divisor is always zero")
+    ] {
+        let (body, reason) = case
+        assert refusal("$start$body\n}").contains(reason)
+    }
+    for fields in ["a: v[0], b: one(n)", "a: v[0], b: grow(mut v)", "b: d[0], a: one(n)", "b: d[0], a: v[v[0]]", "c: v[0], b: 255 + 1"] {
+        let source = "struct Two { ${if fields.contains("c:") { "c" } else { "a" }}: u64, b: ${if fields.contains("d[0]") || fields.contains("255") { "u8" } else { "u64" }} }\n${LISTS}fn one(n: u64) -> u64 { 1 / n }\nfn f(d: [u8], n: u64) -> u64 fails { Two } {\n    let v: Vec<u64> = [1]\n    fail Two { $fields }\n}"
+        assert refusal(source).contains("read it in a statement")
+    }
+    for body in ["v[v[0]] + n", "v[w[0]] + one(n)", "v[0] + one(n)", "(d[w[0]] + one(n).to_u8()).to_u64()", "let x: Vec<u64> = [v[0], n, v[1], 3]\n1", "let x: Vec<u64> = [v[0] + 1, one(n)]\n1"] { let _ = lower("$start$body\n}")? }
+}
+
+test "a run without a host reports too large lists as unsupported" {
+    let source = "fn main(n: u64) -> u64 {\n    let v: Vec<u64> = []\n    for i in 0..n { v.push(i) }\n    v.len()\n}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(source)?.image("main")?, 10, 1_048_576)?
+            defer release(move loaded)?
+            let reason = "the lists of the program need more than 64 MiB"
+            let most = 8_388_600
+            assert loaded.run([most], "", 100_000_000)?.outcome == .Returned(most) && loaded.list_bytes() == 67_108_864
+            let alone = try { let _ = loaded.run([most + 1], "", 100_000_000)?; "none" } catch {
+                Unsupported { reason } => reason
+                BadArguments { reason } => "arguments: $reason"
+            }
+            let hosted = try { let _ = loaded.run_with([most + 1], "", 100_000_000) { _ => .Done }?; "none" } catch {
+                BadAnswer { reason } => reason
+                BadArguments { reason } => "arguments: $reason"
+                Unsupported { reason } => "unsupported: $reason"
+            }
+            assert alone == reason && hosted == reason
+            assert loaded.run([3], "", 100)?.outcome == .Returned(3) && loaded.list_bytes() == 88
+        }
+    }
+}
+
+test "an assignment of a list frees the elements before" {
+    let source = "fn main(n: u64, again: bool) -> u64 {\n    let v: Vec<u64> = []\n    for i in 0..n { v.push(i) }\n    if again { v = [] }\n    let w: Vec<u64> = []\n    for i in 0..n { w.push(i) }\n    v.len() * 10 + w.len()\n}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(source)?.image("main")?, 10, 1_048_576)?
+            defer release(move loaded)?
+            assert loaded.run([1000, 1], "", 100_000)?.outcome == .Returned(1000) && loaded.list_bytes() == 8 * (3 * 8 + 1000)
+            assert loaded.run([1000, 0], "", 100_000)?.outcome == .Returned(11_000) && loaded.list_bytes() == 8 * (2 * 8 + 2000)
+            let half = 4_200_000
+            assert loaded.run([half, 1], "", 100_000_000)?.outcome == .Returned(half)
+            let kept = try { let _ = loaded.run([half, 0], "", 100_000_000)?; "none" } catch {
+                Unsupported { reason } => reason
+                BadArguments { reason } => "arguments: $reason"
+            }
+            assert kept == "the lists of the program need more than 64 MiB"
+            let cleared = load(lower("fn grown(n: u64) -> Vec<u64> {\n    let v: Vec<u64> = []\n    for i in 0..n { v.push(i) }\n    v.clear()\n    v\n}\nfn main(n: u64) -> u64 {\n    let v: Vec<u64> = []\n    v = grown(n)\n    let w: Vec<u64> = []\n    for i in 0..n { w.push(i) }\n    v.len() * 10 + w.len()\n}")?.image("main")?, 10, 1_048_576)?
+            defer release(move cleared)?
+            assert cleared.run([1000], "", 100_000)?.outcome == .Returned(1000) && cleared.list_bytes() == 8 * (3 * 8 + 2000)
+        }
+    }
+}
+
+test "large and nested lists stop early" {
+    let items: Vec<str> = []
+    for i in 0..5_000 { items.push("$i") }
+    let source = "fn main() -> u64 {\n    let v: Vec<u64> = [${std.text.join(items, ", ")}]\n    v[4999]\n}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            assert outcome(source, [])? == .Returned(4999)
+        }
+    }
+    let deep = 50_000
+    assert refusal(repeated("fn main(a: ", "Vec<", "u64", ">", ") { }", deep)).contains("can only hold u64, u8 or bool")
+    assert refusal(repeated("fn main() { let v: Vec<u64> = ", "[", "1", "]", " }", deep)).contains("no type here")
+    assert refusal(repeated("fn main(n: u64) -> u64 { let v: Vec<u64> = [1]\n", "v[", "0", "]", " }", deep)).contains("too deeply")
 }

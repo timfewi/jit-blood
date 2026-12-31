@@ -237,4 +237,15 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 225 { std.sys.Stdio.write_out("${uses_byte(64)}\n")? }
     if run == 226 { std.sys.Stdio.write_out("${uses_byte(127)}\n")? }
     if run == 227 { std.sys.Stdio.write_out("${uses_byte(128)}\n")? }
+    if run == 228 { show(lends(ctx, 0))? }
+    if run == 229 { show(lends(ctx, 1))? }
+    if run == 230 { show(lends(ctx, 2))? }
+    if run == 231 { show(lends(ctx, 3))? }
+    if run == 232 { show(lends(ctx, 4))? }
+    if run == 233 { show(lends(ctx, 255))? }
+    if run == 234 { show(lends(ctx, 256))? }
+    if run == 235 { std.sys.Stdio.write_out("${lends_out(ctx, 0)}\n")? }
+    if run == 236 { std.sys.Stdio.write_out("${lends_out(ctx, 1)}\n")? }
+    if run == 237 { std.sys.Stdio.write_out("${lends_out(ctx, 3)}\n")? }
+    if run == 238 { std.sys.Stdio.write_out("${lends_out(ctx, 256)}\n")? }
 }

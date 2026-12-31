@@ -83,6 +83,14 @@ test "ranges are apart if they share no address" {
 
 priv fn whole_pages(bytes: u64) -> u64 { (bytes + PAGE - 1) / PAGE * PAGE }
 
+/// Words that the lists of a run may need, 64 MiB. A list counts with the most elements that it
+/// had and `LIST_WORDS` for itself.
+const LIST_LIMIT: u64 = 8_388_608
+const LIST_WORDS: u64 = 8
+
+/// A list of the program. `room` is the largest number of elements that it had.
+priv struct List { items: Vec<u64>, room: u64 }
+
 /// Loaded code with its stack. Release it with `Loaded.release`.
 pub linear struct Loaded {
     priv texts: std.bytes.Bytes
@@ -90,6 +98,10 @@ pub linear struct Loaded {
     priv answers: std.bytes.Bytes
     /// The words that the program gave away, see `Parser.given`.
     priv registers: Vec<u64>
+    /// The lists of the program by their numbers, and the words that they count for.
+    priv lists: Vec<List>
+    priv list_words: u64
+    priv most_list_words: u64
     priv exchanges: Vec<Exchange>
     /// Number of exchanges to keep.
     priv exchange_limit: u64
@@ -126,7 +138,8 @@ pub fn Report.into_text(move report: Report) -> Vec<u8> {
 /// Refused before the program starts.
 pub struct BadArguments { pub reason: str }
 
-/// The host gave an answer that the program cannot take, which ends the run.
+/// The host gave an answer that the program cannot take, or the lists of the program need too
+/// much memory. Both end the run.
 pub struct BadAnswer { pub reason: str }
 
 /// A call that the host has to answer. `function` is the position in the list of host
@@ -185,6 +198,9 @@ pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory
         texts: image.texts.clone()
         answers: std.bytes.Bytes.new()
         registers: []
+        lists: []
+        list_words: 0
+        most_list_words: 0
         exchanges: []
         exchange_limit: 0
         is_truncated: false
@@ -273,6 +289,9 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
     }
     loaded.answers.clear()
     loaded.registers = [0 for _ in 0..REGISTERS]
+    loaded.lists.clear()
+    loaded.list_words = 0
+    loaded.most_list_words = 0
     loaded.exchanges.clear()
     loaded.is_truncated = false
     block.write_at(7, address)
@@ -293,6 +312,8 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
             0
         } else if function == loaded.hosts.len() + 2 {
             loaded.registers[words[0]]
+        } else if function > loaded.hosts.len() {
+            loaded.serve_list(function - loaded.hosts.len(), words)?
         } else {
             let texts: Vec<[u8]> = []
             for i in 0..words.len() {
@@ -325,6 +346,47 @@ priv fn Loaded.asked(loaded: Loaded, function: u64) -> Vec<u64> needs { std.Unsa
     let count = if function >= loaded.hosts.len() { INTERNAL_REQUESTS[function - loaded.hosts.len()] } else { loaded.hosts[function].parameters.len() }
     [top.read_at(count - i) for i in 0..count]
 }
+
+/// Answers a request for lists. The code of the program has checked the index of an element.
+priv fn Loaded.serve_list(mut loaded: Loaded, request: u64, words: [u64]) -> u64 fails { BadAnswer } {
+    if request == LIST_COUNT { return loaded.lists.len() }
+    if request == LIST_LENGTH { return loaded.lists[words[0]].items.len() }
+    if request == LIST_READ { return loaded.lists[words[0]].items[words[1]] }
+    if request == LIST_WRITE {
+        loaded.lists[words[0]].items[words[1]] = words[2]
+    } else if request == LIST_SHRINK {
+        loaded.lists[words[0]].items.truncate(words[1])
+    } else if request == LIST_NEW {
+        loaded.reserve(LIST_WORDS)?
+        loaded.lists.push(List { items: [], room: 0 })
+        return loaded.lists.len() - 1
+    } else if request == LIST_PUSH {
+        if loaded.lists[words[0]].items.len() == loaded.lists[words[0]].room {
+            loaded.reserve(1)?
+            loaded.lists[words[0]].room += 1
+        }
+        loaded.lists[words[0]].items.push(words[1])
+    } else if request == LIST_RELEASE {
+        for i in words[0]..loaded.lists.len() { loaded.list_words -= LIST_WORDS + loaded.lists[i].room }
+        loaded.lists.truncate(words[0])
+    } else {
+        assert request == LIST_MOVE
+        let moved = std.mem.replace(mut loaded.lists[words[1]], List { items: [], room: 0 })
+        loaded.list_words -= loaded.lists[words[0]].room
+        loaded.lists[words[0]] = move moved
+    }
+    0
+}
+
+/// Counts more words of lists or ends the run.
+priv fn Loaded.reserve(mut loaded: Loaded, words: u64) fails { BadAnswer } {
+    if loaded.list_words + words > LIST_LIMIT { fail BadAnswer { reason: "the lists of the program need more than 64 MiB" } }
+    loaded.list_words += words
+    loaded.most_list_words = std.num.max(loaded.most_list_words, loaded.list_words)
+}
+
+/// The most bytes that the lists of the last run counted for at one time, at most 64 MiB.
+pub fn Loaded.list_bytes(loaded: Loaded) -> u64 { 8 * loaded.most_list_words }
 
 /// The text that a packed word describes.
 priv fn Loaded.text_at(loaded: Loaded, word: u64, context: [u8]) -> [u8] {

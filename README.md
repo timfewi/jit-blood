@@ -8,6 +8,9 @@ writes at run time, so the proof also covers termination and memory containment.
 program can call functions of its host, for example to ask a model about a part of its
 context.
 
+The project is experimental. Until further notice every version can refuse programs that an
+earlier one accepted and change the library, the certificates and the command line.
+
 ## Use
 
 `nix develop` provides Blood 0.0.26, Clang and Lean 4.37.1. The machine code needs
@@ -38,14 +41,15 @@ scripts/acceptance.sh
 
 `run` takes the arguments of the entry function. `--entry NAME` selects another function
 than `main`, `--context FILE` fills its `[u8]` or `str` parameter with up to 1 GiB, and
-`--fuel`, `--depth` and `--stack` set the limits. The functions of a host file share fuel
-of their own, which follows from the size of their code. `--host FILE` names a second
-source file whose functions the program can call, each with at most one text, and
+`--fuel`, `--depth` and `--stack` set the limits. The functions of a host file share
+fuel of their own, which follows from the size of their code. `--host FILE` names a
+second source file whose functions the program can call, each with at most one text, and
 `--trace` reports each call with its answer. The exit code is 0 for a result, 101 for a
-trap like in compiled Blood programs, and 2 for a refused program, which never runs. It is
-1 if the run breaks off because a function of the host cannot run or its answers are too
-large, or if the output cannot be written. A signal of the system, for example at a limit
-on file sizes, ends it like any other program.
+trap like in compiled Blood programs, and 2 for a refused program, which never runs. It
+is 1 if the run breaks off because a function of the host cannot run, its answers are
+too large or the program needs too much memory for its lists, or if the output cannot be
+written. A signal of the system, for example at a limit on file sizes, ends it like any
+other program.
 
 The [library](jit) is a package of its own. From Blood, compile once and run many times:
 
@@ -121,28 +125,37 @@ program can fill `8 * (arity + frame * (depth + 1))` bytes of stack, where `fram
 largest one of all functions in the file, also of unused ones. `load` refuses a depth that
 needs more than the host allows. `run` allows 256 MiB unless `--stack` says otherwise.
 
-- Types `u64`, `u8`, `bool`, `[u8]`, `str` and `Option` of a `u64`, `u8` or `bool`. The
+- Types `u64`, `u8`, `bool`, `[u8]`, `str` and `Option` or `Vec` of `u64`, `u8` or `bool`. The
   context fills the one text parameter of the entry function. All other functions of a
   program can take several. Functions return text as `[u8]`, never as `str`
 - Calls of host functions that take `u64`, `u8`, `bool`, `[u8]` and `str` and return a
   `u64`, `u8`, `bool`, `[u8]` or nothing
 - Functions with recursion, literal constants, `let`, assignments, `if` as statement and
-  value, `while`, `loop`, `for` over `a..b`, `a..=b` and the bytes of a `[u8]`, `break`,
-  `continue`, `return`
+  value, `while`, `loop`, `for` over `a..b`, `a..=b`, the bytes of a `[u8]` and the elements
+  of a `Vec`, `break`, `continue`, `return`
 - All integer, comparison and logic operators with Blood's traps, `.to_u64()`,
   `.to_u8()`, `std.u64.MAX`
 - Strings `"..."` and `b"..."` with their escapes
 - For an `Option` `.Some(x)` and `.None`, `x ?? y`, also with `return`, `break` or
   `continue` as `y`, `x is .Some(name)` between the `&&` of an `if` or `while`,
   `let .Some(name) = x else { ... }`, `match` with one arm for each case, `==`, `!=`,
-  `is_some`, `is_none` and `unwrap_or`. Entry functions and functions of the host cannot
-  take or return one
+  `is_some`, `is_none` and `unwrap_or`. Blood treats a `[u8]` that a function returns as a
+  part of its `Option<u8>` arguments. So a loop cannot call such a function, and no
+  `Option<u8>` can be assigned behind such a call. Entry functions and functions of the host
+  cannot take or return one
 - Functions that fail with `fails { E, ... }`, `fail E { field: x }`, and behind their calls
   `?`, `?? y` and `catch { E { field, .. } => a, _ => b }`, also with `_ => ?`. An error is
   a `struct` of the program with fields of the types `u64`, `u8` and `bool`, or
   `std.NotFound`, `std.Malformed` or `std.Overflow`. `std.num.parse_u64` reads a number
   from a `str`. Entry functions have to handle all errors, and a program cannot call
   functions of the host that fail
+- For a `Vec` `[a, b]` and `[]` where a type is declared, `Vec.new<u64>()`, `v[i]`,
+  `v[i] = x` and `v[i] += x` with all operators, `==`, `!=`, `len`, `is_empty`, `push`, `pop`,
+  `get`, `contains`, `truncate`, `clear` and `clone`. Functions take one as `v: Vec<u64>` to
+  read it or as `mut v: Vec<u64>` to change the one of the caller, and can return a new one.
+  A function that takes a `Vec<u8>` cannot return a `[u8]`, which Blood would treat as a part
+  of that list.
+  Entry functions and functions of the host cannot take or return one
 - On a `[u8]` slices like `s[a..b]`, `s[i]`, `len`, `is_empty`, `==`, `!=` and from
   `std.bytes`, as functions or methods, `eq`, `starts_with`, `ends_with`, `find_byte`,
   `find`, `rfind_byte`, `rfind`, `count_byte`, `next_line`, `trim_ascii`,
@@ -151,8 +164,8 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
 - On a `str` `len`, `is_empty`, `==`, `!=`, `eq`, `starts_with`, `ends_with` and
   `contains`. It passes as a `[u8]` where Blood allows that
 
-There are no arrays, enums, signed or floating-point numbers, heap values, effects or
-imports yet, no `Option` of a text or of another `Option` and no structs besides errors.
+There are no arrays, maps, enums, signed or floating-point numbers, effects or imports yet, no
+`Option` or `Vec` of anything but `u64`, `u8` and `bool` and no structs besides errors.
 Strings cannot be interpolated, raw or span lines. A
 program cannot build a new text, but the host can answer with one. A file with `test`
 blocks is refused as well, because the JIT could not check them. A carriage return is
@@ -167,6 +180,29 @@ these types, and neither can the index behind a `[u8]` variable or the right sid
 comparison behind an `Option` variable. The right side of `??` can, because it only runs
 after the variable was read. An `Option` in a branch needs a declared type, as in
 `let x: Option<u64> = if c { .Some(1) } else { y }`, even if the other branch has one.
+
+A list belongs to one variable. Blood moves it in `let w = v` or `w = v`, which the JIT
+refuses, so write `v.clone()`. A function returns the list of a variable only with `return v` or
+in its last line. A list has no slices and does not pass as a `[u8]` or a `[u64]`, and
+`[1, 2]` without a declared type is refused. Only a `Vec` can be a `mut` parameter. While a
+loop runs over a list, nothing can change it.
+
+Blood reads `v[i]` in front of an arithmetic operator or a comparison first but checks its
+bounds after computing the other operand. In front of `&&` and `||` it checks them at once.
+The JIT does the same, but refuses the few cases where it would have to keep more: an operand
+that changes a list behind `v[i]`, as in `v[0] + grow(mut v)`, an operand that has to be
+computed behind an element whose index is itself an element of a `Vec<u64>`, as in
+`v[w[0]] + f(x)` but not in `v[w[0]] + x`, and a value with effects behind a plain `v[i]` or
+`text[i]` in a list or an error, as in `[v[0], f(x)]`. A statement of its own for the element
+helps.
+
+The runtime keeps the elements of the lists, eight bytes for each, and releases the lists that
+a pass of a loop created when the next pass starts. The lists that exist at one time can take
+64 MiB, where each counts with 64 bytes and the most elements that it had, even if some were
+removed again. An assignment `v = x` frees the elements of `v` and moves those of `x` to it
+with what they count, while the 64 bytes for `x` itself stay until its release. The process can need a few times as much while a list grows. A run that needs more ends with
+`BadAnswer` from `run_with` and `Unsupported` from `run`. `Loaded.list_bytes` tells how much
+the last run needed.
 
 The errors of a call have to be handled directly behind it, so `(f(x)) ?? y` and
 `try f(x)` are refused. Blood lets a `catch` also handle the errors of the arguments, which
@@ -199,6 +235,14 @@ result of a function that can fail and each field of an error go through the run
 instead. Handing one over takes a request, and so does fetching it, which cost one unit
 each. The caller of an error fetches only the fields that an arm names, and `?` passes an
 error on without requests.
+
+The runtime also answers everything about a list. Creating one, `push`, `len`, `clear` and
+`truncate` cost one unit, `v[i]` and `v[i] = x` two, one of them for the length, and
+`v[i] += x` three. An assignment of a list costs one unit more than its value. A loop pays one
+unit in front of it and one for each pass if it creates a list or, in a program that uses
+lists, calls any function of the program. A `while` pays the second one with each check of its
+condition, also the last one. A loop over a list pays for its length and each element. `clone`, `contains`, `==`, `get` and `pop` are functions of
+the library and pay for the requests that they need.
 
 `Image.fuel_for(code_bytes)` returns fuel that keeps every run within a budget of executed
 code bytes, without the work of the host. It is a conservative estimate and returns
@@ -267,7 +311,8 @@ tell the trap. A text appears there as the machine word. So the certificate vouc
 the position and the length of a returned string, not for its bytes. Every byte of an
 answer that the program reads is a request to a further function, behind those of the
 host. Two more functions keep the words that pass from a function to its caller besides
-its result and return them. An `Option` argument needs none. The checker takes the answers to these requests as recorded. The
+its result and return them, and nine serve lists. An `Option` argument needs none. The checker
+takes the answers to these requests as recorded. The
 command line records at most 4096 requests of all kinds. The replay takes far longer than
 the run itself, so choose a small `--fuel` for unknown programs. A replay whose calls nest
 too deeply is rejected. `run` does not call the checker.
@@ -279,6 +324,8 @@ too deeply is rejected. `run` does not call the checker.
   official Blood refuses check that the JIT refuses them as well. The certificate starts
   at the lowered program. This includes texts: the proof covers the machine code for
   slices, strings and the functions of `std.bytes`, not that they do the same as in Blood.
+  Lists live in the runtime, so the proof covers the requests for them and not the answers.
+  The comparison replays these requests with lists of its own.
 - **Processor model.** [X86.lean](proof/BloodJit/X86.lean) models the instructions used
   here. It is trusted, as are Lean, the CPU, the kernel and the Blood compiler.
   [CrossCheck.lean](proof/BloodJit/CrossCheck.lean) compares a part of it with
@@ -305,7 +352,8 @@ The order of evaluation is tested as well. Random programs contain operands that
 assign variables, return or leave a loop, and [fixed cases](tests/order/cases.blood) let
 two operands compete. Others cover [texts](tests/texts/cases.blood),
 [numbers](tests/numbers/cases.blood), [options](tests/options/cases.blood),
-[errors](tests/errors/cases.blood) and [literals](tests/literals/cases.blood). All of
+[errors](tests/errors/cases.blood), [literals](tests/literals/cases.blood) and
+[lists](tests/lists/cases.blood). All of
 them also call functions of a host file, which the official compiler compiles as a part of
 the program. A second official build
 traces these calls, and their order and arguments have to match the requests of the JIT.

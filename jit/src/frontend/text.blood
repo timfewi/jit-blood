@@ -128,6 +128,35 @@ pub const LIBRARY: str = """
         }
         n
     }
+    fn list_eq(a: Vec<u64>, b: Vec<u64>) -> bool {
+        if a.len() != b.len() { return false }
+        for i in 0..a.len() {
+            if a[i] != b[i] { return false }
+        }
+        true
+    }
+    fn list_contains(v: Vec<u64>, x: u64) -> bool {
+        for y in v {
+            if y == x { return true }
+        }
+        false
+    }
+    fn list_clone(v: Vec<u64>) -> Vec<u64> {
+        let copy: Vec<u64> = []
+        for x in v { copy.push(x) }
+        copy
+    }
+    fn list_get(v: Vec<u64>, i: u64) -> u64 fails { std.NotFound } {
+        if i >= v.len() { fail std.NotFound {} }
+        v[i]
+    }
+    fn list_pop(mut v: Vec<u64>) -> u64 fails { std.NotFound } {
+        let n = v.len()
+        if n == 0 { fail std.NotFound {} }
+        let last = v[n - 1]
+        v.truncate(n - 1)
+        last
+    }
 
     """
 

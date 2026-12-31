@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs random programs and the fixed cases in tests/order, tests/texts, tests/numbers,
-# tests/options, tests/errors and tests/literals through the JIT, the official compiler and the
+# tests/options, tests/errors, tests/literals and tests/lists through the JIT, the official compiler and the
 # Lean interpreter. The official compiler sees the functions of the host as part of the program
 # and writes a trace of every call to them, which has to match the requests and answers in the
 # certificate. Every invocation gets its own directory below the work directory and keeps it
@@ -118,21 +118,23 @@ export -f trace_host
 # Prints a version of the program `$1` for the official compiler that traces each word which a
 # function hands over besides its result: the content of an `Option` with 0 for `.None`, the
 # result of a function that can fail and the fields of an error where it arises. The searches of
-# the library belong to these functions, but only with a named text in front of them. A `fail`
+# the library belong to these functions, but only with a named text in front of them, and so do
+# `get` and `pop` with a named list. The trace shows a list with its elements. A `fail`
 # with fields needs all of them in its line and no other braces. The trace has the register of
 # each word and also tells which ones the caller takes: all words of a result, and those fields
 # of an error that an arm names. Such an arm gets another one with the same pattern in front of
 # it, whose condition writes the trace and is false.
 trace_words() {
   local names errors left
-  if grep -E '[^A-Za-z0-9_]\.rfind|std\.bytes\.rfind' "$1" >&2; then
-    echo 'a search from the end needs a named text in front of it' >&2
+  if grep -E '[^A-Za-z0-9_]\.(rfind|get\(|pop\()|std\.bytes\.rfind' "$1" >&2; then
+    echo 'a search from the end, get and pop need a name in front of them' >&2
     return 1
   fi
   names=$(sed -nE 's/^(pub |priv )?fn ([a-z0-9_]+)\(.*\)( -> (Option<.*|.* fails )).*/\2/p' "$1" | paste -sd '|')
   errors=$(sed -nE 's/^struct ([A-Za-z0-9_]+) \{ [a-z].*\}$/\1/p' "$1" | paste -sd '|')
   errors="${errors:+$errors|}std\.Malformed"
   sed -E "s/^((pub |priv )?fn )(${names:-none})\(/\1untraced_\3(/; s/\b([A-Za-z0-9_]+)\.(rfind(_byte)?)\(/traced_\2(\1, /g; s/\bstd\.num\.parse_u64\(/traced_parse_u64(/g
+    s/\b([A-Za-z0-9_]+)\.get\(/traced_get(\1, /g; s/\b([A-Za-z0-9_]+)\.pop\(/traced_pop(mut \1/g
     s/\bfail ($errors) (\{[^{}]*\})/fail traced_\1(\1 \2)/g; s/\btraced_std\.Malformed/traced_Malformed/g" "$1" >"$1.traced" || return 1
   left=$(grep -E "\bfail ($errors) " "$1.traced")
   if [ -n "$left" ]; then
@@ -180,6 +182,18 @@ fn took(register: u64) -> bool {
     false
 }
 
+fn traced_get<T: Clone + Show>(v: Vec<T>, i: u64) -> T fails { std.NotFound } {
+    let traced = v.get_cloned(i) ?? fail std.NotFound {}
+    let _ = dbg("kept 0 $traced")
+    let _ = took(0)
+    traced
+}
+fn traced_pop<T: Show>(mut v: Vec<T>) -> T fails { std.NotFound } {
+    let traced = v.pop()?
+    let _ = dbg("kept 0 $traced")
+    let _ = took(0)
+    traced
+}
 fn untraced_traced_rfind(d: [u8], needle: [u8]) -> Option<u64> { d.rfind(needle) }
 fn untraced_traced_rfind_byte(d: [u8], c: u8) -> Option<u64> { d.rfind_byte(c) }
 fn untraced_traced_parse_u64(s: str) -> u64 fails { std.Malformed, std.Overflow } {
@@ -222,6 +236,9 @@ END
         printf "    let _ = dbg(\"kept %d ${traced ?? %s}\")\n", fallible, result ~ /<bool>$/ ? "false" : "0"
         if (fallible) printf "    let _ = took(0)\n"
         printf "    let _ = took(%d)\n", fallible
+      } else if (result ~ /^Vec/) {
+        printf "    let shown = \"\"\n    for x in traced { shown.push(\",%s\") }\n", result ~ /<bool>$/ ? "${if x { 1u64 } else { 0u64 }}" : "$x"
+        printf "    let _ = dbg(\"kept 0 l$shown\")\n    let _ = took(0)\n"
       } else printf "    let _ = dbg(\"kept 0 %s\")\n    let _ = took(0)\n", result == "[u8]" ? "${shown(traced)}" : "$traced"
       printf "    traced\n}\n"
     }'
@@ -294,6 +311,80 @@ text_place() {
 }
 export -f text_place
 
+# Prints the calls in the certificate `$1` without the requests for lists, which follow from the
+# number `$2` + 3 on. It replays them with lists of its own and names each request that no list
+# allows and each answer that is not the one of the replay. Lists can only be released down to a
+# count that a request for the number of lists had as its answer. An assignment only takes a
+# newer list, which nothing uses afterwards. An element needs a request for the length since the
+# last change of its list. For every word that a function gives away with the request `$2` + 1
+# the file `$1.lists` gets the elements of the list with this number, in case that the word is
+# one that still has its elements. The replay takes the elements from the requests
+# themselves, and no official trace shows them. So a missing request or a wrong element goes
+# unnoticed in a run where no result, trap, host call or word between functions depends on it.
+# `$1.requests` gets the names and arguments of all requests, and fixed cases with a file
+# `requests.txt` compare them with expected ones, which cover each request and each operator.
+certified_lists() {
+  : >"$1.lists" && : >"$1.requests" || return 1
+  awk -v first="$(($2 + 3))" -v shown="$1.lists" -v named="$1.requests" '
+    function wrong(text) { print "the request for lists \"" request "\" " text }
+    function exists(list) {
+      if (list !~ /^[0-9]+$/ || list + 0 >= count) wrong("needs a list that does not exist")
+      else if (list in taken) wrong("needs a list whose elements an assignment has taken")
+      else return 1
+      return 0
+    }
+    BEGIN { count = marks = 0; split("0 2 2 1 3 2 0 1 2", counts, " "); split("new push read length write shrink count release move", names, " ") }
+    /^ask / && pending { wrong("has no answer") }
+    /^ask / && $3 >= first {
+      request = $0
+      kind = $3 - first
+      pending = 1
+      answer = "0"
+      line = names[kind + 1]
+      for (i = 4; i <= NF; i++) line = line " " $i
+      print line >named
+      if (kind > 8) wrong("is unknown")
+      else if (NF != 3 + counts[kind + 1]) wrong("has " NF " fields")
+      else if (kind == 0) { answer = count ""; delete taken[count]; delete measured[count]; size[count++] = 0 }
+      else if (kind == 6) { answer = count ""; saved[++marks] = count }
+      else if (kind == 7) {
+        while (marks && saved[marks] > $4 + 0) marks--
+        if (marks && saved[marks] == $4 + 0) count = $4 + 0
+        else wrong("releases lists from a number on that no loop has saved")
+      }
+      else if (!exists($4)) answer = "none"
+      else if (kind == 1) { items[$4, size[$4]++] = $5; delete measured[$4] }
+      else if (kind == 3) { answer = size[$4] ""; measured[$4] = 1 }
+      else if (kind == 5) { if ($5 + 0 < size[$4]) size[$4] = $5 + 0; delete measured[$4] }
+      else if (kind == 8) {
+        if (exists($5) && $4 + 0 < $5 + 0) {
+          for (i = 0; i < size[$5]; i++) items[$4, i] = items[$5, i]
+          size[$4] = size[$5]
+          delete measured[$4]
+          taken[$5] = 1
+        } else wrong("moves no newer list")
+      } else if (!($4 in measured)) wrong("reads or changes an element without the length")
+      else if ($5 + 0 >= size[$4]) wrong("is outside of the list")
+      else if (kind == 2) answer = items[$4, $5] ""
+      else { items[$4, $5] = $6; delete measured[$4] }
+      next
+    }
+    /^answer / && pending {
+      if (NF != 2 || $2 "" != answer) wrong("has the answer " $2 " instead of " answer)
+      pending = 0
+      next
+    }
+    /^ask / && $3 == first - 2 {
+      list = "l"
+      if ($5 ~ /^[0-9]+$/ && $5 + 0 < count && !($5 in taken)) for (i = 0; i < size[$5]; i++) list = list "," items[$5, i]
+      else list = "none"
+      print list >shown
+    }
+    /^ask / || /^answer / { print }
+    END { if (pending) wrong("has no answer") }' "$1"
+}
+export -f certified_lists
+
 # Prints the calls of host functions in the certificate `$1`, whose host has `$2` functions, in
 # the form of the trace `$3`, which tells the texts from the numbers. The context `$4` and the
 # strings `$5` are those of `certified_text`. Behind the functions of the host follow one that
@@ -311,15 +402,16 @@ export -f text_place
 # has its bytes. So a random program may take equal bytes from another place unnoticed, and fixed
 # cases with a file `places.txt` compare the places with expected ones.
 certified_calls() {
-  local words traced hint word answers='' read_at='' given='' taken='' last='' registers=() i
+  local words traced hint word list answers='' read_at='' given='' taken='' last='' registers=() i
   if [ -n "$(tail -c 1 "$1")" ]; then echo "the last line of the certificate is incomplete"; fi
-  sed -n '/^ask /p; /^answer /p' "$1" >"$1.calls" || return 1
+  certified_lists "$1" "$2" >"$1.checked" || return 1
+  grep '^the request for lists' "$1.checked"
+  sed '/^the request for lists/d' "$1.checked" >"$1.calls" || return 1
   : >"$1.events" && : >"$1.places" || return 1
   while read -r -a words; do
     if [ "${words[0]}" = ask ] && [ -n "$read_at" ]; then echo "no answer for byte $read_at of the answers"; fi
     if [ "${words[0]}" = ask ] && [ -n "$given$taken" ]; then echo "no answer for the kept word $given$taken"; fi
     if [ "${words[0]}" = ask ] && ((words[2] >= $2)) && [ ${#words[@]} != $((words[2] == $2 + 1 ? 5 : 4)) ]; then echo "a kept word or a byte has ${#words[@]} fields: ${words[*]}"; fi
-    if [ "${words[0]}" = ask ] && ((words[2] > $2 + 2)); then echo "a kept word or a byte needs no function ${words[2]}"; fi
     if [ "${words[0]}" = answer ] && [ ${#words[@]} != 2 ]; then echo "an answer to a kept word or another call has ${#words[@]} fields"; fi
     if [ "${words[0]}" = ask ] && ((words[2] > $2)); then
       if [ -n "$last" ] && [ "${words[1]}" != "$((last - 1))" ] && [ "${words[2]} ${words[3]}" != "$(($2 + 1)) 0" ]; then echo "something runs before the kept word ${words[3]}"; fi
@@ -330,6 +422,8 @@ certified_calls() {
         registers+=("${words[4]:-}")
         word=${words[4]:-}
         read -r -a hint <&4 || hint=()
+        read -r list <&5 || list=none
+        if [[ ${hint[2]:-} == l* ]]; then word=$list; fi
         if [[ ${hint[2]:-} == x* ]]; then
           text_place "$word" >>"$1.places"
           word=$(certified_text "$word" "$4" "$answers" "$5")
@@ -379,7 +473,7 @@ certified_calls() {
       if [[ ${traced[i]:-} == x* ]]; then words[i]=$(certified_text "${words[i]}" "$4" "$answers" "$5"); fi
     done
     echo "${words[*]}"
-  done <"$1.calls" 3<"$3" 4<"$6"
+  done <"$1.calls" 3<"$3" 4<"$6" 5<"$1.lists"
   if [ -n "$read_at" ]; then echo "no answer for byte $read_at of the answers"; fi
   if [ -n "$given$taken" ]; then echo "no answer for the kept word $given$taken"; fi
 }
@@ -394,9 +488,17 @@ export -f same_words
 same_places() { [ "$1" = "$(paste -sd , "$2")" ]; }
 export -f same_places
 
+# Tells whether the requests for lists `$1`, separated by commas, are those in the list `$2`.
+same_requests() { [ "$1" = "$(paste -sd , "$2" | sed 's/,/, /g')" ]; }
+export -f same_requests
+
+# Tells whether the file `$2` has `$1` lines and the list `$3` the run of each of them once.
+requested_once() { [ "$(grep -c '' "$2")" = "$1" ] && [ "$(sort -u "$3" | wc -l)" = "$1" ] && sed 's/: .*//' "$2" | sort | cmp -s - <(sort "$3"); }
+export -f requested_once
+
 check_group() {
   set +e -uo pipefail
-  local certified context places wanted recorded ending argument functions plain expected=40 seed=$1 dir=$work/$1 run=0 requests=0 mismatches=0 traps=0 certificates=()
+  local certified context places lists wanted recorded ending argument functions plain expected=40 listed=0 seed=$1 dir=$work/$1 run=0 requests=0 mismatches=0 traps=0 certificates=()
   mkdir -p "$dir"
   if [ "$seed" = order ]; then
     cp "$root"/tests/order/* "$dir/" || return 1
@@ -409,13 +511,17 @@ check_group() {
     expected=273
   elif [ "$seed" = options ]; then
     cp "$root"/tests/options/* "$dir/" || return 1
-    expected=228
+    expected=239
   elif [ "$seed" = errors ]; then
     cp "$root"/tests/errors/* "$dir/" || return 1
     expected=357
   elif [ "$seed" = literals ]; then
     cp "$root"/tests/literals/* "$dir/" || return 1
     expected=12
+  elif [ "$seed" = lists ]; then
+    cp "$root"/tests/lists/* "$dir/" || return 1
+    expected=295
+    listed=28
   elif ! "$fuzz" "$seed" "$dir" || [ ! -s "$dir/runs.txt" ]; then
     echo "seed $seed: the generator failed"
     return 1
@@ -528,6 +634,13 @@ check_group() {
         mismatches=$((mismatches + 1))
       fi
     fi
+    if [ "$listed" != 0 ] && lists=$(grep "^$entry${arguments:+ $arguments}: " "$dir/requests.txt"); then
+      echo "$entry${arguments:+ $arguments}" >>"$dir/requested.txt"
+      if ! same_requests "${lists#*: }" "$dir/$run.cert.requests"; then
+        echo "seed $seed run $run ($entry $arguments): the requests for lists '$(paste -sd , "$dir/$run.cert.requests")' differ from requests.txt"
+        mismatches=$((mismatches + 1))
+      fi
+    fi
     if ! same_words "$dir/$run.kept" "$dir/$run.cert.events"; then
       echo "seed $seed run $run ($entry $arguments): the words between functions differ, see $dir/$run.kept and $dir/$run.cert.events"
       mismatches=$((mismatches + 1))
@@ -542,6 +655,10 @@ check_group() {
     fi
     run=$((run + 1))
   done <"$dir/runs.txt"
+  if [ "$listed" != 0 ] && ! requested_once "$listed" "$dir/requests.txt" "$dir/requested.txt"; then
+    echo "seed $seed: requests.txt has to have $listed lines, each for another one of the runs"
+    return 1
+  fi
   if [ "$run" != "$expected" ] || [ "$run" != "$(grep -c '^    if run == ' "$dir/main.blood")" ]; then
     echo "seed $seed: $run runs instead of $expected"
     return 1
@@ -602,7 +719,7 @@ check_kept_words() {
     "${give}ask 8 6 0\nanswer 7\n" "${give}ask 7 5 0\nanswer 7\n" "${give}ask 8 5 1\nanswer 7\n" "${give}ask 8 5 0\nanswer 6\n" "${give}ask 8 5 0\n" "${give}ask 8 4 2 6\nanswer 0\n" "${give}ask 7 4 1 6\nanswer 0\n" "${give}ask 8 1 0\nanswer 5\n$take" "$give${take}ask 7 4 0 5\nanswer 0\nask 6 5 0\nanswer 7\n"; do
     printf '%b' "$case" >"$sample"
     found=$(certified_calls "$sample" 3 "$none" - '' "$none")
-    [[ $found == *'kept word'* ]] || return 1
+    [[ $found == *'kept word'* || $found == *'request for lists'* ]] || return 1
   done
   local two="${give}ask 8 4 1 6\nanswer 0\n" official=$work/official.txt
   local traced=$work/calls.txt place
@@ -626,8 +743,48 @@ check_kept_words() {
   done
 }
 
+# Checks that `certified_lists` accepts correct requests and names each kind of mistake. The host
+# has no functions here, so that number 3 asks for a new list.
+check_lists() {
+  local sample=$work/lists.txt new='ask 9 3\nanswer 0\n' two case found
+  two="${new}ask 8 3\nanswer 1\nask 7 4 0 7\nanswer 0\nask 6 4 0 18446744073709551615\nanswer 0\nask 5 6 0\nanswer 2\nask 5 6 1\nanswer 0\n"
+  printf '%b' "${two}ask 5 5 0 1\nanswer 18446744073709551615\nask 5 7 0 0 3\nanswer 0\nask 5 1 0 0\nanswer 0\nask 5 1 0 1\nanswer 0\nask 5 1 0 5\nanswer 0\nask 5 8 0 9\nanswer 0\nask 5 6 0\nanswer 2\nask 5 4 1 5\nanswer 0\nask 5 11 0 1\nanswer 0\nask 5 1 0 1\nanswer 0\nask 5 6 0\nanswer 1\nask 5 5 0 0\nanswer 5\nask 5 7 0 0 6\nanswer 0\nask 5 6 0\nanswer 1\nask 5 5 0 0\nanswer 6\nask 5 8 0 1\nanswer 0\nask 5 6 0\nanswer 1\nask 5 9\nanswer 2\nask 5 3\nanswer 2\nask 5 9\nanswer 3\nask 5 3\nanswer 3\nask 5 10 3\nanswer 0\nask 5 10 2\nanswer 0\nask 5 3\nanswer 2\nask 5 6 2\nanswer 0\nask 5 10 2\nanswer 0\n" >"$sample"
+  [ "$(certified_lists "$sample" 0 | paste -sd ' ')" = 'ask 5 1 0 0 answer 0 ask 5 1 0 1 answer 0 ask 5 1 0 5 answer 0 ask 5 1 0 1 answer 0' ] && [ "$(paste -sd ' ' "$sample.lists")" = 'l,3,18446744073709551615 l none none' ] || return 1
+  printf '%b' "${new}ask 8 4 0 5\nanswer 0\nask 7 6 0\nanswer 1\nask 6 9\nanswer 1\n" >"$sample"
+  [ -z "$(certified_lists "$sample" 0)" ] && same_requests 'new, push 0 5, length 0, count' "$sample.requests" || return 1
+  for case in 'new, push 0 0, length 0, count' 'new, length 0, count' 'new, push 0 5, length 0' 'new, push 0 5, count, length 0' 'new, push 0 5, length 0, count, count' ''; do
+    if same_requests "$case" "$sample.requests"; then return 1; fi
+  done
+  printf 'f 1: new\ng 2: new' >"$sample"
+  printf 'g 2\nf 1\n' >"$sample.runs"
+  requested_once 2 "$sample" "$sample.runs" || return 1
+  for case in 'f 1\n' 'f 1\nf 1\n' 'f 1\ng 2\ng 2\n' 'f 1\ng 3\n' ''; do
+    printf '%b' "$case" >"$sample.runs"
+    if requested_once 2 "$sample" "$sample.runs"; then return 1; fi
+  done
+  printf 'g 2\nf 1\n' >"$sample.runs"
+  for case in 'f 1: new\n' 'f 1: new\nf 1: new\n' 'f 1: new\ng 2: new\nh 3: new' ''; do
+    printf '%b' "$case" >"$sample"
+    if requested_once 2 "$sample" "$sample.runs"; then return 1; fi
+  done
+  for case in 'ask 5 3\nanswer 1' 'ask 5 3\nanswer 3' 'ask 5 3 1\nanswer 2' 'ask 5 4 2 1\nanswer 0' 'ask 5 4 0 1\nanswer 1' 'ask 5 4 0\nanswer 0' 'ask 5 5 0 0\nanswer 8' 'ask 5 5 0 1\nanswer 18446744073709551614' 'ask 5 5 0 2\nanswer 0' 'ask 5 5 1 0\nanswer 0' 'ask 5 6 0\nanswer 1' 'ask 5 6 2\nanswer 0' \
+    'ask 5 7 0 2 1\nanswer 0' 'ask 5 7 0 1 1\nanswer 1' 'ask 5 8 2 0\nanswer 0' 'ask 5 8 0 0\nanswer 2' 'ask 5 9\nanswer 1' 'ask 5 9\nanswer 2\nask 5 10 3\nanswer 0' 'ask 5 10 0\nanswer 0' 'ask 5 10 2\nanswer 0' 'ask 5 9\nanswer 2\nask 5 10 1\nanswer 0' \
+    'ask 5 9\nanswer 2\nask 5 3\nanswer 2\nask 5 10 2\nanswer 0\nask 5 6 2\nanswer 0' 'ask 5 9\nanswer 2\nask 5 3\nanswer 2\nask 5 9\nanswer 3\nask 5 10 2\nanswer 0\nask 5 3\nanswer 2\nask 5 3\nanswer 3\nask 5 10 3\nanswer 0' \
+    'ask 5 11 0 0\nanswer 0' 'ask 5 11 0 2\nanswer 0' 'ask 5 11 1 0\nanswer 0' \
+    'ask 5 7 0 0 8\nanswer 0\nask 5 7 0 1 8\nanswer 0' 'ask 5 7 0 0 8\nanswer 0\nask 5 5 0 0\nanswer 8' 'ask 5 4 1 8\nanswer 0\nask 5 5 1 0\nanswer 8' 'ask 5 8 0 1\nanswer 0\nask 5 7 0 0 8\nanswer 0' 'ask 5 4 1 8\nanswer 0\nask 5 11 0 1\nanswer 0\nask 5 5 0 0\nanswer 8' 'ask 5 3\nanswer 2\nask 5 5 2 0\nanswer 0' \
+    'ask 5 3\nanswer 2\nask 5 11 0 2\nanswer 0\nask 5 11 1 2\nanswer 0' 'ask 5 11 0 1\nanswer 0\nask 5 6 1\nanswer 0' 'ask 5 11 0 1\nanswer 0\nask 5 4 1 2\nanswer 0' 'ask 5 12 0\nanswer 0' 'ask 5 6 0' 'ask 5 6 0\nask 5 6 0\nanswer 2' 'ask 5 6 0\nanswer 2 2'; do
+    printf '%b\n' "$two$case" >"$sample"
+    found=$(certified_lists "$sample" 0)
+    [[ $found == *'the request for lists'* ]] || return 1
+  done
+}
+
 if ! check_name_trap; then
   echo 'the check of official diagnostics is broken' >&2
+  exit 1
+fi
+if ! check_lists; then
+  echo 'the check of lists is broken' >&2
   exit 1
 fi
 if ! check_kept_words; then
@@ -635,5 +792,5 @@ if ! check_kept_words; then
   exit 1
 fi
 
-{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
+{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
 rm -r "$work"
