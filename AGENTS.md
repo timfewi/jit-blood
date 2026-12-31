@@ -19,8 +19,8 @@ proven and what is not. The planned use is running code that a language model wr
 - `tests/order` holds fixed cases for the order of evaluation, `tests/texts` those for texts,
   `tests/numbers` those for arithmetic and control flow, `tests/options`, `tests/errors`,
   `tests/literals` and `tests/lists` those for these values, `tests/hosts` those for host and
-  entry functions that can fail, `tests/builds` those for programs that build texts, and
-  `tests/structs` those for structs and `mut` parameters.
+  entry functions that can fail, `tests/builds` those for programs that build texts,
+  `tests/structs` those for structs and `mut` parameters, and `tests/enums` those for enums.
 - `proof/BloodJit/CrossCheck.lean` compares the machine model with definitions copied from
   the Rattle repository. Their license is in `licenses`.
 

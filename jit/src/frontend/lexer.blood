@@ -320,6 +320,7 @@ priv fn lex_pieces(source: str, first: Token, block: Option<u64>, mut tokens: Ve
 /// Reads a `///` line. Blood refuses an empty line between it and the declaration, also after
 /// other comments.
 priv fn lex_doc(source: str, from: u64, first_on_line: bool) -> Token fails { SourceError } {
+    if !first_on_line { fail error_at(source, from, "a `///` comment needs a line of its own") }
     let end = from
     while end < source.len() && source.byte(end) != '\n' { end += 1 }
     let next = end

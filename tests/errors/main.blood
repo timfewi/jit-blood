@@ -366,4 +366,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 354 { std.sys.Stdio.write_out("${parse_other(5)}\n")? }
     if run == 355 { std.sys.Stdio.write_out("${parse_other(9)}\n")? }
     if run == 356 { std.sys.Stdio.write_out("${parse_other(10)}\n")? }
+    if run == 357 { std.sys.Stdio.write_out("${fails_with_a_base(0)}\n")? }
+    if run == 358 { std.sys.Stdio.write_out("${fails_with_a_base(1)}\n")? }
+    if run == 359 { std.sys.Stdio.write_out("${fails_with_a_base(5)}\n")? }
 }

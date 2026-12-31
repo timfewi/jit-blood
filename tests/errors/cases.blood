@@ -255,6 +255,18 @@ fn add(a: u64, b: u64) -> u64 { a * 100 + b }
 
 pub fn fields_in_order(n: u64) -> u64 { ordered(n) catch { Three { a, b, .. } => a * 1000 + b.to_u64() } }
 
+pub fn fails_with_a_base(n: u64) -> u64 {
+    based(n) catch { Three { a, b, c } => if c { a * 1000 + b.to_u64() } else { a } }
+}
+
+fn based(n: u64) -> u64 fails { Three } {
+    let error = Three { a: n, b: 7, c: n > 2 }
+    if n == 0 { return 1 }
+    error.b += 1
+    if n == 1 { fail Three { ..error } }
+    fail Three { a: noted(n * 2), ..error }
+}
+
 fn ordered(n: u64) -> u64 fails { Three } { fail Three { b: noted(n).to_u8(), c: noted(2) > n, a: noted(10 / n) } }
 
 pub fn argument_fails(n: u64) -> u64 { inside(n) ?? 3 }
