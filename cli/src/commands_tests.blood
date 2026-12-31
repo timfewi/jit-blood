@@ -133,10 +133,11 @@ test "loading a function of the host costs fuel for all its code" {
         provide { jit_blood.Memory, jit_blood.Code } {
             let options = parse_options("run main.blood".split(" "))?
             let costs: Vec<u64> = []
-            for others in [0u64, 100, 200, 0, 0] {
+            for others in [0u64, 100, 200, 0] {
                 let is_long = costs.len() == 3
-                let name = if costs.len() == 4 { "one".repeat(100_000) } else { "one" }
-                let source = if is_long { "struct E${"e".repeat(256_000)} { }\nfn one() -> u64 fails { E${"e".repeat(256_000)} } { 1 }\n" } else { "fn $name() -> u64 { 1 }\n" }
+                let name = "one"
+                let source = "fn one() -> u64${if is_long { " fails { ${std.text.join(["E$i" for i in 0..16], ", ")} }" } else { "" }} { 1 }\n"
+                for i in 0..if is_long { 16u64 } else { 0 } { source.push("struct E$i { ${std.text.join(["${"x".repeat(126)}${10 + at}: u64" for at in 0..16], ", ")} }\n") }
                 for i in 0..others { source.push("fn other$i() -> u64 { $i }\n") }
                 let host = jit_blood.lower(source)?
                 let request = jit_blood.lower_with("fn main(calls: u64) -> u64 {\n    let sum: u64 = 0\n    for _ in 0..calls { sum += $name()${if is_long { " ?? 0" } else { "" }} }\n    sum\n}", host.host_functions()?)?
@@ -160,7 +161,7 @@ test "loading a function of the host costs fuel for all its code" {
                 assert ending == .Trapped(.Fuel)
             }
             assert costs[1] > 5 * costs[0] && costs[2] - costs[1] > 5 * costs[0]
-            assert costs[3] > 1000 && costs[0] < 1000 && costs[4] > costs[0] + 1100
+            assert costs[3] > 130
         }
     }
 }

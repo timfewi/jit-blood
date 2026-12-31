@@ -188,3 +188,6 @@ entry_tells 1
 entry_tells 2
 entry_ends 1
 entry_ends 2
+counts_with_a_struct 1
+counts_with_a_struct 4
+counts_with_a_struct 8

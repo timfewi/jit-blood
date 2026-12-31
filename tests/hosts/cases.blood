@@ -165,3 +165,5 @@ pub fn entry_ends(n: u64) {
     if plain(n) > 2 { return }
     let _ = plain(n + 5)
 }
+
+pub fn counts_with_a_struct(n: u64) -> u64 { (counted(n) ?? 5) * 100 + (counted(n + 4) ?? 6) }

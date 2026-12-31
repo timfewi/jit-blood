@@ -244,3 +244,16 @@ pub fn uses_byte(n: u64) -> u64 {
     let total: u8 = byte_content(n).unwrap_or(1) + byte_content(n + 1).unwrap_or(1)
     total.to_u64()
 }
+
+/// Its text may leave the function that has the `Option`.
+fn lent_by_local(n: u64) -> [u8] {
+    let o = small(n)
+    let text = lent(o)
+    if n > 5 { return text }
+    lent(o)
+}
+
+pub fn keeps_lent_text(n: u64) -> u64 {
+    let text = lent_by_local(n)
+    text.len() * 1000 + text[0].to_u64()
+}

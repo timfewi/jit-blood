@@ -199,4 +199,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 187 { entry_tells(2)? }
     if run == 188 { entry_ends(1) }
     if run == 189 { entry_ends(2) }
+    if run == 190 { std.sys.Stdio.write_out("${counts_with_a_struct(1)}\n")? }
+    if run == 191 { std.sys.Stdio.write_out("${counts_with_a_struct(4)}\n")? }
+    if run == 192 { std.sys.Stdio.write_out("${counts_with_a_struct(8)}\n")? }
 }

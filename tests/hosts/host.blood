@@ -46,6 +46,23 @@ pub fn never(n: u64) -> u64 fails { Refused } { n }
 
 pub fn plain(n: u64) -> u64 { inner(n) ?? 1000 }
 
+pub fn counted(n: u64) -> u64 fails { Refused } {
+    let c = Counter { at: n }
+    c.step(3)
+    if c.at > 9 { fail Refused { } }
+    c.step(c.at) * 10 + Counter.first().at
+}
+
+struct Counter { at: u64, steps: u64 = 0 }
+
+fn Counter.step(mut c: Counter, by: u64) -> u64 {
+    c.at += by
+    c.steps += 1
+    c.at + c.steps
+}
+
+fn Counter.first() -> Counter { Counter { at: 1 } }
+
 fn inner(n: u64) -> u64 fails { Hidden } {
     if n > 9 { fail Hidden { } }
     n + 1

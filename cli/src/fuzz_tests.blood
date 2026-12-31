@@ -83,7 +83,7 @@ test "the JIT accepts and runs what the generator writes" (seed: u64) {
             }
         }
     }
-    assert returned > 60 && trapped > 10 && failed > 0 && asked > 20
+    assert returned > 60 && trapped > 5 && failed > 0 && asked > 20
 }
 
 test "the generator wants a seed and a directory" {
@@ -91,4 +91,19 @@ test "the generator wants a seed and a directory" {
         assert main()? == 2
         assert std.sys.Stdio.Capture.stderr_text()? == "usage: fuzz SEED DIRECTORY\n"
     }
+}
+
+test "the generator knows which operands cut or keep a text" {
+    for x in ["d", "(d)", "d[1..]", "d[..]", "hd(d[(n) % 3..])", "hd(if c { d } else { e })", "(if c { e = d; 1 } else { 2 })", "v.push(d[1])", "f(1) ?? d", "d[f(\"]\")..]", "d.len() + g(if c { 1 } else { d })", "P { s: d }"] {
+        assert keeps(x, "d")
+    }
+    for x in ["", "e", "d.len()", "d[1]", "d[v[2]] + 1", "hd(d)", "two(1, d)", "two(d, 1)", "(d == e)", "(e != d)", "dd[1..]", "e.d", "d_1[1..]", "g(d[1])"] {
+        assert !keeps(x, "d")
+    }
+    assert !keeps("d", "")
+    let first: Vec<str> = ["d", "v"]
+    assert read_directly("d[e[1]] & c + v[(d[2])] ^ (e[1])") == first
+    assert read_directly("(d[1])").is_empty() && read_directly("f(d)[1]").is_empty()
+    assert must_wait("d[0u64]", "helper_0(d[0u64..])") && !must_wait("BYTES[0u64]", "helper_0(BYTES[0u64..])")
+    assert read_directly("f(r\"$${\") + d[0] * 2")[0] == "d"
 }

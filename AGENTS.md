@@ -19,7 +19,8 @@ proven and what is not. The planned use is running code that a language model wr
 - `tests/order` holds fixed cases for the order of evaluation, `tests/texts` those for texts,
   `tests/numbers` those for arithmetic and control flow, `tests/options`, `tests/errors`,
   `tests/literals` and `tests/lists` those for these values, `tests/hosts` those for host and
-  entry functions that can fail, and `tests/builds` those for programs that build texts.
+  entry functions that can fail, `tests/builds` those for programs that build texts, and
+  `tests/structs` those for structs and `mut` parameters.
 - `proof/BloodJit/CrossCheck.lean` compares the machine model with definitions copied from
   the Rattle repository. Their license is in `licenses`.
 
@@ -42,7 +43,8 @@ proven and what is not. The planned use is running code that a language model wr
   count in `scripts/differential.sh`.
 - Add programs that official Blood refuses to `tests/refused/programs.txt`, with `<NAME>` for
   the namespace and `<CR>` for a carriage return. Read the messages of both compilers: each
-  has to refuse the program for the reason that the case is about.
+  has to refuse the program for the reason that the case is about. `scripts/acceptance.sh`
+  compares them with `messages.txt` in the same directory, which gets a line for each program.
 - Hostile sources must not exhaust the host. Keep the limits on size, nesting and scope.
 - Update the README when the language, the proven statement or its assumptions change.
 

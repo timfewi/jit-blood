@@ -829,17 +829,41 @@ test "programs that misuse host functions are refused" {
     assert host_refusal("fn main() { }", odd) == "1:1 two functions of the host have the same name"
 }
 
+test "methods of a host stay there" {
+    let host = lower("struct P { x: u64 }\nfn P.next(mut p: P) -> u64 { p.x += 1; p.x }\nfn P.make(n: u64) -> u64 { n }\nfn ask(n: u64) -> u64 fails { std.NotFound } { let p = P { x: n }; if n > 9 { fail std.NotFound { } }; p.next() }")?
+    let hosts = host.host_functions()?
+    assert [h.is_method for h in hosts] == [true, true, false] && hosts[2].errors.len() == 1
+    let module = lower_with("struct Q { x: u64 }\nfn Q.next(q: Q) -> u64 { q.x }\nfn main(n: u64) -> u64 { (Q { x: ask(n) ?? 5 }).next() }", hosts.clone())?
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(module.image("main")?, 10, 1_048_576)?
+            defer release(move loaded)?
+            assert loaded.run_with([3], "", 100) { request => .Number(1000 * request.function + request.arguments[0]) }?.outcome == .Returned(2003)
+        }
+    }
+    let foreign = "`P.make` belongs to a struct of the host, which the program cannot use"
+    assert host_refusal("fn main() -> u64 { P.make(1) }", hosts) == "1:20 $foreign"
+    assert host_refusal("struct P { x: u64 }\nfn P.make(n: u64) -> u64 { n }", hosts) == "2:4 `P.make` is also a function of the host"
+    for name in ["P", "P.", ".make", "P.make.more", "P.fn", "P.a b"] {
+        let hosts: Vec<HostFunction> = [HostFunction { name: name.clone(), parameters: [], result: .Unit, is_method: true }]
+        assert host_refusal("fn main() { }", hosts) == "1:1 the name of a host function is not a plain identifier"
+    }
+}
+
 test "the errors of host functions have limited space" {
     let name = "f"
     while name.len() < 16384 { name.push(name.clone()) }
     let error = ErrorType { name: "E", fields: [name.clone()], types: [.U64] }
     let hosts: Vec<HostFunction> = [HostFunction { name: "f$i", parameters: [], result: .Unit, errors: [error.clone()] } for i in 0..1017]
     assert host_refusal("fn main() { f7() ?? return }", hosts) == "accepted"
-    let source = "struct E { $name: u64 }\n"
-    for i in 0..1017 { source.push("fn f$i() fails { E } { }\n") }
+    let source = ""
+    let fields = std.text.join(["${"x".repeat(126)}${10 + i}: u64" for i in 0..16], ", ")
+    for i in 0..16 { source.push("struct E${10 + i} { $fields }\n") }
+    let clause = std.text.join(["E${10 + i}" for i in 0..16], ", ")
+    for i in 0..399 { source.push("fn f$i() fails { $clause } { }\n") }
     let exported = lower(source)?.host_functions()?
-    assert exported.len() == 1017 && exported[1016].errors == [error.clone()]
-    source.push("fn g() fails { E } { }\n")
+    assert exported.len() == 399 && exported[398].errors.len() == 16 && exported[398].errors[15].fields[15] == "${"x".repeat(126)}25"
+    source.push("fn g() fails { $clause } { }\n")
     let refusal = "1:1 the errors of the host functions need more than 16 MiB"
     match try lower(source)?.host_functions() {
         .Ok(_) => fail std.NotFound { }
@@ -1032,7 +1056,7 @@ test "later arguments cannot change texts" {
     let start = "fn main(d: [u8]) -> u64 {\n    let s = d\n    let t = d\n"
     let change = "if true { t = d[1..]; 1 } else { 2 }"
     for call in ["f(s, $change)", "f(t, $change)", "s[$change].to_u64()"] {
-        assert refusal("$program$start    $call + t.len()\n}").contains("changes a `[u8]` or `Option` variable")
+        assert refusal("$program$start    $call + t.len()\n}").contains("changes a `[u8]`, `Option` or struct variable")
     }
     for call in ["g($change, s)", "g($change, t)", "f(d[1..], $change)"] {
         let _ = lower("$program$start    $call + t.len()\n}")?
@@ -1044,7 +1068,7 @@ test "later operands cannot change options" {
     let start = "fn main() -> u64 {\n    let s: Option<u64> = .Some(7)\n    let t = s\n"
     let change = "(if true { t = .None; 1u64 } else { 2u64 })"
     for call in ["f(t, $change)", "f(s, $change)", "f((t), $change)", "h(1, t, $change)", "t.unwrap_or($change)", "(if t == .Some($change) { 1 } else { 2 })"] {
-        assert refusal("$program$start    $call + t.unwrap_or(0)\n}").contains("changes a `[u8]` or `Option` variable")
+        assert refusal("$program$start    $call + t.unwrap_or(0)\n}").contains("changes a `[u8]`, `Option` or struct variable")
     }
     provide { std.Unsafe } {
         provide { Memory, Code } {
@@ -1426,7 +1450,7 @@ test "a trailing comma needs an argument" {
 }
 
 test "long shared prefixes and many names stay cheap" {
-    let long = repeated("", "a", "", "", "", 400_000)
+    let long = std.text.join(["a".repeat(128) for _ in 0..NAME_PARTS_LIMIT], ".")
     let uses = repeated("", "    n ^= X;\n", "", "", "", 40_000)
     assert refusal("namespace $long\nconst X: u64 = 1\nfn main() -> u64 {\n    let n: u64 = 0\n$uses    n\n}") == "accepted"
     let out = std.bytes.Bytes.new()
@@ -1699,6 +1723,7 @@ test "only a `str` variable with a text of its own can change or give it away" {
         ("fn f() { let s = \"a\"; s += \"b\" }", "a `str` has no operators besides `==` and `!=`; use `push`"), ("fn f() { let s = \"a\"; s = b\"b\" }", "expected str, found an array of bytes"), ("fn f(d: [u8]) { let s = \"a\"; s.push(d) }", "expected str, found [u8]")
         ("fn f() { let s = \"a\"; s.push_byte(128) }", "`push_byte` takes an ASCII byte"), ("fn f() { let s = \"a\"; s.push_byte(127) }", "accepted"), ("fn f() { let s = \"a\"; s.push_byte(100u8 + 100) }", "accepted"), ("fn f() { let s = \"a\"; s.push(\"b\", \"c\") }", "expected `)`"), ("fn f(d: [u8]) { d.push(\"b\") }", "unsupported method `.push()` of [u8]"), ("fn f() { let s = \"a\"; s.trim() }", "unsupported method `.trim()` of str")
         ("fn f(d: [u8]) -> str { d }", "expected str, found [u8]"), ("fn f(n: u64) -> [u8] { \"$$n\" }", "a function cannot return the text of its `str` variables or constants; declare them as `[u8]`"), ("fn g(n: u64) -> str { \"$$n\" }\nfn f(n: u64) -> [u8] { g(n) }", "a function cannot return the text of its `str` variables or constants; declare them as `[u8]`")
+        ("struct P { s: str }\nfn f(p: P) { p.clone().s.clear() }", kept.clone()), ("struct P { s: str }\nfn f(p: P) { (p.clone()).s.push(\"a\") }", kept.clone()), ("struct P { s: str }\nfn f() { P { s: \"a\" }.s.push_byte(65) }", kept.clone()), ("struct P { s: str }\nstruct Q { p: P }\nfn f(q: Q) { q.clone().p.s.clear() }", kept.clone()), ("struct P { s: str }\nfn P.wipe(mut p: P) { p.s.clear() }\nfn f(p: P) { p.clone().wipe() }", "only a variable or its field can change here"), ("struct P { s: str }\nfn f(p: P) { let q = p.clone(); q.s.clear() }", "accepted")
     ]
     let wrong: Vec<str> = []
     for case in cases {
@@ -1924,7 +1949,7 @@ test "the last position of a text is found" {
 }
 
 test "options stay inside of a program" {
-    let reason = "an entry function cannot take or return an `Option` or a `Vec`"
+    let reason = "an entry function cannot take or return an `Option`, a `Vec` or a struct"
     let module = lower("${OPTIONS}fn taking(a: Option<u8>) { }\nfn main() { }")?
     for name in ["some", "small", "truth", "taking"] {
         let refused = module.image(name) catch {
@@ -2025,7 +2050,7 @@ test "lists stay inside of a program" {
         }
         found.push(reason.clone())
     }
-    assert found == ["an entry function cannot take or return an `Option` or a `Vec`", "an entry function cannot take or return an `Option` or a `Vec`"]
+    assert found == ["an entry function cannot take or return an `Option`, a `Vec` or a struct", "an entry function cannot take or return an `Option`, a `Vec` or a struct"]
     for name in ["list", "answer"] {
         let host = HostFunction { name: name.clone(), parameters: if name == "list" { [.ListU64] } else { [] }, result: if name == "list" { .U64 } else { .ListU8 } }
         assert host_refusal("fn main() { $name() }", [host]).ends_with("needs unsupported types")
@@ -2049,6 +2074,27 @@ test "elements that wait for a later value are refused" {
         assert refusal(source).contains("read it in a statement")
     }
     for body in ["v[v[0]] + n", "v[w[0]] + one(n)", "v[0] + one(n)", "(d[w[0]] + one(n).to_u8()).to_u64()", "let x: Vec<u64> = [v[0], n, v[1], 3]\n1", "let x: Vec<u64> = [v[0] + 1, one(n)]\n1"] { let _ = lower("$start$body\n}")? }
+}
+
+test "an operand that cuts or keeps the text of the element in front of it is refused" {
+    let head = "fn hd(d: [u8]) -> u8 { d[0] }\nfn two(n: u64, d: [u8]) -> u8 { d[0] }\nfn id(d: [u8]) -> [u8] { d }\nfn maybe(d: [u8]) -> [u8] fails { std.NotFound } {\n    if d.len() > 9 { fail std.NotFound { } }\n    d\n}\nfn main(d: [u8]) -> u64 {\n    let e: [u8] = d[1..]\n    let v: Vec<u8> = [1]\n    let w = e\n"
+    for operand in ["hd(#[1..])", "hd(#[..])", "hd((#)[..1])", "#[1..][0]", "two(1, #[1..])", "hd(if v[0] == 1 { # } else { w })", "hd(maybe(w) ?? #)", "hd(maybe(w) catch { _ => # })", "hd(match w.rfind(\"b\") { .Some(_) => #, .None => w })",
+            "(if v[0] == 1 { let k = #; k[0] } else { 1 })", "(if v[0] == 1 { let _ = #; 2 } else { 1 })", "(if v[0] == 1 { w = #; 2 } else { 1 })", "(if v[0] == 1 { for b in # { v.push(b) }; 2 } else { 1 })", "(if v[0] == 1 { v.push(#[1]); 2 } else { 1 })", "(if v[0] == 1 { v[0] = (#[1]); 2 } else { 1 })", "(if #[1..].len() > 1 { 2 } else { 1 })", "(if # == #[..] { 2 } else { 1 })"] {
+        for name in ["d", "e"] {
+            let same = "$head    (${name}[1] ^ ${operand.replace("#", name)}).to_u64()\n}"
+            assert refusal(same).ends_with("this operand cuts, keeps or walks through the text of the element in front of it, so Blood checks the bounds of that one first; compute it in a statement of its own")
+            let other = "$head    (${name}[1] ^ ${operand.replace("#", if name == "d" { "e" } else { "d" })}).to_u64()\n}"
+            assert refusal(other) == "accepted"
+        }
+    }
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in [("D[n] ^ low(D[..])", 1u64, Trap.Overflow), ("D[n] ^ low(D[n..])", 1, Trap.Overflow), ("D[n] ^ low(d[..])", 1, Trap.Overflow), ("d[n] ^ low(d)", 9, Trap.Overflow), ("d[n] ^ low(D[..])", 9, Trap.Overflow), ("D[n] ^ 1", 1, Trap.Bounds)] {
+                let (body, n, trap) = case
+                assert outcome("const D: [u8] = \"a\"\nfn low(d: [u8]) -> u8 { 1 - (d.len() + 2).to_u8() }\nfn main(n: u64) -> u64 {\n    let d: [u8] = \"abc\"\n    ($body).to_u64()\n}", [n])? == .Trapped(trap)
+            }
+        }
+    }
 }
 
 test "a run with too large lists ends without memory" {
@@ -2097,4 +2143,136 @@ test "large and nested lists stop early" {
     assert refusal(repeated("fn main(a: ", "Vec<", "u64", ">", ") { }", deep)).contains("can only hold u64, u8 or bool")
     assert refusal(repeated("fn main() { let v: Vec<u64> = ", "[", "1", "]", " }", deep)).contains("no type here")
     assert refusal(repeated("fn main(n: u64) -> u64 { let v: Vec<u64> = [1]\n", "v[", "0", "]", " }", deep)).contains("too deeply")
+}
+
+/// Structs and functions that change them, for programs in the tests.
+const POINTS: str = "@derive(Eq)\nstruct Point { x: u64, y: u64 = 2 }\nstruct Line { from: Point, name: str = \"\", to: Point }\nstruct Bad { }\nfn Point.shift(mut p: Point, x: u64) -> u64 { p.x += x; p.x }\nfn Point.next(p: Point) -> Point { Point { x: p.x + 1, ..p } }\nfn Point.half(mut p: Point) -> Point fails { Bad } { p.y += 1; if p.x % 2 == 1 { fail Bad { } }; p.x /= 2; Point { x: p.y } }\n"
+
+test "structs keep their words apart" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in [
+                ("let p = Point { x: n }; p.x * 10 + p.y", 72u64), ("let p = Point { y: n, x: 1 }; let q = p; q.x = 5; p.x * 100 + q.x * 10 + q.y", 157), ("let p = Point { x: n }; p.shift(3) * 100 + p.next().x * 10 + p.y", 1112)
+                ("let l = Line { from: Point { x: 1 }, to: Point { x: n, y: 4 } }; l.name.push(\"abc\"); l.to.shift(2); l.from.y = 9; l.from.x * 10000 + l.from.y * 1000 + l.name.len() * 100 + l.to.x * 10 + l.to.y", 19394)
+                ("let p = Point { x: n }; let q = p.half() ?? Point { x: 8 }; p.x * 1000 + p.y * 100 + q.x * 10 + q.y", 7382), ("let p = Point { x: 6 }; let q = p.half() ?? Point { x: 8 }; p.x * 1000 + p.y * 100 + q.x * 10 + q.y", 3332)
+                ("if Point { x: n }.x == 7 { 1 } else { 2 }", 0), ("if (Point { x: n }) == (Point { x: 7, y: 2 }) { 1 } else { 2 }", 1), ("let p = Point { x: 9 }; for i in 0..3 { let p = Point { x: i }; let _ = p.shift(n) }; p.x", 9)
+            ] {
+                let (body, expected) = case
+                let source = "${POINTS}fn main(n: u64) -> u64 { $body }"
+                if expected == 0 { assert refusal(source).contains("a struct needs parentheses here") } else { assert outcome(source, [7])? == .Returned(expected) }
+            }
+        }
+    }
+}
+
+test "a variable gets its values back on every way out of a call" {
+    let leaving = "${POINTS}fn deep(mut p: Point, mut n: u64, k: u64) -> u64 fails { Bad, Many } {\n    p = Point { x: k + 1, y: k + 2 }\n    n += k\n    if k == 1 { fail Bad { } }\n    if k == 2 { fail Many { a: 40, b: 41 } }\n    if k == 3 { return 50 }\n    60\n}\nstruct Many { a: u64, b: u64 }\nfn passing(mut p: Point, mut n: u64, k: u64) -> u64 fails { Bad, Many } {\n    let v = deep(mut p, mut n, k)?\n    p.y += 100\n    v + 1\n}\nfn sorting(mut p: Point, mut n: u64, k: u64) -> u64 fails { Bad, Many } {\n    let v = deep(mut p, mut n, k) catch { Bad { } => 70, _ => ? }\n    p.y += 200\n    v + 2\n}\nfn stopping(mut p: Point, mut n: u64, k: u64) {\n    p.x += k\n    n += 7\n    if k > 2 { return }\n    let _ = deep(mut p, mut n, k) ?? 0\n}\n"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in [("passing", 1u64, 9_002_003_006u64), ("passing", 2, 81_003_004_007), ("passing", 3, 51_004_105_008), ("passing", 4, 61_005_106_009), ("sorting", 1, 72_002_203_006), ("sorting", 2, 81_003_004_007), ("sorting", 3, 52_004_205_008), ("sorting", 4, 62_005_206_009)] {
+                let (name, k, expected) = case
+                assert outcome("${leaving}fn main(k: u64) -> u64 {\n    let p = Point { x: 7, y: 8 }\n    let n: u64 = 5\n    let v = $name(mut p, mut n, k) catch { Bad { } => 9, Many { a, b } => a + b }\n    v * 1000000000 + p.x * 1000000 + p.y * 1000 + n\n}", [k])? == .Returned(expected)
+            }
+            for case in [(1u64, 2_003_013u64), (2, 3_004_014), (3, 10_008_012)] {
+                let (k, expected) = case
+                assert outcome("${leaving}fn main(k: u64) -> u64 {\n    let p = Point { x: 7, y: 8 }\n    let n: u64 = 5\n    stopping(mut p, mut n, k)\n    p.x * 1000000 + p.y * 1000 + n\n}", [k])? == .Returned(expected)
+            }
+        }
+    }
+}
+
+test "each further word of a struct and each changed word cost fuel" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in [("let p = Point { x: n }; p.x", 7u64, 0u64), ("(Point { x: n }).next().x", 8, 2), ("let p = Point { x: n }; p.shift(1)", 8, 4), ("let p = Point { x: 8 }; let q = p.half() ?? p; q.x", 3, 8), ("let p = Point { x: n }; let q = p.half() ?? p; q.y", 3, 4)] {
+                let (body, expected, requests) = case
+                let loaded = load(lower("${POINTS}fn main(n: u64) -> u64 { $body }")?.image("main")?, 10, 1_048_576)?
+                defer release(move loaded)?
+                loaded.record(10)
+                let calls: u64 = if requests == 0 { 0 } else { 1 }
+                let end = loaded.run([7], "", 100)?
+                assert end.outcome == .Returned(expected) && end.fuel_left == 100 - calls - requests
+                assert (loaded.exchanges() ?? []).len() == requests
+            }
+            let compared = load(lower("@derive(Eq)\nstruct T { n: u64, s: str, m: u64 }\nfn main(n: u64, m: u64) -> bool { (T { n, s: \"abc\", m }) == (T { n: 8, s: \"abc\", m: 9 }) }")?.image("main")?, 10, 1_048_576)?
+            defer release(move compared)?
+            let first = compared.run([7, 9], "", 100)?
+            let last = compared.run([8, 7], "", 100)?
+            let same = compared.run([8, 9], "", 100)?
+            assert first.outcome == .Returned(0) && last.outcome == .Returned(0) && same.outcome == .Returned(1)
+            assert first.fuel_left == 100 && last.fuel_left < 100 && same.fuel_left == last.fuel_left
+        }
+    }
+}
+
+test "structs and changed parameters stay inside of a program" {
+    let module = lower("${POINTS}fn taking(p: Point) { }\nfn giving() -> Point { Point { x: 1 } }\nfn changing(mut n: u64) { }\nfn main() { }")?
+    for case in [("taking", "an entry function cannot take or return an `Option`, a `Vec` or a struct"), ("giving", "an entry function cannot take or return an `Option`, a `Vec` or a struct"), ("changing", "an entry function cannot have `mut` parameters")] {
+        let (name, expected) = case
+        let reason = try { let _ = module.image(name)?; "none" } catch {
+            UnknownEntry { .. } => "no function"
+            Unsupported { reason } => reason
+        }
+        assert reason == expected
+        let hosts = [host.clone() for host in module.host_functions()? if host.name == name]
+        let message = try { let _ = lower_with("fn main() { $name() }", hosts)?; "none" } catch { SourceError { message, .. } => message }
+        assert message == "the host function `$name` needs unsupported types"
+    }
+}
+
+test "a variable that a call changes stays apart from the other arguments" {
+    let start = "${POINTS}fn Line.rename(mut l: Line) -> u64 { l.name.push(\"x\"); 1 }\n@derive(Eq)\nstruct Mark { at: Option<u8> = .None, n: u64 = 1 }\nfn both(mut p: Point, q: Point) -> u64 { p.x + q.x }\nfn bumped(mut l: Line) -> u64 { l.to.x = 5; l.to.x }\nfn sized(s: str, n: u64) -> u64 { s.len() + n }\nfn least(p: Point, n: u64) -> u64 { p.x + n }\nfn grown(mut s: str, n: u64) -> u64 { s.len() + n }\nfn view(o: Option<u8>, d: [u8]) -> [u8] { d }\nfn clear(mut o: Option<u8>) { o = .None }\nfn pair(mut o: Option<u8>, p: Option<u8>) { o = p }\nfn Mark.clear(mut m: Mark) { m.at = .None }\n@derive(Copy, Eq)\nstruct Spot { n: u64 }\nfn main(d: [u8]) -> u64 {\n    let l = Line { from: Point { x: 1 }, to: Point { x: 2 } }\n    let k = Line { from: Point { x: 3 }, to: Point { x: 4 } }\n    let s = \"ab\"\n    let o: Option<u8> = .Some(1)\n    let m = Mark { }\n    let w = Mark { n: 2 }\n    let a = Spot { n: 1 }\n    let b = Spot { n: 2 }"
+    let wrong: Vec<str> = []
+    for case in [
+        ("both(mut l.to, l.to)", "a variable that is passed `mut` cannot be passed a second time"), ("both(mut l.to, (l).to)", "a variable that is passed `mut` cannot be passed a second time"), ("both(mut l.to, l.from)", "accepted")
+        ("least(l.to, bumped(mut k))", "changes a `[u8]`, `Option` or struct variable"), ("least(l.to, if s == \"\" { k.to = Point { x: 3 }; 1 } else { 2 })", "changes a `[u8]`, `Option` or struct variable"), ("least(l.to, if s == \"\" { k.name.clear(); 1 } else { 2 })", "accepted"), ("let n = bumped(mut k); least(l.to, n)", "accepted")
+        ("pair(mut o, o); 1", "a variable that is passed `mut` cannot be passed a second time"), ("pair(mut m.at, m.at); 1", "a variable that is passed `mut` cannot be passed a second time"), ("pair(mut o, m.at); 1", "accepted"), ("pair(mut o, .Some(2)); 1", "accepted"), ("let .Some(k) = Mark { at: .Some(1) }.at else { return 0 }; k.to_u64()", "accepted")
+        ("grown(mut s, if true { s.push(\"x\"); 1 } else { 2 })", "do that in a statement of its own"), ("grown(mut l.name, if true { l.name.clear(); 1 } else { 2 })", "do that in a statement of its own"), ("grown(mut s, if true { l.name.clear(); 1 } else { 2 })", "accepted")
+        ("let v = view(o, d); clear(mut o); v.len()", "an `Option<u8>` cannot change"), ("let v = view(m.at, d); clear(mut m.at); v.len()", "an `Option<u8>` cannot change"), ("let v = view(m.at, d); m.clear(); v.len()", "an `Option<u8>` cannot change"), ("let v = view(m.at, d); m = Mark { n: 2 }; v.len()", "an `Option<u8>` cannot change"), ("let v = view(m.at, d); m.n = 2; v.len()", "accepted")
+        ("let p = l.to; p.x = 3; l.to.x", "accepted"), ("let p = l.to; p.shift(1)", "which Blood would move"), ("let p = Point { x: 1 }; p = l.to; both(mut p, l.to)", "which Blood would move"), ("let p = l.to.clone(); p.shift(1)", "accepted")
+        ("let b = l.to == (if l.name == \"\" { l.to } else { l.from }); 1", "moves the struct of a variable"), ("let b = (if l.name == \"\" { l.to } else { l.from }) == l.to; 1", "accepted")
+        ("let b = (if l.name == \"\" { l.to } else { l.from }) == (if s == \"\" { l.from } else { l.to }); 1", "accepted")
+        ("let c = a == (if s == \"\" { a } else { b }); 1", "accepted"), ("let c = m.at == (if s == \"\" { m.at } else { w.at }); 1", "accepted"), ("let c = m.n == (if s == \"\" { m.n } else { w.n }); 1", "accepted")
+        ("let c = m.at == (if s == \"\" { m } else { w }).at; 1", "accepted"), ("let c = m.n == (if s == \"\" { m } else { w }).n; 1", "accepted"), ("let c = m == w; 1", "accepted"), ("let c = m == (if s == \"\" { m } else { w }); 1", "moves the struct of a variable")
+        ("sized(l.name, l.rename())", "changes or moves"), ("sized(\"a\", l.rename()) + l.name.len()", "accepted"), ("l.name = s; s.len()", "write `.clone()` behind it"), ("let t = l.name; l.rename()", "write `.clone()` behind it")
+        ("both(mut l.to, if s == \"\" { l.to } else { l.from })", "accepted"), ("let c = if s == \"\" { l.to } else { l.from }; c.shift(1)", "which Blood would move")
+    ] {
+        let (body, expected) = case
+        let found = refusal("$start\n    $body\n}")
+        if !found.contains(expected) { wrong.push("$body: $found") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+/// A struct with `count` fields of the type `ty`.
+priv fn with_fields(count: u64, ty: str) -> str { "struct Many { ${std.text.join(["x$i: $ty" for i in 0..count], ", ")} }\n" }
+
+/// `count` structs, each of which has a field of the next one.
+priv fn chain(count: u64) -> str { std.text.join(["struct S$i { ${if i + 1 < count { "x: S${i + 1}" } else { "x: u64" }} }\n" for i in 0..count], "") }
+
+test "a struct accepts its last word and refuses the next" {
+    let last = "fn main() { }"
+    assert refusal("${with_fields(16, "u64")}$last") == "accepted" && refusal("${with_fields(17, "u64")}$last").contains("at most 16 fields")
+    assert refusal("${with_fields(8, "Option<u8>")}$last") == "accepted" && refusal("${with_fields(9, "Option<u8>")}$last").contains("at most 16 words")
+    assert refusal("struct Many { ${std.text.join(["f$i: Option<u8>" for i in 0..8], ", ")}, last: bool }\n$last").contains("at most 16 words")
+    assert refusal("${chain(16)}$last") == "accepted" && refusal("${chain(17)}$last").contains("more than 16")
+    let many = with_fields(16, "u64")
+    assert refusal("${many}fn f(${std.text.join(["m$i: Many" for i in 0..8], ", ")}) { }\n$last") == "accepted"
+    assert refusal("${many}fn f(${std.text.join(["m$i: Many" for i in 0..8], ", ")}, n: u64) { }\n$last").contains("128 words")
+    assert refusal("${many}fn f(mut m: Many) -> u64 { 1 }\n$last") == "accepted" && refusal("${many}fn f(mut m: Many, mut n: u64) { }\n$last").contains("which are 16")
+    assert refusal("${many}fn f(mut m: Many) -> Option<u64> { .None }\n$last").contains("which are 16")
+    let less = with_fields(14, "u64")
+    assert refusal("${less}fn f(mut m: Many) -> Option<u64> { .None }\n$last") == "accepted"
+    assert refusal("${less}struct Bad { a: u64, b: u64 }\nfn f(mut m: Many) fails { Bad } { fail Bad { a: 1, b: 2 } }\n$last") == "accepted"
+    assert refusal("${less}struct Bad { a: u64, b: u64, c: u64 }\nfn f(mut m: Many) fails { Bad } { fail Bad { a: 1, b: 2, c: 3 } }\n$last").contains("16")
+}
+
+test "many and nested structs stop early" {
+    let deep = 50_000
+    assert refusal(repeated("struct A { x: u64 }\nfn main() { let a = ", "A { x: ", "1", " }", " }", deep)).contains("too deeply")
+    assert refusal(repeated("struct A { x: u64 }\nfn main() -> u64 { let a = A { x: 1 }\n", "A { ..", "a", " }", ".x }", deep)).contains("too deeply")
+    assert refusal("${chain(20_000)}fn main() { }").contains("more than 16")
+    assert refusal("${std.text.join(["struct S$i { x: S${(i + 1) % 9} }\n" for i in 0..9], "")}fn main() { }").contains("belongs to itself")
+    assert refusal("struct A { x: u64 }\nfn main() -> u64 { let a = A { x: 1 }\na${".x".repeat(deep)} }").contains("u64 has no field `x`")
+    assert refusal(repeated("struct A { x: u64 }\nfn A.f(a: A) -> A { a.clone() }\nfn main() -> u64 { let a = A { x: 1 }\na", ".f()", "", "", ".x }", 20_000)).contains("too")
 }
