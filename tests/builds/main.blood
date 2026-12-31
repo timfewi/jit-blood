@@ -1,0 +1,151 @@
+namespace cases
+
+fn show(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+    std.sys.Stdio.write_out("\n")?
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, std.NotFound, Empty } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { show(shows(0))? }
+    if run == 1 { show(shows(6))? }
+    if run == 2 { show(shows(18446744073709551614))? }
+    if run == 3 { show(shows(18446744073709551615))? }
+    if run == 4 { show(shows_small(7))? }
+    if run == 5 { show(shows_small(255))? }
+    if run == 6 { show(shows_small(256))? }
+    if run == 7 { show(nests(0))? }
+    if run == 8 { show(nests(9))? }
+    if run == 9 { show(chooses(0))? }
+    if run == 10 { show(chooses(1))? }
+    if run == 11 { show(chooses(2))? }
+    if run == 12 { show(chooses(5))? }
+    if run == 13 { show(has_parts_in_order(0))? }
+    if run == 14 { show(has_parts_in_order(1))? }
+    if run == 15 { show(has_parts_in_order(3))? }
+    if run == 16 { show(stops_in_a_hole(0))? }
+    if run == 17 { show(stops_in_a_hole(3))? }
+    if run == 18 { show(appends(0))? }
+    if run == 19 { show(appends(1))? }
+    if run == 20 { show(appends(9))? }
+    if run == 21 { show(appends(30))? }
+    if run == 22 { show(appends_itself(0))? }
+    if run == 23 { show(appends_itself(123456))? }
+    if run == 24 { show(appends_with_effects(0))? }
+    if run == 25 { show(appends_with_effects(1))? }
+    if run == 26 { show(appends_with_effects(2))? }
+    if run == 27 { show(assigns(0))? }
+    if run == 28 { show(assigns(1))? }
+    if run == 29 { show(assigns(2))? }
+    if run == 30 { show(forks(0))? }
+    if run == 31 { show(forks(7777))? }
+    if run == 32 { show(grows(0))? }
+    if run == 33 { show(grows(1))? }
+    if run == 34 { show(grows(10))? }
+    if run == 35 { show(grows(50))? }
+    if run == 36 { show(pushes_a_byte(0))? }
+    if run == 37 { show(pushes_a_byte(60))? }
+    if run == 38 { show(pushes_a_byte(90))? }
+    if run == 39 { show(pushes_a_byte(200))? }
+    if run == 40 { show(pushes_a_late_byte(0))? }
+    if run == 41 { show(pushes_a_late_byte(1))? }
+    if run == 42 { show(pushes_a_late_byte(4))? }
+    if run == 43 { show(pushes_a_late_byte(5))? }
+    if run == 44 { show(returns_early(0))? }
+    if run == 45 { show(returns_early(3))? }
+    if run == 46 { show(returns_early(8))? }
+    if run == 47 { show(returns_early(20))? }
+    if run == 48 { show(recurses(0))? }
+    if run == 49 { show(recurses(1))? }
+    if run == 50 { show(recurses(8))? }
+    if run == 51 { show(views(ctx, 0))? }
+    if run == 52 { show(views(ctx, 1))? }
+    if run == 53 { show(views(ctx, 3))? }
+    if run == 54 { show(views(ctx, 4))? }
+    if run == 55 { show(views(ctx, 10))? }
+    if run == 56 { show(splits(ctx, 0))? }
+    if run == 57 { show(splits(ctx, 3))? }
+    if run == 58 { show(decodes(ctx, 0))? }
+    if run == 59 { show(decodes(ctx, 1))? }
+    if run == 60 { show(decodes(ctx, 5))? }
+    if run == 61 { show(decodes(ctx, 10))? }
+    if run == 62 { show(decodes(ctx, 20))? }
+    if run == 63 { show(decodes(ctx, 30))? }
+    if run == 64 { show(falls_back(0))? }
+    if run == 65 { show(falls_back(1))? }
+    if run == 66 { show(falls_back(2))? }
+    if run == 67 { show(fails_with_texts(0)?)? }
+    if run == 68 { show(fails_with_texts(1)?)? }
+    if run == 69 { show(fails_with_texts(2)?)? }
+    if run == 70 { show(fails_with_texts(3)?)? }
+    if run == 71 { show(fails_with_texts(4)?)? }
+    if run == 72 { show(fails_with_texts(5)?)? }
+    if run == 73 { show(fails_with_texts(6)?)? }
+    if run == 74 { show(fails_with_texts(7)?)? }
+    if run == 75 { show(asks_for_names(0))? }
+    if run == 76 { show(asks_for_names(1))? }
+    if run == 77 { show(asks_for_names(2))? }
+    if run == 78 { show(asks_for_names(3))? }
+    if run == 79 { show(looks_up(0))? }
+    if run == 80 { show(looks_up(1))? }
+    if run == 81 { show(looks_up(2))? }
+    if run == 82 { show(passes_on(0)?)? }
+    if run == 83 { show(passes_on(1)?)? }
+    if run == 84 { show(passes_on(2)?)? }
+    if run == 85 { show(passes_a_name(0))? }
+    if run == 86 { show(passes_a_name(1))? }
+    if run == 87 { show(passes_a_name(2))? }
+    if run == 88 { std.sys.Stdio.write_out("${drops_texts(0)}\n")? }
+    if run == 89 { std.sys.Stdio.write_out("${drops_texts(2)}\n")? }
+    if run == 90 { std.sys.Stdio.write_out("${drops_texts(20)}\n")? }
+    if run == 91 { show(passes_texts(0))? }
+    if run == 92 { show(passes_texts(1))? }
+    if run == 93 { show(passes_texts(2))? }
+    if run == 94 { show(shows_other_scripts(1))? }
+    if run == 95 { show(shows_other_scripts(22))? }
+    if run == 96 { std.sys.Stdio.write_out("${compares(0)}\n")? }
+    if run == 97 { std.sys.Stdio.write_out("${compares(1)}\n")? }
+    if run == 98 { std.sys.Stdio.write_out("${compares(9)}\n")? }
+    if run == 99 { show(lists_texts(0))? }
+    if run == 100 { show(lists_texts(1))? }
+    if run == 101 { show(lists_texts(6))? }
+    if run == 102 { show(overflows_in_a_hole(5))? }
+    if run == 103 { show(overflows_in_a_hole(6))? }
+    if run == 104 { show(gives_from_branches(0))? }
+    if run == 105 { show(gives_from_branches(1))? }
+    if run == 106 { show(gives_from_branches(2))? }
+    if run == 107 { show(gives_from_branches(3))? }
+    if run == 108 { show(gives_from_branches(4))? }
+    if run == 109 { show(gives_from_calls(ctx, 0))? }
+    if run == 110 { show(gives_from_calls(ctx, 2))? }
+    if run == 111 { show(gives_from_calls(ctx, 3))? }
+    if run == 112 { show(gives_from_calls(ctx, 4))? }
+    if run == 113 { show(gives_from_calls(ctx, 5))? }
+    if run == 114 { show(gives_from_calls(ctx, 6))? }
+    if run == 115 { show(gives_from_calls(ctx, 8))? }
+    if run == 116 { show(takes_from_branches(0))? }
+    if run == 117 { show(takes_from_branches(1))? }
+    if run == 118 { show(takes_from_branches(7))? }
+    if run == 119 { show(traps_in_the_first_hole(ctx, 0))? }
+    if run == 120 { show(traps_in_the_first_hole(ctx, 1))? }
+    if run == 121 { show(traps_in_the_first_hole(ctx, 60))? }
+    if run == 122 { std.sys.Stdio.write_out("${shows_a_text_of_a_branch(1)}\n")? }
+    if run == 123 { std.sys.Stdio.write_out("${shows_a_text_of_a_branch(2)}\n")? }
+    if run == 124 { std.sys.Stdio.write_out("${shows_a_text_of_a_branch(3)}\n")? }
+    if run == 125 { show(reads_the_text_that_grows(1))? }
+    if run == 126 { show(reads_the_text_that_grows(3))? }
+    if run == 127 { show(reads_the_text_that_grows(5))? }
+    if run == 128 { std.sys.Stdio.write_out("${passes_long_texts(0)}\n")? }
+    if run == 129 { std.sys.Stdio.write_out("${passes_long_texts(1)}\n")? }
+    if run == 130 { std.sys.Stdio.write_out("${passes_long_texts(2)}\n")? }
+    if run == 131 { std.sys.Stdio.write_out("${passes_long_texts(3)}\n")? }
+    if run == 132 { std.sys.Stdio.write_out("${reads_before_a_change(0)}\n")? }
+    if run == 133 { std.sys.Stdio.write_out("${reads_before_a_change(1)}\n")? }
+    if run == 134 { std.sys.Stdio.write_out("${reads_before_a_change(2)}\n")? }
+    if run == 135 { std.sys.Stdio.write_out("${returns_a_shown_text(0)}\n")? }
+    if run == 136 { std.sys.Stdio.write_out("${returns_a_shown_text(1)}\n")? }
+    if run == 137 { std.sys.Stdio.write_out("${returns_a_shown_text(2)}\n")? }
+    if run == 138 { std.sys.Stdio.write_out("${returns_a_shown_text(3)}\n")? }
+}

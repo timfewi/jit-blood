@@ -41,16 +41,19 @@ scripts/acceptance.sh
 
 `run` takes the arguments of the entry function. `--entry NAME` selects another function
 than `main`, `--context FILE` fills its `[u8]` or `str` parameter with up to 1 GiB, and
-`--fuel`, `--depth` and `--stack` set the limits. The functions of a host file share
-fuel of their own, which follows from the size of their code. `--host FILE` names a
-second source file whose functions the program can call, each with at most one text, and
-`--trace` reports each call with its answer and the fields of the last error. The exit
-code is 0 for a result, 1 for an error of the entry function, whose name goes to the
-error output, and 101 for a trap, all like in compiled Blood programs. It is 2 for a
-refused program, which never runs. It is also 1 if the run breaks off because a function
-of the host cannot run, its answers are too large or the program needs too much memory
-for its lists, or if the output cannot be written. A signal of the system, for example
-at a limit on file sizes, ends it like any other program.
+`--fuel`, `--depth` and `--stack` set the limits. The functions of a host file share fuel of
+their own, which follows from the size of their code. Each call costs some of it for
+compiling and loading that code, for its strings, for checking a `str` argument and for each
+byte of a text that `--trace` shows. `--host FILE` names a second source file whose
+functions the program can call, each with at most one text, and `--trace` reports each call
+with its answer, up to 64 KiB of each text, and the fields of the last error. A call whose
+function stops has no answer there, and one that the host has no fuel to start or to show is
+missing. The exit code is 0 for a result, 1 for an error of the entry function, whose name
+goes to the error output, and 101 for a trap, all like in compiled Blood programs. It is 2
+for a refused program, which never runs. It is also 1 if the run breaks off because a
+function of the host cannot run, its answers are too large or the program needs too much
+memory for its lists or texts, or if the output cannot be written. A signal of the system,
+for example at a limit on file sizes, ends it like any other program.
 
 The [library](jit) is a package of its own. From Blood, compile once and run many times:
 
@@ -62,9 +65,10 @@ let report = loaded.run([7], context, fuel)?
 ```
 
 `report.outcome` is `.Returned(value)` with the result as a number, `.Trapped(trap)`,
-`.OutOfMemory` if the lists of the run need more than 64 MiB, or `.Failed(error)` with the
-position of the error in `Image.error_types`. `report.text()` has the bytes of a `[u8]`
-result and `report.fields()` the fields of the error.
+`.OutOfMemory` if the lists or the built texts of the run need more than 64 MiB or one of
+these texts or an answer of the host finds no free addresses, or `.Failed(error)` with the
+position of the error in `Image.error_types`. `report.text()` has the bytes of a `[u8]` or
+`str` result and `report.fields()` the fields of the error.
 
 A program can also call functions that only its host has. `lower_with` gets their names and
 types, and `run_with` a closure that answers each call:
@@ -100,9 +104,13 @@ file declares the struct next to its functions.
 
 The closure is ordinary Blood. It can use services, take its time, or end the run with a
 failure of its own. The program is suspended meanwhile, and no generated code is active.
-Passing a text copies nothing. The runtime keeps the texts that the host answers until the
-run ends, at most 2047 MiB of them. An answer beyond that, of another type or with an
-error that the function does not list ends the run with `BadAnswer`.
+Passing a text copies nothing. The runtime keeps the texts that the host answers as long as
+the program can reach them. Together with those that the program builds they share 2047 MiB
+of addresses, and each needs a free range of its own there. An answer that finds none ends
+the run with `.OutOfMemory`, and one of another type or with an error that the function does
+not list with `BadAnswer`. `request.affordable()` is the length of the longest text that the
+program can pay for. If another program computes the answer, `loaded.limit_result(bytes)`
+keeps that one from copying a longer text.
 
 Blood never lets a package from outside the workspace use raw memory, so the library cannot
 be a `.Git` dependency. Add this repository to your own, for example with
@@ -146,15 +154,16 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
 
 - Types `u64`, `u8`, `bool`, `[u8]`, `str` and `Option` or `Vec` of `u64`, `u8` or `bool`. The
   context fills the one text parameter of the entry function. All other functions of a
-  program can take several. Functions return text as `[u8]`, never as `str`
+  program can take several
 - Calls of host functions that take `u64`, `u8`, `bool`, `[u8]` and `str` and return a
-  `u64`, `u8`, `bool`, `[u8]` or nothing, or fail
+  `u64`, `u8`, `bool`, `[u8]`, `str` or nothing, or fail
 - Functions with recursion, literal constants, `let`, assignments, `if` as statement and
   value, `while`, `loop`, `for` over `a..b`, `a..=b`, the bytes of a `[u8]` and the elements
   of a `Vec`, `break`, `continue`, `return`
 - All integer, comparison and logic operators with Blood's traps, `.to_u64()`,
   `.to_u8()`, `std.u64.MAX`
-- Strings `"..."` and `b"..."` with their escapes
+- Strings `"..."` and `b"..."` with their escapes, and in `"..."` holes like `$name` and
+  `${n + 1}` that show a `str`, `u64`, `u8` or `bool`
 - For an `Option` `.Some(x)` and `.None`, `x ?? y`, also with `return`, `break` or
   `continue` as `y`, `x is .Some(name)` between the `&&` of an `if` or `while`,
   `let .Some(name) = x else { ... }`, `match` with one arm for each case, `==`, `!=`,
@@ -182,25 +191,37 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
 - `std.text.from_utf8_slice(s)`, `std.bytes.to_str(s)` and `s.to_str()` give the bytes of a
   `[u8]` as a `str` or fail with `std.Malformed`. Blood makes a new text for it, which ends
   with the function, so no function can return a part of it. The JIT copies nothing
-- On a `str` `len`, `is_empty`, `==`, `!=`, `eq`, `starts_with`, `ends_with` and
-  `contains`. It passes as a `[u8]` where Blood allows that
+- On a `str` `len`, `is_empty`, `==`, `!=`, `eq`, `starts_with`, `ends_with`, `contains` and
+  `clone`, and on a variable with a text of its own also `s = t.clone()` or another new
+  text, `push`, `push_byte` with an ASCII byte, `push_u64` and `clear`. It passes as a
+  `[u8]` where Blood allows that. A function can return a new text as a `str`
 
 There are no arrays, maps, enums, signed or floating-point numbers, effects or imports yet, no
 `Option` or `Vec` of anything but `u64`, `u8` and `bool` and no structs besides errors.
-Strings cannot be interpolated, raw or span lines. A
-program cannot build a new text, but the host can answer with one. A file with `test`
+Strings cannot be raw or span lines, also not in their holes. A file with `test`
 blocks is refused as well, because the JIT could not check them. A carriage return is
 accepted only in front of a line feed, because Blood ends a line, and with it a comment,
 at any other one as well.
 
-The JIT refuses some programs with texts that Blood accepts. It asks for a declared type
-in `let s: [u8] = b"ab"`. A `str` variable never changes, and its text cannot leave the
-block or the function, which Blood allows in a few cases. After an argument that is a
-`[u8]` or `Option` variable, the later arguments of the call cannot change any variable of
-these types, and neither can the index behind a `[u8]` variable or the right side of an
-comparison behind an `Option` variable. The right side of `??` can, because it only runs
-after the variable was read. An `Option` in a branch needs a declared type, as in
-`let x: Option<u64> = if c { .Some(1) } else { y }`, even if the other branch has one.
+The JIT refuses some programs with texts that Blood accepts. It asks for a declared type in
+`let s: [u8] = b"ab"`. Blood moves the text of a variable in `let t = s` or `t = s`, which
+the JIT refuses, so write `s.clone()`, which copies nothing here, or `let t: [u8] = s` to
+only look at it. A parameter of the type `str` cannot be `mut`. While a `[u8]` variable or a
+loop shows the text of a `str` variable, that one cannot change, even if nothing uses the
+other one afterwards. One operand or argument of an expression cannot change a `str`
+variable whose text another one still uses. An argument such as `view(s)[0]` has read its
+byte before the next argument starts, but the left operand of an operator reads it only
+behind the right one. The statements in a block of the expression can change it and then
+read it. A variable that is the value of an `if`, `match`, `catch` or `??` counts as moved
+if the whole goes to a `str`. So `g("a", c.to_str() ?? t) + v.len()` is refused while `v`
+shows the text of `t`, and `t.clone()` avoids that. The text of a `str` variable cannot
+leave its block or function as a `[u8]`, which Blood allows in a few cases. After an
+argument that is a `[u8]` or `Option` variable, the later arguments of the call cannot
+change any variable of these types, and neither can the index behind a `[u8]` variable or
+the right side of a comparison behind an `Option` variable. The right side of `??` can,
+because it only runs after the variable was read. An `Option` in a branch needs a declared
+type, as in `let x: Option<u64> = if c { .Some(1) } else { y }`, even if the other branch
+has one.
 
 A list belongs to one variable. Blood moves it in `let w = v` or `w = v`, which the JIT
 refuses, so write `v.clone()`. A function returns the list of a variable only with `return v` or
@@ -238,6 +259,21 @@ return is a part of one of them. A function that can also return another text, f
 a fixed one for an empty argument, leaves `lends` empty. That is the default, and every
 answer then counts as a text of its own.
 
+The runtime also keeps the texts that a program builds. A text never changes: `s.push(t)`
+puts a new one into `s`. The bytes lie in regions, mostly with free room at the end, about
+as much as the text has once it grew. A `push` with an empty side copies nothing and makes
+no new text. If the program built the text of `s`, nothing follows it in its region yet and
+the room is enough, the new bytes go there. Otherwise both parts are copied to a new region,
+which has less room or none near the limit of 64 MiB or of the addresses. So building a text
+step by step takes time in proportion to its length if only one variable grows it. After
+`let t = s.clone()` a `t.push(x)` takes the room, and the next `s.push(x)` copies the whole
+text. From time to time the runtime looks for the texts that the program can still reach
+from its variables and drops the regions without one. A number that looks like the position
+of a text keeps a region as well. A text made of two parts can have 64 MiB. The regions that
+such a search keeps can have as much together, where each counts with all its bytes, even if
+only the start of them is still in use, and with 64 more for itself. A run that needs more
+ends with `.OutOfMemory`. The process can need about three times as much while a text grows.
+
 A text is one machine word with the position and the length of its bytes, so slices and
 arguments copy nothing. The library takes a context of up to 2 GiB. If a program reads
 single bytes of a text and the compiler cannot tell that they belong to the context, the
@@ -264,8 +300,22 @@ The runtime also answers everything about a list. Creating one, `push`, `len`, `
 `v[i] += x` three. An assignment of a list costs one unit more than its value. A loop pays one
 unit in front of it and one for each pass if it creates a list or, in a program that uses
 lists, calls any function of the program. A `while` pays the second one with each check of its
-condition, also the last one. A loop over a list pays for its length and each element. `clone`, `contains`, `==`, `get` and `pop` are functions of
-the library and pay for the requests that they need.
+condition, also the last one. A loop over a list pays for its length and each element.
+`clone`, `contains`, `==`, `get` and `pop` are functions of the library and pay for the
+requests that they need.
+
+Building a text costs one unit for each part that is appended, and `clone` of a `str`
+nothing. The runtime also counts bytes, 256 of them as one unit: those that it copies for
+built texts and for a text that the entry function returns, those of each answer of the
+host, whether it has to copy them or not, those of a `str` answer once more because it
+checks them, and those that it searches for unused texts. A search counts 64 bytes for each
+region and the stack of the program with 128 bytes of registers once, and once more for each
+binary digit of the number of regions, because it looks up each word there.
+`Report.fuel_left` and `Request.fuel_left` have both taken off. The generated code does not
+know the second part. So the runtime itself ends a run with the trap `fuel_exhausted` when
+both together exceed the fuel, at the next request or behind the last instruction. A
+certificate does not tell this trap, and like `--trace` it shows the fuel without the work
+of the runtime.
 
 `Image.fuel_for(code_bytes)` returns fuel that keeps every run within a budget of executed
 code bytes, without the work of the host. It is a conservative estimate and returns
@@ -323,19 +373,22 @@ The proof uses Lean's three standard axioms, no `sorry` and no native evaluation
 [Audit.lean](proof/Audit.lean) checks every declaration of the model, the proof and the
 checker, and fails the build if that changes.
 
-The theorem is about `assemble` in Lean. The Blood code generator is a second
-implementation of the same function, and it is not verified itself. The link is a
-certificate per program: `jit-blood certificate` writes the lowered program and the
-emitted bytes, and [Certify.lean](proof/Certify.lean) accepts them only if they equal the
-verified compiler's output. `--observe` adds a recorded run with all requests and answers,
-which the checker replays in the reference interpreter, once for each request. If a
-function of the host traps, the record ends with its call, and the certificate does not
-tell the trap. A text appears there as the machine word. So the certificate vouches for
-the position and the length of a returned string, not for its bytes. Every byte of an
-answer that the program reads is a request to a further function, behind those of the
-host. Two more functions keep the words that pass from a function to its caller besides
-its result and return them, and nine serve lists. An `Option` argument needs none. The checker
-takes the answers to these requests as recorded. The
+The theorem is about `assemble` in Lean. The Blood code generator is a second implementation
+of the same function, and it is not verified itself. The link is a certificate per program:
+`jit-blood certificate` writes the lowered program and the emitted bytes, and
+[Certify.lean](proof/Certify.lean) accepts them only if they equal the verified compiler's
+output. `--observe` adds a recorded run with all requests and answers, which the checker
+replays in the reference interpreter, once for each request. If a function of the host traps
+or needs too much memory, the record ends with its call, and the certificate does not tell
+why. It also ends with a request if the runtime ends the run for lack of memory or fuel. If
+that happens behind the last instruction, the record leaves out the last answer, and a run
+without a request has none. So a record without an end says that the program made these
+requests, not how the run ended. A text appears there as the machine word. So the
+certificate vouches for the position and the length of a returned string, not for its bytes.
+Every byte of an answer that the program reads is a request to a further function, behind
+those of the host. Two more functions keep the words that pass from a function to its caller
+besides its result and return them, nine serve lists and three build texts. An `Option`
+argument needs none. The checker takes the answers to these requests as recorded. The
 command line records at most 4096 requests of all kinds. The replay takes far longer than
 the run itself, so choose a small `--fuel` for unknown programs. A replay whose calls nest
 too deeply is rejected. `run` does not call the checker.
@@ -344,11 +397,15 @@ too deeply is rejected. `run` does not call the checker.
 
 - **Front end.** Lexer, parser, type checks and lowering are tested against the official
   compiler with random programs, not proven. [Programs](tests/refused/programs.txt) that
-  official Blood refuses check that the JIT refuses them as well. The certificate starts
-  at the lowered program. This includes texts: the proof covers the machine code for
-  slices, strings and the functions of `std.bytes`, not that they do the same as in Blood.
-  Lists live in the runtime, so the proof covers the requests for them and not the answers.
-  The comparison replays these requests with lists of its own.
+  official Blood refuses check that the JIT refuses them as well. The certificate starts at
+  the lowered program. This includes texts: the proof covers the machine code for slices,
+  strings and the functions of `std.bytes`, not that they do the same as in Blood. Lists and
+  built texts live in the runtime, so the proof covers the requests for them and not the
+  answers. The comparison replays these requests with lists and texts of its own. For built
+  texts it checks the position and the length of each answer and computes the bytes itself.
+  So wrong bytes only show where the program or the host reads them or in the result. Which
+  texts a random program requests is not compared with official Blood either, and some runs
+  of the fixed cases have a list of all their requests instead.
 - **Processor model.** [X86.lean](proof/BloodJit/X86.lean) models the instructions used
   here. It is trusted, as are Lean, the CPU, the kernel and the Blood compiler.
   [CrossCheck.lean](proof/BloodJit/CrossCheck.lean) compares a part of it with
@@ -376,9 +433,9 @@ assign variables, return or leave a loop, and [fixed cases](tests/order/cases.bl
 two operands compete. Others cover [texts](tests/texts/cases.blood),
 [numbers](tests/numbers/cases.blood), [options](tests/options/cases.blood),
 [errors](tests/errors/cases.blood), [literals](tests/literals/cases.blood),
-[lists](tests/lists/cases.blood) and [failing hosts](tests/hosts/cases.blood). All of
-them also call functions of a host file, which the official compiler compiles as a part of
-the program. A second official build
+[lists](tests/lists/cases.blood), [failing hosts](tests/hosts/cases.blood) and
+[built texts](tests/builds/cases.blood). All of them also call functions of a host file, which
+the official compiler compiles as a part of the program. A second official build
 traces these calls, and their order and arguments have to match the requests of the JIT.
 The JIT has matched the official compiler in all of them. For example, Blood reads a left
 operand `ctx[i]` after the right operand, which the lowering reproduces.

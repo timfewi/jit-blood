@@ -103,11 +103,16 @@ pub fn certificate(p: Program, entry: u64, code: std.bytes.Bytes) -> str {
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
-/// One line with the fuel left, the function and the arguments, whose types are `parameters`. A
-/// text is written as `x` and two hexadecimal digits for each byte.
+/// The bytes of a text that a trace shows.
+pub const TRACE_LIMIT: u64 = 65_536
+
+/// One line with the fuel that the machine code has left, as in a certificate, the function and
+/// the arguments, whose types are `parameters`. A text is written as `x` and two hexadecimal
+/// digits for each byte. A long one has only the first `TRACE_LIMIT` bytes and, behind a `+`, the
+/// number of the others.
 pub fn Request.trace(request: Request, parameters: [Type]) -> str {
     let out = std.bytes.Bytes.new()
-    out.push_str("ask ${request.fuel_left} ${request.function}")
+    out.push_str("ask ${request.code_fuel} ${request.function}")
     for i in 0..request.arguments.len() {
         out.push_byte(' ')
         if parameters[i].is_text() { push_text(mut out, request.text(i)) } else { out.push_u64(request.arguments[i]) }
@@ -135,8 +140,10 @@ pub fn Answer.trace(answer: Answer) -> str {
 }
 
 priv fn push_text(mut out: std.bytes.Bytes, text: [u8]) {
+    let shown = std.num.min(text.len(), TRACE_LIMIT)
     out.push_byte('x')
-    push_hex(mut out, text)
+    push_hex(mut out, text[..shown])
+    if shown < text.len() { out.push_str("+${text.len() - shown}") }
 }
 
 /// What the program and the runtime exchanged at one request, as the machine sees it: a text is
@@ -144,8 +151,8 @@ priv fn push_text(mut out: std.bytes.Bytes, text: [u8]) {
 pub struct Exchange { pub function: u64, pub arguments: Vec<u64>, pub fuel_left: u64, pub answer: Option<u64> }
 
 /// One observed run for the comparison with the interpreter of the proof. There is no report
-/// if the host left the last request without an answer. The runtime does that in a run without
-/// memory for its lists.
+/// if the host left the last request without an answer. The runtime also does that in a run that
+/// has no memory for its lists and texts or no fuel for the work with them.
 pub fn observation(report: Option<Report>, exchanges: [Exchange], arguments: [u64], context: [u8], fuel: u64, depth: u64) -> str {
     let out = std.bytes.Bytes.with_capacity(2 * context.len() + 64 * exchanges.len() + 128)
     out.push_str("run $fuel $depth ")
@@ -156,10 +163,10 @@ pub fn observation(report: Option<Report>, exchanges: [Exchange], arguments: [u6
         push_numbers(mut out, exchange.arguments)
         if exchange.answer is .Some(answer) { out.push_str("answer $answer\n") }
     }
-    if report is .Some(end) {
+    if report is .Some(end) && !end.is_stopped {
         match end.outcome {
-            .Returned(_) | .Failed(_) => out.push_str("end 0 ${end.word} ${end.fuel_left}\n")
-            .Trapped(trap) => out.push_str("end ${trap.code()} 0 ${end.fuel_left}\n")
+            .Returned(_) | .Failed(_) => out.push_str("end 0 ${end.word} ${end.code_fuel}\n")
+            .Trapped(trap) => out.push_str("end ${trap.code()} 0 ${end.code_fuel}\n")
             .OutOfMemory => {}
         }
     }

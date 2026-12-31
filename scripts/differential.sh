@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs random programs and the fixed cases in tests/order, tests/texts, tests/numbers,
-# tests/options, tests/errors, tests/literals, tests/lists and tests/hosts through the JIT, the
-# official compiler and the Lean interpreter. The official compiler sees the functions of the
+# tests/options, tests/errors, tests/literals, tests/lists, tests/hosts and tests/builds through
+# the JIT, the official compiler and the Lean interpreter. The official compiler sees the functions of the
 # host as part of the program and writes a trace of every call to them, which has to match the
 # requests and answers in the certificate, and of the fields if the entry function fails. Every invocation gets its own directory below the work directory and keeps it
 # after a failure.
@@ -176,7 +176,7 @@ END
       }
       printf "    }"
     }
-    printf "\n    let _ = dbg(\"answer %s\")\n", result == "" ? "0" : result == "[u8]" ? "${shown(traced)}" : "$traced"
+    printf "\n    let _ = dbg(\"answer %s\")\n", result == "" ? "0" : result == "[u8]" || result == "str" ? "${shown(traced)}" : "$traced"
     if (fallible && result != "") printf "    let _ = dbg(\"take 0\")\n"
     printf result == "" ? "}\n" : "    traced\n}\n"
   }' "$1" "$1"
@@ -384,15 +384,21 @@ certified_strings() {
 export -f certified_strings
 
 # Prints `x` and the bytes of the text that the word `$1` describes as hexadecimal digits, or a
-# message if they do not exist. The context `$2`, the answers of the host `$3` and the strings
-# of the program `$4` have the same form without the `x`.
+# message if they do not exist. The context `$2`, the answers of the host with the texts that the
+# program built `$3` and the strings of the program `$4` have the same form without the `x`. Behind
+# `$3` follow a slash and the first and the last position of each answer and each built text,
+# because a text cannot go beyond the one that it starts in.
 certified_text() {
-  local address=$((($1 >> 32) & 4294967295)) length=$(($1 & 4294967295)) bytes
+  local address=$((($1 >> 32) & 4294967295)) length=$(($1 & 4294967295)) bytes places span fits=
   if ((address < 2147483648)); then
     bytes=${2#-}
   elif ((address < 4293918720)); then
     address=$((address - 2147483648))
-    bytes=$3
+    IFS=/ read -r bytes places <<<"$3"
+    for span in $places; do
+      if ((address >= ${span%:*} && address + length <= ${span#*:})); then fits=1; fi
+    done
+    if [ "$length" != 0 ] && [ -z "$fits" ]; then length=$((${#bytes} + 1)); fi
   else
     address=$((address - 4293918720))
     bytes=$4
@@ -419,6 +425,73 @@ text_place() {
 }
 export -f text_place
 
+# Replays the request of the kind `$1` for a text that starts with the one of the word `$2`. Behind
+# it follow the text of the word `$3` for the kind 0, the digits of the number `$3` for 1 and the
+# byte `$3` for 2. The context `$4` and the strings `$5` are those of `certified_text`. Sets the
+# variable `built` of its caller to the expected answer and `request` to the request with its
+# texts. The lists `starts`, `sizes` and `rooms` there describe the places with texts that a
+# program built or the host answered, which have no room, `spans` has what `certified_text` needs
+# of them, and `answers` has a dot for each digit of a byte in them that is still free. A text at the end of such a place grows there if
+# there is enough room. Every other one gets a new place behind all earlier texts.
+build_text() {
+  local address=$((($2 >> 32) & 4294967295)) length=$(($2 & 4294967295)) first more added total room gap at=-1 i from
+  first=$(certified_text "$2" "$4" "$answers/${spans[*]}" "$5")
+  case $1 in
+  0)
+    more=$(certified_text "$3" "$4" "$answers/${spans[*]}" "$5")
+    request="join $first $more"
+    ;;
+  1)
+    more=x$(sed 's/./3&/g' <<<"$3")
+    request="number $first $3"
+    ;;
+  *)
+    more=x$(printf '%02x' "$3")
+    request="byte $first $3"
+    if [[ ! $3 =~ ^[0-9]{1,3}$ ]] || [ "$3" -gt 127 ]; then echo "a built text gets the byte $3, which is not ASCII"; fi
+    ;;
+  esac
+  built=none
+  if [[ ! $first$more =~ ^x[0-9a-f]*x[0-9a-f]*$ ]]; then
+    echo "a text is built from bytes that do not exist"
+    return
+  fi
+  added=$(((${#more} - 1) / 2))
+  total=$((length + added))
+  if [ "$1" = 0 ] && [ "$length" = 0 ]; then built=$3 && return; fi
+  if [ "$added" = 0 ]; then built=$2 && return; fi
+  for ((i = 0; length > 0 && i < ${#starts[@]}; i++)); do
+    if ((address >= starts[i] && address < starts[i] + rooms[i])); then at=$i; fi
+  done
+  if ((at >= 0 && address + length == starts[at] + sizes[at] && sizes[at] + added <= rooms[at])); then
+    from=$((2 * (address + length - 2147483648)))
+    answers=${answers:0:from}${more#x}${answers:from+2*added}
+    sizes[at]=$((sizes[at] + added))
+    spans[at]=$((starts[at] - 2147483648)):$((starts[at] - 2147483648 + sizes[at]))
+  else
+    room=$((at < 0 ? total + 32 : 2 * total + 32))
+    address=$((2147483648 + ${#answers} / 2))
+    starts+=("$address")
+    sizes+=("$total")
+    rooms+=("$room")
+    spans+=("$((${#answers} / 2)):$((${#answers} / 2 + total))")
+    gap=$(printf '%*s' $((2 * (room - total))) '' | tr ' ' .)
+    answers+=${first#x}${more#x}$gap
+  fi
+  built=$(printf '%u' $((address << 32 | total)))
+}
+export -f build_text
+
+# Adds the bytes `$1` of a host answer, `x` and hexadecimal digits, to the lists of its caller.
+keep_answer() {
+  starts+=($((2147483648 + ${#answers} / 2)))
+  sizes+=($(((${#1} - 1) / 2)))
+  rooms+=(0)
+  spans+=("$((${#answers} / 2)):$(((${#answers} + ${#1} - 1) / 2))")
+  answers+=${1#x}
+}
+export -f keep_answer
+
 # Prints the calls in the certificate `$1` without the requests for lists, which follow from the
 # number `$2` + 3 on. It replays them with lists of its own and names each request that no list
 # allows and each answer that is not the one of the replay. Lists can only be released down to a
@@ -443,7 +516,7 @@ certified_lists() {
     }
     BEGIN { count = marks = 0; split("0 2 2 1 3 2 0 1 2", counts, " "); split("new push read length write shrink count release move", names, " ") }
     /^ask / && pending { wrong("has no answer") }
-    /^ask / && $3 >= first {
+    /^ask / && $3 >= first && ($3 < first + 9 || $3 > first + 11) {
       request = $0
       kind = $3 - first
       pending = 1
@@ -501,35 +574,43 @@ export -f certified_answer
 # Prints the calls of host functions in the certificate `$1`, whose host has `$2` functions, in
 # the form of the trace `$3`, which tells the texts from the numbers. The context `$4` and the
 # strings `$5` are those of `certified_text`. Behind the functions of the host follow one that
-# reads a byte of an answer, one that gives a word away and one that takes it. Their answers and
+# reads a byte of an answer or of a text that the program built, one that gives a word away and
+# one that takes it, those for lists and three that build a text. Their answers and
 # their fuel are checked here, and `same_words` compares their registers. A call can only name
-# bytes of earlier answers, and a text that the host answers follows them. A function gives its
+# bytes of earlier answers and texts, and a text that the host answers follows them. A function gives its
 # words away one after the other from register 0 on, and its caller takes some of them directly
 # afterwards. Each step costs one unit of fuel. The file `$1.events` gets the words with their
 # registers, the registers taken, the positions of the bytes read and the calls of host
 # functions in their order. Line for line the file `$7` has the numbers of the errors of each
 # host function. One that can fail answers with zero or the number of its error, and its result
 # or the fields of the error, which the trace has, are in the registers. The same list `$6`
-# without bytes comes from the official program and tells here which words are texts. No official trace shows which bytes a program reads. So the
-# bytes in random programs are only checked for their positions and values, and a needless read
+# without bytes comes from the official program and tells here which words are texts. No
+# official trace shows which bytes a program reads. So the bytes in random programs are only checked for their positions and values, and a needless read
 # in one goes unnoticed. Fixed cases with a file `reads.txt` compare them with expected ones.
+# The variable `written` of the caller gets the bytes of all answers and built texts in the form
+# for `certified_text`. The file `$1.steps` gets the requests for texts, the calls of host
+# functions and the words that pass between functions in one order. No official trace shows the texts that a program builds. So a wrong
+# or misplaced one goes unnoticed in a random program if no result, host call or later text
+# depends on more than its length. The fixed cases in tests/builds compare the steps of some
+# runs with expected ones.
 # The file `$1.places` tells where each text is that a function gives away. The official trace only
 # has its bytes. So a random program may take equal bytes from another place unnoticed, and fixed
 # cases with a file `places.txt` compare the places with expected ones.
 certified_calls() {
-  local words traced hint word list answers='' read_at='' given='' taken='' last='' asked='' registers=() raised=() errors=() i
+  local words traced hint word list answers='' read_at='' given='' taken='' last='' asked='' built='' request='' registers=() raised=() errors=() starts=() sizes=() rooms=() spans=() i
   mapfile -t raised <"$7" || return 1
   if [ -n "$(tail -c 1 "$1")" ]; then echo "the last line of the certificate is incomplete"; fi
   certified_lists "$1" "$2" >"$1.checked" || return 1
   grep '^the request for lists' "$1.checked"
   sed '/^the request for lists/d' "$1.checked" >"$1.calls" || return 1
-  : >"$1.events" && : >"$1.places" || return 1
+  : >"$1.events" && : >"$1.places" && : >"$1.steps" || return 1
   while read -r -a words; do
     if [ "${words[0]}" = ask ] && [ -n "$read_at" ]; then echo "no answer for byte $read_at of the answers"; fi
     if [ "${words[0]}" = ask ] && [ -n "$given$taken" ]; then echo "no answer for the kept word $given$taken"; fi
-    if [ "${words[0]}" = ask ] && ((words[2] >= $2)) && [ ${#words[@]} != $((words[2] == $2 + 1 ? 5 : 4)) ]; then echo "a kept word or a byte has ${#words[@]} fields: ${words[*]}"; fi
+    if [ "${words[0]}" = ask ] && [ -n "$built" ]; then echo "no answer for a built text"; fi
+    if [ "${words[0]}" = ask ] && ((words[2] >= $2)) && [ ${#words[@]} != $((words[2] == $2 + 1 || words[2] > $2 + 2 ? 5 : 4)) ]; then echo "a kept word or a byte has ${#words[@]} fields: ${words[*]}"; fi
     if [ "${words[0]}" = answer ] && [ ${#words[@]} != 2 ]; then echo "an answer to a kept word or another call has ${#words[@]} fields"; fi
-    if [ "${words[0]}" = ask ] && ((words[2] > $2)); then
+    if [ "${words[0]}" = ask ] && ((words[2] > $2 && words[2] < $2 + 3)); then
       if [ -n "$last" ] && [ "${words[1]}" != "$((last - 1))" ] && [ "${words[2]} ${words[3]}" != "$(($2 + 1)) 0" ]; then echo "something runs before the kept word ${words[3]}"; fi
       if [ "${words[2]}" = "$(($2 + 1))" ]; then
         if [ "${words[3]}" = 0 ]; then registers=(); fi
@@ -542,14 +623,15 @@ certified_calls() {
         if [[ ${hint[2]:-} == l* ]]; then word=$list; fi
         if [[ ${hint[2]:-} == x* ]]; then
           text_place "$word" >>"$1.places"
-          word=$(certified_text "$word" "$4" "$answers" "$5")
+          word=$(certified_text "$word" "$4" "$answers/${spans[*]}" "$5")
         fi
         echo "kept $given $word" >>"$1.events"
+        echo "kept $given" >>"$1.steps"
       else
         if [ -z "$last" ]; then echo "something runs before the kept word ${words[3]} is taken"; fi
         taken=${words[3]}
         read -r -a hint <&4 || hint=()
-        echo "take $taken" >>"$1.events"
+        echo "take $taken" | tee -a "$1.steps" >>"$1.events"
       fi
       last=${words[1]}
       continue
@@ -565,6 +647,17 @@ certified_calls() {
       continue
     fi
     last=
+    if [ "${words[0]}" = ask ] && ((words[2] > $2 + 2)); then
+      read_at=
+      build_text $((words[2] - $2 - 12)) "${words[3]}" "${words[4]:-0}" "$4" "$5"
+      echo "$request" >>"$1.steps"
+      continue
+    fi
+    if [ "${words[0]}" = answer ] && [ -n "$built" ]; then
+      if [ "${words[1]}" != "$built" ]; then echo "a built text is ${words[1]} instead of $built"; fi
+      built=
+      continue
+    fi
     if [ "${words[0]}" = ask ] && [ "${words[2]}" = "$2" ]; then
       read_at=$((${words[3]} - 2147483648))
       echo "byte $read_at" >>"$1.events"
@@ -578,6 +671,7 @@ certified_calls() {
     read_at=
     if [ "${words[0]}" = ask ]; then
       echo call >>"$1.events"
+      echo call >>"$1.steps"
       read -r -a hint <&4 || hint=()
       asked=${words[1]}
       read -r -a errors <<<"${raised[words[2]]:-}"
@@ -591,7 +685,7 @@ certified_calls() {
         word=0
         registers=("${traced[1]:-none}")
         if [[ ${registers[0]} == x* ]]; then
-          answers+=${registers[0]#x}
+          keep_answer "${registers[0]}"
           registers=("$(certified_answer "${registers[0]}" "$answers")")
         fi
       fi
@@ -601,16 +695,18 @@ certified_calls() {
       continue
     fi
     if [ "${words[0]}" = answer ] && [[ ${traced[1]:-} == x* ]]; then
-      answers+=${traced[1]#x}
+      keep_answer "${traced[1]}"
       if [ "${words[1]}" != "$(certified_answer "${traced[1]}" "$answers")" ]; then echo "an answer does not follow the earlier ones"; fi
     fi
     for i in "${!words[@]}"; do
-      if [[ ${traced[i]:-} == x* ]]; then words[i]=$(certified_text "${words[i]}" "$4" "$answers" "$5"); fi
+      if [[ ${traced[i]:-} == x* ]]; then words[i]=$(certified_text "${words[i]}" "$4" "$answers/${spans[*]}" "$5"); fi
     done
     echo "${words[*]}"
   done <"$1.calls" 3<"$3" 4<"$6" 5<"$1.lists"
   if [ -n "$read_at" ]; then echo "no answer for byte $read_at of the answers"; fi
   if [ -n "$given$taken" ]; then echo "no answer for the kept word $given$taken"; fi
+  if [ -n "$built" ]; then echo "no answer for a built text"; fi
+  written=$answers/${spans[*]}
 }
 export -f certified_calls
 
@@ -619,11 +715,35 @@ export -f certified_calls
 same_words() { sed '/^byte /d' "$2" | cmp -s "$1" -; }
 export -f same_words
 
+# The trace of the JIT shows at most 65,536 bytes of a text and the number of the others.
+cut_text='function cut(text) { return text ~ /^x/ && length(text) > 131073 ? substr(text, 1, 131073) "+" (length(text) - 131073) / 2 : text }'
+export cut_text
+
+# Prints the calls in the trace `$2` of the JIT with the whole texts of the official ones `$1`. A
+# text stays cut if the official one starts with other bytes or has another length. The JIT does
+# not show the bytes that it cut off, so only programs that read them prove that they are right.
+# In the fixed cases `passes_long_texts` does.
+whole_calls() {
+  awk "$cut_text"'
+    FILENAME == ARGV[1] { official[FNR] = $0; next }
+    /^(ask|answer) / {
+      split(official[++count], whole, " ")
+      skipped = $1 == "ask" ? 1 : 0
+      for (i = 2; i <= NF; i++) if ($i ~ /^x.*\+/ && cut(whole[i - skipped]) == $i) $i = whole[i - skipped]
+      print
+    }' "$1" "$2"
+}
+export -f whole_calls
+
+# Prints the calls `$1` as the trace of the JIT shows them.
+shown_calls() { awk "$cut_text"'{ for (i = 2; i <= NF; i++) if (cut($i) != $i) $i = cut($i); print }' "$1"; }
+export -f shown_calls
+
 # Tells whether the kept texts are at the places `$1`, separated by commas, in the list `$2`.
 same_places() { [ "$1" = "$(paste -sd , "$2")" ]; }
 export -f same_places
 
-# Tells whether the requests for lists `$1`, separated by commas, are those in the list `$2`.
+# Tells whether the requests for lists or the steps `$1`, separated by commas, are those in the list `$2`.
 same_requests() { [ "$1" = "$(paste -sd , "$2" | sed 's/,/, /g')" ]; }
 export -f same_requests
 
@@ -633,7 +753,7 @@ export -f requested_once
 
 check_group() {
   set +e -uo pipefail
-  local certified context names places lists wanted recorded ending argument functions plain fallible expected=40 listed=0 seed=$1 dir=$work/$1 run=0 requests=0 mismatches=0 traps=0 failures=0 certificates=()
+  local certified context names places lists wanted recorded ending argument functions plain fallible expected=40 listed=0 kept=requests seed=$1 dir=$work/$1 run=0 requests=0 mismatches=0 traps=0 failures=0 certificates=()
   mkdir -p "$dir"
   if [ "$seed" = order ]; then
     cp "$root"/tests/order/* "$dir/" || return 1
@@ -660,6 +780,11 @@ check_group() {
   elif [ "$seed" = hosts ]; then
     cp "$root"/tests/hosts/* "$dir/" || return 1
     expected=190
+  elif [ "$seed" = builds ]; then
+    cp "$root"/tests/builds/* "$dir/" || return 1
+    expected=139
+    listed=13
+    kept=steps
   elif ! "$fuzz" "$seed" "$dir" || [ ! -s "$dir/runs.txt" ]; then
     echo "seed $seed: the generator failed"
     return 1
@@ -681,8 +806,8 @@ check_group() {
   functions=$(grep -cE '^(pub )?fn ' "$dir/host.blood")
   error_names "$dir/host.blood" "$dir/cases.blood" >"$dir/errors.txt" && host_errors "$dir/host.blood" "$dir/errors.txt" >"$dir/host.errors" || return 1
   while read -r entry arguments || [ -n "$entry" ]; do
-    local status observed certificate traced answers strings events kind=number
-    if grep -Eq "^pub fn $entry\(.*\) -> \[u8\] (fails )?\{" "$dir/cases.blood"; then kind=text; fi
+    local status observed certificate traced written strings events kind=number
+    if grep -Eq "^pub fn $entry\(.*\) -> (\[u8\]|str) (fails )?\{" "$dir/cases.blood"; then kind=text; fi
     if grep -Eq "^pub fn $entry\([^)]*\) (fails )?\{" "$dir/cases.blood"; then kind=nothing; fi
     fallible=
     if grep -Eq "^pub fn $entry\([^)]*\) (-> .* )?fails \{" "$dir/cases.blood"; then fallible=1; fi
@@ -721,7 +846,6 @@ check_group() {
     ending=$(outcome "$dir" "$kind")
     if [ -n "$fallible" ] && [ "$status" = 0 ]; then ending='0 0'; fi
     if [ -n "$fallible" ] && [ "$status" = 1 ]; then ending="0 $(grep -Fnx "$(sed 's/^failure: //' "$dir/official.err")" "$dir/errors.txt" | cut -d : -f 1)"; fi
-    answers=$(sed -n 's/^answer x//p' "$dir/jit.err" | tr -d '\n')
     strings=$(certified_strings "$dir/$run.cert")
     if [ -z "$strings" ]; then
       { cat "$dir/cases.blood" && printf '\nfn reads_strings() -> u8 { let d: [u8] = b"."; d[0] }\n'; } >"$dir/reading.blood"
@@ -739,14 +863,8 @@ check_group() {
       case $argument in true) wanted+=' 1' ;; false) wanted+=' 0' ;; *) wanted+=" $argument" ;; esac
     done
     recorded=$(sed -n 's/^end \([0-9]* [0-9]*\) [0-9]*$/\1/p' "$dir/$run.cert")
-    if [ "$kind" = text ] && [ -z "$fallible" ] && [[ $recorded == '0 '* ]]; then recorded="0 $(certified_text "${recorded#* }" "$context" "$answers" "$strings")"; fi
     if [ "$(sed -n '2s/^entry //p' "$dir/$run.cert")" != "$(position "$entry" "$dir/cases.blood")" ]; then
       echo "seed $seed run $run ($entry $arguments): the certificate is for another function"
-      mismatches=$((mismatches + 1))
-    fi
-    recorded="$recorded $(sed -n 's/^run [0-9]* [0-9]* //p' "$dir/$run.cert")"
-    if [ "$certificate" != 0 ] || [ -s "$dir/certificate.err" ] || [ "$recorded" != "$wanted" ]; then
-      echo "seed $seed run $run ($entry $arguments): the certificate records '$recorded' instead of '$wanted' ($certificate) $(head -n 1 "$dir/certificate.err")"
       mismatches=$((mismatches + 1))
     fi
     (cd "$dir/traced" && timeout -k 5 120 ./cases "$run" ../context.bin >../traced.out 2>../traced.err)
@@ -754,13 +872,20 @@ check_group() {
     if ! sed -E '/^blood (blame|trap)/,$!{/^(host\.blood:[0-9]+: (ask|answer|take)|cases\.blood:[0-9]+: (kept|take|fields))( |$)/d}' "$dir/traced.err" >"$dir/traced.trap" ||
       ! sed -nE 's/^host\.blood:[0-9]+: ((ask|answer) .*)$/\1/p' "$dir/traced.err" | sed 's/ true\b/ 1/g; s/ false\b/ 0/g' >"$dir/$run.traced" ||
       ! sed -nE 's/^cases\.blood:[0-9]+: ((kept|take) .*)$/\1/p; s/^host\.blood:[0-9]+: ask .*$/call/p; s/^host\.blood:[0-9]+: (take .*)$/\1/p' "$dir/traced.err" | sed 's/ true$/ 1/; s/ false$/ 0/' >"$dir/$run.kept" ||
-      ! sed -nE '/^(ask|answer) /p' "$dir/jit.err" >"$dir/jit.calls" ||
+      ! whole_calls "$dir/$run.traced" "$dir/jit.err" >"$dir/jit.calls" ||
       ! sed -E 's/^ask [0-9]+ /ask /' "$dir/jit.calls" >"$dir/$run.asked" ||
       ! certified_calls "$dir/$run.cert" "$functions" "$dir/jit.calls" "$context" "$strings" "$dir/$run.kept" "$dir/host.errors" >"$dir/certificate.calls" ||
       ! sed -nE 's/^cases\.blood:[0-9]+: (fields.*)$/\1/p' "$dir/traced.err" | sed 's/ true\b/ 1/g; s/ false\b/ 0/g' >"$dir/official.fields" ||
-      ! cat "$dir/certificate.calls" "$dir/official.fields" "$dir/official.err" >"$dir/wanted.err"; then
+      ! shown_calls "$dir/certificate.calls" >"$dir/wanted.err" ||
+      ! cat "$dir/official.fields" "$dir/official.err" >>"$dir/wanted.err"; then
       echo "seed $seed run $run ($entry $arguments): the host calls are unreadable"
       return 1
+    fi
+    if [ "$kind" = text ] && [ -z "$fallible" ] && [[ $recorded == '0 '* ]]; then recorded="0 $(certified_text "${recorded#* }" "$context" "$written" "$strings")"; fi
+    recorded="$recorded $(sed -n 's/^run [0-9]* [0-9]* //p' "$dir/$run.cert")"
+    if [ "$certificate" != 0 ] || [ -s "$dir/certificate.err" ] || [ "$recorded" != "$wanted" ]; then
+      echo "seed $seed run $run ($entry $arguments): the certificate records '$recorded' instead of '$wanted' ($certificate) $(head -n 1 "$dir/certificate.err")"
+      mismatches=$((mismatches + 1))
     fi
     if [ "$traced" = 101 ]; then name_trap "$dir/traced.trap"; fi
     if [ "$traced" = 1 ] && [ -n "$fallible" ]; then name_failure "$dir/traced.trap"; fi
@@ -793,13 +918,17 @@ check_group() {
     fi
     if [ "$listed" != 0 ] && lists=$(grep "^$entry${arguments:+ $arguments}: " "$dir/requests.txt"); then
       echo "$entry${arguments:+ $arguments}" >>"$dir/requested.txt"
-      if ! same_requests "${lists#*: }" "$dir/$run.cert.requests"; then
-        echo "seed $seed run $run ($entry $arguments): the requests for lists '$(paste -sd , "$dir/$run.cert.requests")' differ from requests.txt"
+      if ! same_requests "${lists#*: }" "$dir/$run.cert.$kept"; then
+        echo "seed $seed run $run ($entry $arguments): the requests '$(paste -sd , "$dir/$run.cert.$kept")' differ from requests.txt"
         mismatches=$((mismatches + 1))
       fi
     fi
     if ! same_words "$dir/$run.kept" "$dir/$run.cert.events"; then
       echo "seed $seed run $run ($entry $arguments): the words between functions differ, see $dir/$run.kept and $dir/$run.cert.events"
+      mismatches=$((mismatches + 1))
+    fi
+    if ! cmp -s "$dir/certificate.calls" "$dir/jit.calls"; then
+      echo "seed $seed run $run ($entry $arguments): the calls in the certificate differ from the whole ones of the trace"
       mismatches=$((mismatches + 1))
     fi
     if ! cmp -s "$dir/$run.traced" "$dir/$run.asked"; then
@@ -860,6 +989,25 @@ check_name_trap() {
   status=0
   name_trap "$work" 2>/dev/null || status=$?
   [ "$status" = 2 ]
+}
+
+# Checks that long texts are only cut behind 64 KiB and that a wrong one is not replaced.
+check_long_calls() {
+  local official=$work/long_official.txt calls=$work/long_calls.txt bytes text
+  text=$(printf '61%.0s' $(seq 65536))
+  for bytes in '' 62 6263; do
+    printf 'ask 2 x%s%s 7\nanswer x%s\n' "$text" "$bytes" "$bytes" >"$official"
+    printf 'ask 99 2 x%s%s 7\nanswer x%s\n' "$text" "$bytes" "$bytes" >"$calls"
+    shown_calls "$calls" >"$calls.shown" && whole_calls "$official" "$calls.shown" | cmp -s "$calls" - || return 1
+    [ "$(head -n 1 "$calls.shown")" = "ask 99 2 x$text$([ -z "$bytes" ] || echo "+$((${#bytes} / 2))") 7" ] || return 1
+  done
+  for bytes in "62${text:2}6263" "${text}62" "${text}626364"; do
+    printf 'ask 2 x%s 7\nanswer x6263\n' "$bytes" >"$official"
+    whole_calls "$official" "$calls.shown" | cmp -s "$calls.shown" - || return 1
+  done
+  printf 'ask 2 x%s6162 7\nanswer x6263\n' "$text" >"$official"
+  sed 's/^ask /ask 99 /' "$official" >"$calls"
+  whole_calls "$official" "$calls.shown" | cmp -s "$calls" -
 }
 
 # Checks that `certified_calls` accepts kept words and names each kind of mistake. The host has
@@ -931,6 +1079,69 @@ answer 5\nask 8 5 0\nanswer 6\n|answer fails 0 7
 END
 }
 
+# Checks that `certified_calls` replays built texts and names each kind of mistake. The host has
+# one function here, so that the numbers 13 to 15 build a text. The context is `ab`, and the
+# strings are `cd`. The words are 0 `ab`, 1 `c`, 2 `d` and 3 without bytes, 4 to 7 the first 3, 4,
+# 24 and 25 bytes of the first place and 8 `b` in it, 9 to 11 texts behind that place, which has
+# room for 35 bytes, 12 outside of all bytes, 13 and 14 answers, 15 a text between them and 16
+# and 17 the first five and two bytes.
+check_built_texts() {
+  local sample=$work/built.txt none=$work/no_calls.txt traced=$work/asked.txt big=18446744073709551615 case found written w=() i
+  local digits=3138343436373434303733373039353531363135
+  : >"$none"
+  for i in '0 2' '4293918720 1' '4293918721 1' '2 0' '2147483648 3' '2147483648 4' '2147483648 24' '2147483648 25' '2147483649 1' \
+    '2147483683 4' '2147483683 45' '2147483683 2' '2147483652 1' '2147483648 1' '2147483684 1' '2147483649 3' '2147483648 5' '2147483648 2'; do
+    w+=("$(printf '%u' $((${i% *} << 32 | ${i#* })))")
+  done
+  local join="ask 9 13 ${w[0]} ${w[1]}\nanswer ${w[4]}\n"
+  local four="${join}ask 8 13 ${w[4]} ${w[2]}\nanswer ${w[5]}\n"
+  local long="${four}ask 7 14 ${w[5]} $big\nanswer ${w[6]}\nask 6 15 ${w[6]} 10\nanswer ${w[7]}\n"
+  while IFS='|' read -r case found; do
+    printf '%b' "$case" >"$sample"
+    certified_calls "$sample" 1 "$none" 6162 6364 "$none" "$none" >"$sample.found"
+    [ ! -s "$sample.found" ] && [ "$(tr -s . <<<"${written%%/*}")" = "$found" ] || return 1
+  done <<END
+$join|616263.
+$four|61626364.
+$long|61626364${digits}0a.
+${long}ask 5 14 ${w[7]} $big\nanswer ${w[10]}\n|61626364${digits}0a.61626364${digits}0a$digits.
+${four}ask 5 13 ${w[4]} ${w[8]}\nanswer ${w[9]}\n|61626364.61626362.
+${four}ask 5 13 ${w[5]} ${w[8]}\nanswer ${w[16]}\nask 4 1 2147483652\nanswer 98\n|6162636462.
+ask 9 14 ${w[3]} 10\nanswer ${w[17]}\n|3130.
+ask 9 15 ${w[3]} 127\nanswer ${w[13]}\n|7f.
+ask 9 13 ${w[3]} ${w[1]}\nanswer ${w[1]}\nask 9 13 ${w[0]} ${w[3]}\nanswer ${w[0]}\nask 9 13 ${w[3]} ${w[3]}\nanswer ${w[3]}\n|
+END
+  for case in "ask 9 13 ${w[0]} ${w[1]}\n" "ask 9 13 ${w[0]}\nanswer ${w[4]}\n" "ask 9 13 ${w[0]} ${w[1]} 7\nanswer ${w[4]}\n" "ask 9 13 ${w[0]} ${w[1]}\nanswer ${w[5]}\n" "ask 9 13 ${w[0]} ${w[1]}\nanswer ${w[9]}\n" "ask 9 13 ${w[0]} ${w[1]}\nask 9 13 ${w[0]} ${w[1]}\nanswer ${w[4]}\n" \
+    "${join}ask 8 13 ${w[4]} ${w[12]}\nanswer ${w[5]}\n" "${join}ask 8 13 ${w[5]} ${w[2]}\nanswer ${w[7]}\n" "${four}ask 8 13 ${w[4]} ${w[2]}\nanswer ${w[5]}\n" "${join}ask 8 1 2147483648\nanswer 98\n" "${join}ask 8 1 2147483651\nanswer 0\n" "${join}ask 8 16 ${w[4]} 1\nanswer ${w[5]}\n" "${join}answer ${w[4]}\n" \
+    "ask 9 15 ${w[3]} 128\nanswer ${w[13]}\n" "ask 9 15 ${w[3]} 256\nanswer ${w[13]}\n" "ask 9 15 ${w[3]} 0x41\nanswer ${w[13]}\n"; do
+    printf '%b' "$case" >"$sample"
+    [ -n "$(certified_calls "$sample" 1 "$none" 6162 6364 "$none" "$none")" ] || return 1
+  done
+  printf 'ask 5 0\nanswer x7a\nask 5 0\nanswer x79\n' >"$traced"
+  for case in ${w[14]} $((w[14] - (1 << 32))) $((w[13] + (1 << 32))); do
+    printf '%b' "ask 5 0\nanswer ${w[13]}\nask 8 13 ${w[13]} ${w[0]}\nanswer ${w[15]}\nask 5 0\nanswer $(printf '%u' "$case")\n" >"$sample"
+    found=0
+    certified_calls "$sample" 1 "$traced" 6162 6364 "$none" "$none" | cmp -s "$traced" - || found=1
+    [ "$found" = "$([ "$case" = "${w[14]}" ] && echo 0 || echo 1)" ] || return 1
+  done
+  for case in "${w[13]}" "${w[8]}" "${w[17]}"; do
+    printf '%b' "ask 5 0\nanswer ${w[13]}\nask 5 0\nanswer ${w[8]}\nask 4 13 $case ${w[3]}\nanswer $case\n" >"$sample"
+    found=0
+    certified_calls "$sample" 1 "$traced" 6162 6364 "$none" "$none" | cmp -s "$traced" - || found=1
+    [ "$found" = "$([ "$case" = "${w[17]}" ] && echo 1 || echo 0)" ] || return 1
+  done
+  printf '%b' "$join" >"$sample"
+  certified_calls "$sample" 1 "$none" 6162 6364 "$none" "$none" >"$sample.found"
+  same_requests 'join x6162 x63' "$sample.steps" && ! same_requests 'join x6162 x64' "$sample.steps" || return 1
+  printf 'ask 9 0\nanswer 5\n' >"$traced"
+  printf '%b' "${join}ask 8 0\nanswer 5\n" >"$sample"
+  certified_calls "$sample" 1 "$traced" 6162 6364 "$none" "$none" >"$sample.found"
+  same_requests 'join x6162 x63, call' "$sample.steps" || return 1
+  printf '%b' "ask 9 0\nanswer 5\nask 8 ${join#ask 9 }" >"$sample"
+  certified_calls "$sample" 1 "$traced" 6162 6364 "$none" "$none" >"$sample.found"
+  same_requests 'call, join x6162 x63' "$sample.steps"
+}
+
 # Checks the numbers of the errors, the trace of a function of the host that can fail and the
 # messages of a failed program.
 check_errors() {
@@ -980,7 +1191,7 @@ check_lists() {
     'ask 5 9\nanswer 2\nask 5 3\nanswer 2\nask 5 10 2\nanswer 0\nask 5 6 2\nanswer 0' 'ask 5 9\nanswer 2\nask 5 3\nanswer 2\nask 5 9\nanswer 3\nask 5 10 2\nanswer 0\nask 5 3\nanswer 2\nask 5 3\nanswer 3\nask 5 10 3\nanswer 0' \
     'ask 5 11 0 0\nanswer 0' 'ask 5 11 0 2\nanswer 0' 'ask 5 11 1 0\nanswer 0' \
     'ask 5 7 0 0 8\nanswer 0\nask 5 7 0 1 8\nanswer 0' 'ask 5 7 0 0 8\nanswer 0\nask 5 5 0 0\nanswer 8' 'ask 5 4 1 8\nanswer 0\nask 5 5 1 0\nanswer 8' 'ask 5 8 0 1\nanswer 0\nask 5 7 0 0 8\nanswer 0' 'ask 5 4 1 8\nanswer 0\nask 5 11 0 1\nanswer 0\nask 5 5 0 0\nanswer 8' 'ask 5 3\nanswer 2\nask 5 5 2 0\nanswer 0' \
-    'ask 5 3\nanswer 2\nask 5 11 0 2\nanswer 0\nask 5 11 1 2\nanswer 0' 'ask 5 11 0 1\nanswer 0\nask 5 6 1\nanswer 0' 'ask 5 11 0 1\nanswer 0\nask 5 4 1 2\nanswer 0' 'ask 5 12 0\nanswer 0' 'ask 5 6 0' 'ask 5 6 0\nask 5 6 0\nanswer 2' 'ask 5 6 0\nanswer 2 2'; do
+    'ask 5 3\nanswer 2\nask 5 11 0 2\nanswer 0\nask 5 11 1 2\nanswer 0' 'ask 5 11 0 1\nanswer 0\nask 5 6 1\nanswer 0' 'ask 5 11 0 1\nanswer 0\nask 5 4 1 2\nanswer 0' 'ask 5 15 0\nanswer 0' 'ask 5 6 0' 'ask 5 6 0\nask 5 6 0\nanswer 2' 'ask 5 6 0\nanswer 2 2'; do
     printf '%b\n' "$two$case" >"$sample"
     found=$(certified_lists "$sample" 0)
     [[ $found == *'the request for lists'* ]] || return 1
@@ -995,8 +1206,16 @@ if ! check_lists; then
   echo 'the check of lists is broken' >&2
   exit 1
 fi
+if ! check_long_calls; then
+  echo 'the check of long texts is broken' >&2
+  exit 1
+fi
 if ! check_kept_words; then
   echo 'the check of kept words is broken' >&2
+  exit 1
+fi
+if ! check_built_texts; then
+  echo 'the check of built texts is broken' >&2
   exit 1
 fi
 if ! check_errors; then
@@ -1004,5 +1223,5 @@ if ! check_errors; then
   exit 1
 fi
 
-{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo hosts && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
+{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo hosts && echo builds && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
 rm -r "$work"

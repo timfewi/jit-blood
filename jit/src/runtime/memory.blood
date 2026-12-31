@@ -91,11 +91,44 @@ const LIST_WORDS: u64 = 8
 /// A list of the program. `room` is the largest number of elements that it had.
 priv struct List { items: Vec<u64>, room: u64 }
 
+/// The bytes behind a range of text addresses that starts at `start` and has `room` for the bytes
+/// to come. The host answered them or the program `built` them. They never change, but the
+/// program can append others.
+priv struct Region { start: u64, room: u64, bytes: std.bytes.Bytes, built: bool }
+
+/// The most bytes in one text that a program built, and in all of them that are in use when the
+/// runtime searches for unused ones, 64 MiB. A region counts with `REGION_BYTES` for itself.
+const TEXT_LIMIT: u64 = 67_108_864
+const REGION_BYTES: u64 = 64
+/// Bytes of new regions between two searches for those that are out of use.
+const REGION_PAUSE: u64 = 4_194_304
+/// Free addresses in front of the next region below which the runtime moves on to others,
+/// 256 MiB. Between two searches a program needs less.
+const FEW_ADDRESSES: u64 = 268_435_456
+/// Bytes of texts that the runtime copies, searches or checks for one unit of fuel.
+pub const BYTES_PER_FUEL: u64 = 256
+
 /// Loaded code with its stack. Release it with `Loaded.release`.
 pub linear struct Loaded {
     priv texts: std.bytes.Bytes
-    /// Texts that the host answered during the current run.
-    priv answers: std.bytes.Bytes
+    /// The texts that the host answered and the program built during the current run. New ones
+    /// get the addresses from `region_end` to `region_limit`. The regions behind these come first,
+    /// then those in front of them, each in the order of their addresses.
+    priv regions: Vec<Region>
+    priv region_end: u64
+    priv region_limit: u64
+    /// Bytes of the regions that the program built.
+    priv built_bytes: u64
+    /// Bytes that the runtime copied for texts and searched for unused ones. The generated code
+    /// does not know them.
+    priv moved_units: u64
+    priv moved_bytes: u64
+    /// Bytes of regions since the last search for unused ones, and how many of them the next
+    /// search waits for, at least `region_pause`. With zero, tests search and take other
+    /// addresses at every request.
+    priv fresh_bytes: u64
+    priv search_after: u64
+    priv region_pause: u64
     /// The words that the program gave away, see `Parser.given`.
     priv registers: Vec<u64>
     /// The lists of the program by their numbers, and the words that they count for.
@@ -105,6 +138,8 @@ pub linear struct Loaded {
     priv exchanges: Vec<Exchange>
     /// Number of exchanges to keep.
     priv exchange_limit: u64
+    /// Bytes that a result may have.
+    priv result_limit: u64
     /// Whether the last run had more of them.
     priv is_truncated: bool
     priv parameters: Vec<Type>
@@ -126,21 +161,25 @@ pub linear struct Loaded {
 }
 
 /// `Failed` has the position of the error in `Image.error_types`. `OutOfMemory` is the end of a
-/// run whose lists need more than 64 MiB.
+/// run whose lists or built texts need more than 64 MiB.
 @derive(Copy, Eq)
 pub enum Outcome { Returned(u64), Failed(u64), Trapped(Trap), OutOfMemory }
 
-/// The lists of a run have no room left.
+/// The runtime ends a run instead of answering its request.
 @derive(Copy)
-priv struct NoRoom { }
+priv struct Halted { outcome: Outcome }
 
-/// `word` is what the machine code returned.
-pub struct Report { pub outcome: Outcome, pub fuel_left: u64, priv text: std.bytes.Bytes, priv word: u64, priv fields: Vec<u64> = [] }
+const NO_MEMORY: Halted = Halted { outcome: .OutOfMemory }
+
+/// `word` is what the machine code returned and `code_fuel` the fuel that it had left. The
+/// runtime takes the fuel for its own work with texts off that. If the run `is_stopped`, the
+/// machine code still waits for the answer to its last request.
+pub struct Report { pub outcome: Outcome, pub fuel_left: u64, priv text: std.bytes.Bytes, priv word: u64, priv code_fuel: u64, priv is_stopped: bool = false, priv fields: Vec<u64> = [] }
 
 /// The fields of the error that the function failed with, a `bool` as 0 or 1.
 pub fn Report.fields(report: Report) -> [u64] { report.fields.view_of() }
 
-/// The result of an entry function that returns a `[u8]`. It is empty in every other case.
+/// The result of an entry function that returns a `[u8]` or `str`. It is empty in every other case.
 pub fn Report.text(report: Report) -> [u8] { report.text.view_of() }
 
 /// The same text as a value of its own.
@@ -152,18 +191,23 @@ pub fn Report.into_text(move report: Report) -> Vec<u8> {
 /// Refused before the program starts.
 pub struct BadArguments { pub reason: str }
 
-/// The host gave an answer that the program cannot take, which ends the run. Lists that need too
-/// much memory end it with `Outcome.OutOfMemory` instead.
+/// The host gave an answer that the program cannot take, which ends the run. Lists and built
+/// texts that need too much memory end it with `Outcome.OutOfMemory` instead.
 pub struct BadAnswer { pub reason: str }
 
 /// A call that the host has to answer. `function` is the position in the list of host
 /// functions. A text in `arguments` is only a number of the machine, `text` has its bytes.
-pub struct Request { pub function: u64, pub arguments: Vec<u64>, pub fuel_left: u64, priv texts: Vec<[u8]> }
+/// `code_fuel` is the fuel left like in `Report`.
+pub struct Request { pub function: u64, pub arguments: Vec<u64>, pub fuel_left: u64, priv code_fuel: u64, priv texts: Vec<[u8]>, priv affordable: u64 = 0 }
+
+/// The longest `[u8]` or `str` answer that the program can pay for. A longer one ends the run.
+pub fn Request.affordable(request: Request) -> u64 { request.affordable }
 
 /// The bytes of argument `i`, or none if it is not a text.
 pub fn Request.text(request: Request, i: u64) -> [u8] { request.texts[i] }
 
-/// What a host function returns: nothing, a number (0 or 1 for a `bool`) or a `[u8]`. If it
+/// What a host function returns: nothing, a number (0 or 1 for a `bool`) or the bytes of a
+/// `[u8]` or `str`, for a `str` in UTF-8. If it
 /// fails, it answers with the position of the error in `HostFunction.errors` and its fields.
 pub enum Answer { Done, Number(u64), Text(Vec<u8>), Failed(u64, Vec<u64>) }
 
@@ -211,13 +255,22 @@ pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory
     }
     Loaded {
         texts: image.texts.clone()
-        answers: std.bytes.Bytes.new()
+        regions: []
+        region_end: ANSWERS
+        region_limit: TEXTS
+        built_bytes: 0
+        moved_units: 0
+        moved_bytes: 0
+        fresh_bytes: 0
+        search_after: REGION_PAUSE
+        region_pause: REGION_PAUSE
         registers: []
         lists: []
         list_words: 0
         most_list_words: 0
         exchanges: []
         exchange_limit: 0
+        result_limit: std.u64.MAX
         is_truncated: false
         parameters: image.parameters.clone()
         result: image.result
@@ -254,6 +307,11 @@ priv fn Type.holds(ty: Type, value: u64) -> bool {
 
 /// Keeps the exchanges of every run for `Loaded.exchanges`, unless there are more than `limit`.
 pub fn Loaded.record(mut loaded: Loaded, limit: u64) { loaded.exchange_limit = limit }
+
+/// Ends every run whose result is a text with more than `bytes` with the trap for fuel instead
+/// of a copy. So a program that answers another one makes no text that the other cannot pay
+/// for, see `Request.affordable`.
+pub fn Loaded.limit_result(mut loaded: Loaded, bytes: u64) { loaded.result_limit = bytes }
 
 /// The recorded exchanges of the last run for a certificate, or none if the run had more than
 /// the limit. A run that is refused before it starts leaves them as they are.
@@ -305,7 +363,14 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
     if !are_apart(address, context.len(), loaded.code, loaded.code_bytes) || !are_apart(address, context.len(), loaded.stack, loaded.stack_bytes) {
         fail BadArguments { reason: "the context overlaps the memory of the program" }
     }
-    loaded.answers.clear()
+    loaded.regions.clear()
+    loaded.region_end = ANSWERS
+    loaded.region_limit = TEXTS
+    loaded.built_bytes = 0
+    loaded.moved_units = 0
+    loaded.moved_bytes = 0
+    loaded.fresh_bytes = 0
+    loaded.search_after = loaded.region_pause
     loaded.registers = [0 for _ in 0..REGISTERS]
     loaded.lists.clear()
     loaded.list_words = 0
@@ -323,41 +388,114 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
         let records = loaded.exchanges.len() < loaded.exchange_limit
         if !records { loaded.is_truncated = true }
         if records { loaded.exchanges.push(Exchange { function, arguments: words.clone(), fuel_left: block.read_at(9), answer: .None }) }
+        loaded.charge(0) catch {
+            Halted { outcome } => return loaded.stopped(outcome)
+        }
         let word = if function == loaded.hosts.len() {
-            loaded.answers.byte(words[0] - ANSWERS).to_u64()
+            loaded.region_text(words[0], 1)[0].to_u64()
         } else if function == loaded.hosts.len() + 1 {
             loaded.registers[words[0]] = words[1]
             0
         } else if function == loaded.hosts.len() + 2 {
             loaded.registers[words[0]]
         } else if function > loaded.hosts.len() {
-            loaded.serve_list(function - loaded.hosts.len(), words) catch {
-                NoRoom { } => return Report { outcome: .OutOfMemory, fuel_left: block.read_at(9), text: std.bytes.Bytes.new(), word: 0 }
+            let request = function - loaded.hosts.len()
+            (if request >= TEXT_JOIN { loaded.extend_text(request, words, context)? } else { loaded.serve_list(request, words)? }) catch {
+                Halted { outcome } => return loaded.stopped(outcome)
             }
         } else {
             let texts: Vec<[u8]> = []
             for i in 0..words.len() {
                 texts.push(if loaded.hosts[function].parameters[i].is_text() { loaded.text_at(words[i], context) } else { "" })
             }
-            let value = answer(Request { function, arguments: move words, fuel_left: block.read_at(9), texts: move texts })?
-            loaded.accept(function, value)?
+            let value = answer(Request { function, arguments: move words, fuel_left: loaded.fuel_left(), code_fuel: block.read_at(9), texts: move texts, affordable: loaded.affordable(loaded.hosts[function].result) })?
+            loaded.accept(function, move value) catch {
+                Halted { outcome } => return loaded.stopped(outcome)
+                BadAnswer { reason } => fail BadAnswer { reason }
+            }
         }
         if records { loaded.exchanges[loaded.exchanges.len() - 1].answer = .Some(word) }
         block.write_at(12, word)
         let _ = Code.enter(loaded.stubs + RESUME_ENTRY, loaded.block, context)
     }
     let status = block.read_at(11)
-    let fuel_left = block.read_at(9)
+    let trapped = Trap.of_code(status)
+    if trapped != .Some(.Fuel) {
+        loaded.charge(0) catch {
+            Halted { outcome } => return loaded.cut_off(outcome)
+        }
+    }
+    let code_fuel = block.read_at(9)
+    let fuel_left = loaded.fuel_left()
     let text = std.bytes.Bytes.new()
-    if Trap.of_code(status) is .Some(trap) { return Report { outcome: .Trapped(trap), fuel_left, text: move text, word: 0 } }
+    if trapped is .Some(trap) { return Report { outcome: .Trapped(trap), fuel_left, text: move text, word: 0, code_fuel } }
     assert status == 0
     let word = block.read_at(12)
     for i in 0..loaded.raises.len() {
-        if word == loaded.raises[i] + 1 { return Report { outcome: .Failed(i), fuel_left, text: move text, word, fields: loaded.registers.slice(0, loaded.errors[i].fields.len()) } }
+        if word == loaded.raises[i] + 1 { return Report { outcome: .Failed(i), fuel_left, text: move text, word, code_fuel, fields: loaded.registers.slice(0, loaded.errors[i].fields.len()) } }
     }
     let value = if loaded.raises.is_empty() || loaded.result == .Unit { word } else { loaded.registers[0] }
-    if loaded.result == .Bytes { text.push_bytes(loaded.text_at(value, context)) }
-    Report { outcome: .Returned(value), fuel_left, text: move text, word }
+    if loaded.result.is_text() {
+        let (_, length) = unpacked(value)
+        if length > loaded.result_limit { return loaded.cut_off(.Trapped(.Fuel)) }
+        loaded.charge(length) catch {
+            Halted { outcome } => return loaded.cut_off(outcome)
+        }
+        text.push_bytes(loaded.text_at(value, context))
+    }
+    Report { outcome: .Returned(value), fuel_left: loaded.fuel_left(), text: move text, word, code_fuel }
+}
+
+/// The report of a run that the runtime ends at a request or behind the last one.
+priv fn Loaded.stopped(loaded: Loaded, outcome: Outcome) -> Report needs { std.Unsafe } {
+    let code_fuel = std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(9)
+    Report { outcome, fuel_left: loaded.fuel_left(), text: std.bytes.Bytes.new(), word: 0, code_fuel, is_stopped: true }
+}
+
+/// The same for a run that the runtime ends behind the last request. The checker accepts a
+/// record without an end only up to a request, so this one leaves out the last answer. There is
+/// no record if the program requested nothing.
+priv fn Loaded.cut_off(mut loaded: Loaded, outcome: Outcome) -> Report needs { std.Unsafe } {
+    if loaded.exchanges.is_empty() { loaded.is_truncated = true } else { loaded.exchanges[loaded.exchanges.len() - 1].answer = .None }
+    loaded.stopped(outcome)
+}
+
+/// The fuel of a waiting or finished program without the units for the work of the runtime.
+priv fn Loaded.fuel_left(loaded: Loaded) -> u64 needs { std.Unsafe } {
+    let left = std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(9)
+    left - std.num.min(left, loaded.moved_units)
+}
+
+/// Takes fuel for bytes that the runtime is about to copy, to search or to check. It also ends
+/// a run whose machine code has used the units that earlier bytes needed.
+priv fn Loaded.charge(mut loaded: Loaded, bytes: u64) needs { std.Unsafe } fails { Halted } {
+    let left = std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(9)
+    let moved = loaded.moved_bytes + bytes
+    if loaded.moved_units > left || moved / BYTES_PER_FUEL > left - loaded.moved_units {
+        loaded.moved_units = std.num.max(loaded.moved_units, left)
+        fail Halted { outcome: .Trapped(.Fuel) }
+    }
+    loaded.moved_units += moved / BYTES_PER_FUEL
+    loaded.moved_bytes = moved % BYTES_PER_FUEL
+}
+
+/// The longest text that the waiting program can pay for as an answer. The runtime checks a
+/// `str` before it keeps it. A long answer can also need a search.
+priv fn Loaded.affordable(loaded: Loaded, result: Type) -> u64 needs { std.Unsafe } {
+    let left = std.num.min(loaded.fuel_left(), TEXTS)
+    let rest = BYTES_PER_FUEL * (left + 1) - 1 - loaded.moved_bytes
+    let passes: u64 = if result == .Text { 2 } else { 1 }
+    let quiet = std.num.min(loaded.search_after - std.num.min(loaded.search_after, loaded.fresh_bytes), loaded.region_limit - loaded.region_end)
+    if rest / passes <= quiet { return rest / passes }
+    let cost = loaded.search_cost()
+    std.num.max(quiet, (rest - std.num.min(rest, cost)) / passes)
+}
+
+/// The bytes that a search reads: the regions and, each time that `region_at` halves them, a
+/// word of the stack of the waiting program or of the registers.
+priv fn Loaded.search_cost(loaded: Loaded) -> u64 needs { std.Unsafe } {
+    let bytes = loaded.block - std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(13) + 8 * REGISTERS
+    bytes * (65 - std.u64.leading_zeros(loaded.regions.len())) + REGION_BYTES * loaded.regions.len()
 }
 
 /// The arguments of a waiting program for a host function. Behind the functions of the host
@@ -370,7 +508,7 @@ priv fn Loaded.asked(loaded: Loaded, function: u64) -> Vec<u64> needs { std.Unsa
 }
 
 /// Answers a request for lists. The code of the program has checked the index of an element.
-priv fn Loaded.serve_list(mut loaded: Loaded, request: u64, words: [u64]) -> u64 fails { NoRoom } {
+priv fn Loaded.serve_list(mut loaded: Loaded, request: u64, words: [u64]) -> u64 fails { Halted } {
     if request == LIST_COUNT { return loaded.lists.len() }
     if request == LIST_LENGTH { return loaded.lists[words[0]].items.len() }
     if request == LIST_READ { return loaded.lists[words[0]].items[words[1]] }
@@ -401,8 +539,8 @@ priv fn Loaded.serve_list(mut loaded: Loaded, request: u64, words: [u64]) -> u64
 }
 
 /// Counts more words of lists if there is room for them.
-priv fn Loaded.reserve(mut loaded: Loaded, words: u64) fails { NoRoom } {
-    if loaded.list_words + words > LIST_LIMIT { fail NoRoom { } }
+priv fn Loaded.reserve(mut loaded: Loaded, words: u64) fails { Halted } {
+    if loaded.list_words + words > LIST_LIMIT { fail NO_MEMORY }
     loaded.list_words += words
     loaded.most_list_words = std.num.max(loaded.most_list_words, loaded.list_words)
 }
@@ -415,14 +553,310 @@ priv fn Loaded.text_at(loaded: Loaded, word: u64, context: [u8]) -> [u8] {
     let (address, length) = unpacked(word)
     if length == 0 { return "" }
     if address >= TEXTS { return loaded.texts.view_range(address - TEXTS, address - TEXTS + length) }
-    if address >= ANSWERS { return loaded.answers.view_range(address - ANSWERS, address - ANSWERS + length) }
+    if address >= ANSWERS { return loaded.region_text(address, length) }
     context[address..address + length]
+}
+
+/// Grows with the addresses in the order of the regions.
+priv fn Loaded.region_order(loaded: Loaded, address: u64) -> u64 {
+    if address >= loaded.region_limit { address - loaded.region_limit } else { address + TEXTS - loaded.region_limit }
+}
+
+/// The position of the region with an address, or the number of all regions if it is gone.
+priv fn Loaded.region_at(loaded: Loaded, address: u64) -> u64 {
+    let wanted = loaded.region_order(address)
+    let low: u64 = 0
+    let high = loaded.regions.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        if loaded.region_order(loaded.regions[middle].start) + loaded.regions[middle].room <= wanted { low = middle + 1 } else { high = middle }
+    }
+    if low < loaded.regions.len() && loaded.region_order(loaded.regions[low].start) <= wanted { low } else { loaded.regions.len() }
+}
+
+priv fn Loaded.region_text(loaded: Loaded, address: u64, length: u64) -> [u8] {
+    let i = loaded.region_at(address)
+    let from = address - loaded.regions[i].start
+    loaded.regions[i].bytes.view_range(from, from + length)
+}
+
+/// Answers a request for a text that starts like another one. If that one ends its region, the
+/// other bytes go behind it. A join with an empty text makes no new one, so it has no limit.
+priv fn Loaded.extend_text(mut loaded: Loaded, request: u64, words: [u64], context: [u8]) -> u64 needs { std.Unsafe } fails { Halted } {
+    let (address, length) = unpacked(words[0])
+    let tail = std.bytes.Bytes.new()
+    let more: u64 = 0
+    if request == TEXT_JOIN {
+        let (_, added) = unpacked(words[1])
+        if length == 0 { return words[1] }
+        if added == 0 { return words[0] }
+        more = added
+    } else {
+        if request == TEXT_NUMBER {
+            tail.push_u64(words[1])
+        } else {
+            assert words[1] < 128
+            tail.push_byte(words[1].to_u8())
+        }
+        more = tail.len()
+    }
+    let total = length + more
+    if total > TEXT_LIMIT { fail NO_MEMORY }
+    let (is_built, fits) = loaded.can_grow(address, length, more)
+    if fits { loaded.drop_unused(more, 0)? } else { loaded.drop_unused(total, total)? }
+    if fits {
+        let i = loaded.region_at(address)
+        let source: u64 = if request == TEXT_JOIN { words[1] >> 32 } else { 0 }
+        let is_inside = source >= loaded.regions[i].start && source < loaded.regions[i].start + loaded.regions[i].room
+        loaded.charge(if is_inside { 2 * more } else { more })?
+        if is_inside { tail.push_bytes(loaded.text_at(words[1], context)) }
+        let bytes = std.mem.replace(mut loaded.regions[i].bytes, std.bytes.Bytes.new())
+        if tail.is_empty() { bytes.push_bytes(loaded.text_at(words[1], context)) } else { bytes.push_bytes(tail.view_of()) }
+        loaded.regions[i].bytes = move bytes
+        loaded.fresh_bytes += more
+        loaded.built_bytes += more
+        return packed(address, total)
+    }
+    let left = loaded.region_limit - loaded.region_end
+    if total > left { fail NO_MEMORY }
+    loaded.charge(total)?
+    let room = std.num.min(std.num.min(left, TEXT_LIMIT), if is_built { 2 * total + 32 } else { total + 32 })
+    let bytes = std.bytes.Bytes.with_capacity(room)
+    bytes.push_bytes(loaded.text_at(words[0], context))
+    if tail.is_empty() { bytes.push_bytes(loaded.text_at(words[1], context)) } else { bytes.push_bytes(tail.view_of()) }
+    packed(loaded.add_region(move bytes, room, true), total)
+}
+
+/// Whether the program built the text with this place, and whether `more` bytes fit behind it.
+priv fn Loaded.can_grow(loaded: Loaded, address: u64, length: u64, more: u64) -> (bool, bool) {
+    if length == 0 || address < ANSWERS || address >= TEXTS { return (false, false) }
+    let i = loaded.region_at(address)
+    let size = loaded.regions[i].bytes.len()
+    let is_built = loaded.regions[i].built
+    (is_built, is_built && address + length == loaded.regions[i].start + size && size + more <= loaded.regions[i].room)
+}
+
+/// Keeps a text at new addresses and returns the first one.
+priv fn Loaded.add_region(mut loaded: Loaded, move bytes: std.bytes.Bytes, room: u64, built: bool) -> u64 {
+    let start = loaded.region_end
+    let size = bytes.len() + REGION_BYTES
+    loaded.fresh_bytes += size
+    if built { loaded.built_bytes += size }
+    loaded.region_end += room
+    loaded.regions.push(Region { start, room, bytes: move bytes, built })
+    start
+}
+
+/// Drops the regions that the waiting program cannot reach if a search is due in front of
+/// `bytes` more or if there are no `addresses` for a new region. Every value that the program
+/// still needs is a word of its stack, a register or an element of a list. Only `u64`, `u8` and
+/// `bool` can be elements, so no list holds a text. A word that only looks like the address of a
+/// text keeps a region as well. The next search waits until the program has made as many bytes
+/// as this one read, or needs addresses.
+priv fn Loaded.drop_unused(mut loaded: Loaded, bytes: u64, addresses: u64) needs { std.Unsafe } fails { Halted } {
+    let is_full = addresses > loaded.region_limit - loaded.region_end
+    if loaded.fresh_bytes + bytes <= loaded.search_after && !is_full && loaded.region_pause > 0 { return }
+    let from = std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(13)
+    let stack = std.ffi.MutPtr.from_raw<u64>(from)
+    let words = (loaded.block - from) / 8
+    let searched = loaded.search_cost()
+    loaded.charge(searched)?
+    let used = [false for _ in loaded.regions]
+    for i in 0..words { loaded.mark_region(stack.read_at(i), mut used) }
+    for word in loaded.registers { loaded.mark_region(word, mut used) }
+    let kept: u64 = 0
+    for i in 0..used.len() {
+        if used[i] {
+            loaded.regions.swap(kept, i)
+            kept += 1
+        } else if loaded.regions[i].built {
+            loaded.built_bytes -= loaded.regions[i].bytes.len() + REGION_BYTES
+        }
+    }
+    loaded.regions.truncate(kept)
+    loaded.fresh_bytes = 0
+    loaded.search_after = std.num.max(loaded.region_pause, std.num.min(searched, TEXT_LIMIT))
+    if loaded.region_limit - loaded.region_end < FEW_ADDRESSES + addresses || loaded.region_pause == 0 { loaded.move_regions() }
+    if loaded.built_bytes > TEXT_LIMIT { fail NO_MEMORY }
+}
+
+/// Gives new regions the largest range of addresses that none of the others has.
+priv fn Loaded.move_regions(mut loaded: Loaded) {
+    loaded.regions.sort_by_key { kept => kept.start }
+    let most: u64 = 0
+    let from = ANSWERS
+    for i in 0..=loaded.regions.len() {
+        let to = if i < loaded.regions.len() { loaded.regions[i].start } else { TEXTS }
+        if to - from > most {
+            most = to - from
+            loaded.region_end = from
+            loaded.region_limit = to
+        }
+        if i < loaded.regions.len() { from = to + loaded.regions[i].room }
+    }
+    let limit = loaded.region_limit
+    loaded.regions.sort_by_key { kept => (kept.start < limit, kept.start) }
+}
+
+/// Marks the region of a word that is a text or the address of a byte.
+priv fn Loaded.mark_region(loaded: Loaded, word: u64, mut used: Vec<bool>) {
+    let (high, low) = unpacked(word)
+    let address = if high == 0 { low } else { high }
+    if address < ANSWERS || address >= TEXTS { return }
+    let i = loaded.region_at(address)
+    if i < used.len() { used[i] = true }
+}
+
+test "a search keeps the texts of both ends of the stack and of the registers" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower("fn main() -> u64 { 1 }")?.image("main")?, 5, 1_048_576)?
+            defer release(move loaded)?
+            loaded.region_pause = 0
+            let starts = [loaded.add_region(std.bytes.Bytes.with_capacity(0), 10, i != 3) for i in 0..8]
+            for i in 0..8 { loaded.regions[i].bytes.push_str("$i") }
+            let from = loaded.block - 24
+            std.ffi.MutPtr.from_raw<u64>(loaded.block).write_at(13, from)
+            std.ffi.MutPtr.from_raw<u64>(loaded.block).write_at(9, 1000)
+            let stack = std.ffi.MutPtr.from_raw<u64>(from)
+            stack.write_at(0, packed(starts[1], 1))
+            stack.write_at(1, starts[3])
+            stack.write_at(2, packed(starts[4] + 9, 0))
+            loaded.registers = [0 for _ in 0..16]
+            loaded.registers[0] = packed(starts[6], 1)
+            loaded.registers[15] = starts[7] + 9
+            loaded.built_bytes = 1000
+            loaded.drop_unused(0, 0)?
+            assert [kept.start for kept in loaded.regions] == [starts[1], starts[3], starts[4], starts[6], starts[7]]
+            assert loaded.region_text(starts[4], 1) == b"4" && loaded.region_text(starts[7], 1) == b"7"
+            assert loaded.built_bytes == 1000 - 3 * (REGION_BYTES + 1)
+            assert loaded.region_at(starts[0]) == 5 && loaded.region_at(starts[5] + 9) == 5 && loaded.region_at(starts[6]) == 3
+            assert loaded.moved_units * BYTES_PER_FUEL + loaded.moved_bytes == (24 + 128) * 5 + 8 * REGION_BYTES
+            loaded.registers[0] = 0
+            std.ffi.MutPtr.from_raw<u64>(loaded.block).write_at(9, 3)
+            let is_searched = try {
+                loaded.drop_unused(0, 0)?
+                true
+            } catch { Halted { outcome } => outcome != .Trapped(.Fuel) }
+            assert !is_searched && loaded.regions.len() == 5
+        }
+    }
+}
+
+/// Drops all regions but those at the addresses `kept` and adds one with a letter and `room` MiB.
+priv fn Loaded.renewed(mut loaded: Loaded, kept: [u64], letter: str, room: u64) -> u64 needs { std.Unsafe } fails { Halted } {
+    loaded.registers = [if i < kept.len() { kept[i] } else { 0 } for i in 0..16]
+    loaded.drop_unused(0, 0)?
+    assert loaded.regions.len() == kept.len()
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(letter)
+    loaded.add_region(move bytes, room * 1_048_576, true)
+}
+
+test "earlier bytes only reduce what the program can pay for by their cost" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower("fn main() -> u64 { 1 }")?.image("main")?, 5, 1_048_576)?
+            defer release(move loaded)?
+            loaded.region_end = ANSWERS
+            loaded.region_limit = TEXTS
+            loaded.search_after = REGION_PAUSE
+            std.ffi.MutPtr.from_raw<u64>(loaded.block).write_at(13, loaded.block)
+            for units in [0u64, 4_294_967_296, 1_000_000_000_000] {
+                loaded.moved_units = units
+                loaded.moved_bytes = 5
+                std.ffi.MutPtr.from_raw<u64>(loaded.block).write_at(9, units + 2)
+                assert loaded.affordable(.Bytes) == 762 && loaded.affordable(.Text) == 381
+                std.ffi.MutPtr.from_raw<u64>(loaded.block).write_at(9, std.u64.MAX)
+                assert loaded.affordable(.Bytes) >= TEXTS && loaded.affordable(.Text) >= TEXTS
+            }
+            loaded.moved_units = std.u64.MAX - 1
+            loaded.moved_bytes = 5
+            assert loaded.affordable(.Bytes) == 506 && loaded.fuel_left() == 1
+            let ended = false
+            loaded.charge(506) catch { Halted { .. } => { ended = true } }
+            assert !ended
+            assert loaded.moved_units == std.u64.MAX && loaded.moved_bytes == 255 && loaded.fuel_left() == 0
+            loaded.charge(1) catch { Halted { .. } => { ended = true } }
+            assert ended && loaded.fuel_left() == 0
+        }
+    }
+}
+
+test "an answer without a free range of addresses ends the run for lack of memory" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let hosts: Vec<HostFunction> = [HostFunction { name: "give", parameters: [], result: .Bytes }]
+            let loaded = load(lower_with("fn main() -> u64 { give().len() }", hosts)?.image("main")?, 5, 1_048_576)?
+            defer release(move loaded)?
+            std.ffi.MutPtr.from_raw<u64>(loaded.block).write_at(9, 1_000_000)
+            std.ffi.MutPtr.from_raw<u64>(loaded.block).write_at(13, loaded.block)
+            loaded.region_end = ANSWERS
+            loaded.region_limit = TEXTS
+            loaded.search_after = REGION_PAUSE
+            loaded.registers = [0 for _ in 0..REGISTERS]
+            loaded.registers[0] = packed(loaded.add_region(std.bytes.Bytes.zeroed(8), TEXTS - ANSWERS - 2, false), 8)
+            assert loaded.accept_result(0, .Text([1, 2]))? == packed(TEXTS - 2, 2)
+            loaded.registers[1] = packed(TEXTS - 2, 2)
+            let ending: Option<Outcome> = .None
+            let _ = loaded.accept_result(0, .Text([3])) catch {
+                Halted { outcome } => {
+                    ending = .Some(outcome)
+                    0u64
+                }
+                _ => ?
+            }
+            assert ending == .Some(.OutOfMemory)
+            loaded.registers[1] = 0
+            assert loaded.accept_result(0, .Text([4]))? == packed(TEXTS - 2, 1)
+        }
+    }
+}
+
+test "new regions take the addresses of dropped ones and leave the others alone" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower("fn main() -> u64 { 1 }")?.image("main")?, 5, 1_048_576)?
+            defer release(move loaded)?
+            loaded.region_pause = 0
+            std.ffi.MutPtr.from_raw<u64>(loaded.block).write_at(13, loaded.block)
+            std.ffi.MutPtr.from_raw<u64>(loaded.block).write_at(9, 1000)
+            let megabytes = [0u64, 700, 1400, 0, 500, 600, 0, 300]
+            let at = [ANSWERS + 1_048_576 * start for start in megabytes]
+            assert loaded.renewed([], "a", 700)? == at[0]
+            assert loaded.renewed([at[0]], "b", 700)? == at[1]
+            assert loaded.renewed([at[0], at[1]], "c", 500)? == at[2]
+            assert loaded.renewed([at[1], at[2]], "d", 500)? == at[3]
+            assert loaded.region_text(at[1], 1) == b"b" && loaded.region_text(at[2], 1) == b"c" && loaded.region_text(at[3], 1) == b"d"
+            assert loaded.renewed([at[1], at[2], at[3]], "e", 100)? == at[4]
+            assert loaded.region_at(at[2] - 1) == loaded.region_at(at[1]) && loaded.region_at(at[4] - 1) == loaded.region_at(at[3])
+            assert loaded.region_at(at[5]) == 4 && loaded.region_at(at[1] - 1) == 4 && loaded.region_at(TEXTS - 1) == 4
+            assert loaded.renewed([at[2], at[4]], "f", 700)? == at[5]
+            assert loaded.region_text(at[2], 1) == b"c" && loaded.region_text(at[4], 1) == b"e" && loaded.region_text(at[5], 1) == b"f"
+            assert loaded.renewed([at[2], at[4], at[5]], "g", 300)? == at[6]
+            assert loaded.region_text(at[4], 1) == b"e" && loaded.region_text(at[6], 1) == b"g" && loaded.region_at(at[4] - 1) == 4
+            assert loaded.renewed([at[6]], "h", 1747)? == at[7]
+            assert loaded.region_text(at[6], 1) == b"g" && loaded.region_text(at[7], 1) == b"h"
+            assert loaded.region_end == TEXTS && loaded.renewed([at[7]], "i", 300)? == at[6]
+            assert loaded.renewed([at[6], at[7]], "j", 0)? == at[7]
+            loaded.region_pause = REGION_PAUSE
+            loaded.search_after = REGION_PAUSE
+            loaded.region_limit = loaded.region_end + 5
+            loaded.registers = [0 for _ in 0..16]
+            loaded.drop_unused(5, 5)?
+            assert loaded.regions.len() == 3
+            loaded.drop_unused(6, 0)?
+            assert loaded.regions.len() == 3
+            loaded.drop_unused(6, 6)?
+            assert loaded.regions.is_empty() && loaded.region_end == ANSWERS && loaded.region_limit == TEXTS
+        }
+    }
 }
 
 /// The word for an answer of the host. A function that can fail has the same form as one of the
 /// program: the word is zero for a result, which goes to the first register, or the number of
 /// the error, whose fields go to the registers.
-priv fn Loaded.accept(mut loaded: Loaded, function: u64, answer: Answer) -> u64 fails { BadAnswer } {
+priv fn Loaded.accept(mut loaded: Loaded, function: u64, move answer: Answer) -> u64 needs { std.Unsafe } fails { BadAnswer, Halted } {
     if answer is .Failed(error, fields) {
         if error >= loaded.hosts[function].errors.len() { fail BadAnswer { reason: "`${loaded.hosts[function].name}` cannot fail with an error number $error" } }
         let types = loaded.hosts[function].errors[error].types.clone()
@@ -432,23 +866,36 @@ priv fn Loaded.accept(mut loaded: Loaded, function: u64, answer: Answer) -> u64 
         for i in 0..fields.len() { loaded.registers[i] = fields[i] }
         return loaded.host_raises[function][error] + 1
     }
-    let word = loaded.accept_result(function, answer)?
+    let word = loaded.accept_result(function, move answer)?
     if loaded.host_raises[function].is_empty() { return word }
     loaded.registers[0] = word
     0
 }
 
-/// The word for a result. A text is kept until the end of the run.
-priv fn Loaded.accept_result(mut loaded: Loaded, function: u64, answer: Answer) -> u64 fails { BadAnswer } {
+/// The word for a result. A text is kept as long as the program can reach it, but without a
+/// much larger buffer around it.
+priv fn Loaded.accept_result(mut loaded: Loaded, function: u64, move answer: Answer) -> u64 needs { std.Unsafe } fails { BadAnswer, Halted } {
     let result = loaded.hosts[function].result
     match answer {
         .Done => if result == .Unit { return 0 }
-        .Number(value) => if result != .Unit && result != .Bytes && result.holds(value) { return value }
-        .Text(text) => if result == .Bytes {
-            let start = loaded.answers.len()
-            if text.len() > TEXTS - ANSWERS - start { fail BadAnswer { reason: "the answers of the host exceed 2047 MiB" } }
-            loaded.answers.push_bytes(text)
-            return packed(ANSWERS + start, text.len())
+        .Number(value) => if result != .Unit && !result.is_text() && result.holds(value) { return value }
+        .Text(text) => if result.is_text() {
+            let length = text.len()
+            if length == 0 { return packed(loaded.region_end, 0) }
+            if result == .Text {
+                loaded.charge(length)?
+                if !std.bytes.is_valid_utf8(text) { fail BadAnswer { reason: "the answer of `${loaded.hosts[function].name}` is not valid UTF-8" } }
+            }
+            loaded.drop_unused(length, length)?
+            if length > loaded.region_limit - loaded.region_end { fail NO_MEMORY }
+            loaded.charge(length)?
+            let kept = std.bytes.Bytes.from_vec(move text)
+            if kept.cap() > 2 * length + REGION_BYTES {
+                let exact = std.bytes.Bytes.with_capacity(length)
+                exact.push_bytes(kept)
+                kept = move exact
+            }
+            return packed(loaded.add_region(move kept, length, false), length)
         }
         .Failed(_, _) => {}
     }

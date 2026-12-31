@@ -113,8 +113,354 @@ test "answers of a run follow each other and end with it" {
                     .Text([if count == n { 'a' } else { 'b' } for _ in 0..count])
                 }?
                 assert end.text() == std.bytes.of_str("b".repeat(n + 1))
-                assert loaded.answers.len() == 2 * n + 1
+                assert loaded.region_end == ANSWERS + 2 * n + 1
             }
+        }
+    }
+}
+
+/// A program that builds texts from the bytes `d` and the number `n`. A `[u8]` variable, a loop
+/// over a text and the frames of waiting calls hold some of them while others are made.
+const BUILDER: str = """
+    fn word(n: u64) -> str {
+        let s = "w"
+        for i in 0..n % 5 { s.push("$$i-") }
+        s
+    }
+    fn deep(n: u64, held: str) -> str {
+        if n == 0 { return "$$held." }
+        let below = deep(n - 1, "$$held$${n % 10}")
+        "$${word(n)}$$below"
+    }
+    fn rest(d: [u8]) -> [u8] { d[1..] }
+    fn main(d: [u8], n: u64) -> str {
+        let out = d.to_str() ?? "?"
+        let first = "$${word(n)}!"
+        let shown: [u8] = first
+        let same: u64 = 0
+        for b in rest(shown) {
+            let t = "$$b,$${word(b.to_u64())}"
+            if t.len() > 3 { same += 1 }
+        }
+        for i in 0..n {
+            let old = out.clone()
+            out.push("$${out.len()}")
+            out.push_byte(';')
+            out.push_u64(i)
+            if i % 3 == 0 { out = "$$i:$$old" }
+            if i % 7 == 6 { out.clear() }
+        }
+        for b in shown { out.push(if b == '!' { "end" } else { "." }) }
+        "$$out|$$same|$${deep(n, "x")}|$${n > 3}"
+    }
+
+    """
+
+/// What `BUILDER` returns, built without the JIT.
+priv fn built(d: str, n: u64) -> str {
+    let word = "w"
+    for i in 0..n % 5 { word.push("$i-") }
+    let out = d.clone()
+    for i in 0..n {
+        let old = out.clone()
+        out.push("${out.len()};$i")
+        if i % 3 == 0 { out = "$i:$old" }
+        if i % 7 == 6 { out.clear() }
+    }
+    for _ in 0..word.len() { out.push(".") }
+    out.push("end|${word.len()}|")
+    let held = "x"
+    let i = n
+    while i > 0 {
+        out.push("w")
+        for k in 0..i % 5 { out.push("$k-") }
+        held.push("${i % 10}")
+        i -= 1
+    }
+    out.push("$held.|${n > 3}")
+    out
+}
+
+test "programs build texts that outlive every search for unused ones" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(BUILDER)?.image("main")?, 60, STACK_LIMIT)?
+            defer release(move loaded)?
+            for pause in [REGION_PAUSE, 0, 1, 100, 5000] {
+                loaded.region_pause = pause
+                for n in [0u64, 1, 2, 3, 6, 7, 8, 30, 50] {
+                    let end = loaded.run([n], "ab\u{e9}", 1_000_000)?
+                    assert end.text() == std.bytes.of_str(built("ab\u{e9}", n))
+                }
+            }
+            assert loaded.regions.len() < 200
+        }
+    }
+}
+
+test "a text grows in its place only if nothing follows it there" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(n: u64) -> str {\n    let s = \"base$$n\"\n    let left = s.clone()\n    let right = s.clone()\n    left.push(\"-left\")\n    s.push(\"-middle\")\n    right.push(s)\n    left.push(\"!\")\n    \"$$s $$left $$right\"\n}"
+            let loaded = load(lower(source)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([7], "", FUEL)?.text() == b"base7-middle base7-left! base7base7-middle"
+            assert [kept.bytes.len() for kept in loaded.regions] == [11, 42, 17]
+        }
+    }
+}
+
+test "texts out of use make room for others" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(d: [u8], n: u64, keep: u64) -> u64 {\n    let part = d.to_str() ?? return 0\n    let all = \"\"\n    let sum: u64 = 0\n    for i in 0..n {\n        let t = \"$$i$$part\"\n        sum += t.len()\n        if i < keep { all.push(t) }\n    }\n    sum + all.len()\n}"
+            let loaded = load(lower(source)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let context = std.bytes.Bytes.zeroed(1_000_000)
+            assert loaded.run([1000, 0], context, 100_000_000)?.outcome == .Returned(1_000_002_890)
+            assert loaded.built_bytes < 2 * REGION_PAUSE && loaded.regions.len() < 10
+            assert loaded.run([100, 60], context, 100_000_000)?.outcome == .Returned(160_000_300)
+            assert loaded.run([100, 70], context, 100_000_000)?.outcome == .OutOfMemory
+            assert loaded.run([3000, 0], context, 100_000_000)?.outcome == .Returned(3_000_010_890)
+            assert loaded.run([1, 1], context, 100_000_000)?.outcome == .Returned(2_000_002)
+        }
+    }
+}
+
+test "bytes that the runtime copies for texts cost fuel as well" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(d: [u8], n: u64) -> u64 {\n    let s = d.to_str() ?? return 0\n    let total: u64 = 0\n    for i in 0..n {\n        let t = \"$$s.\"\n        total += t.len()\n    }\n    let out = \"\"\n    out.push(s)\n    out.push(\"!\")\n    total + out.len()\n}"
+            let loaded = load(lower(source)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let context = std.bytes.Bytes.zeroed(64_000)
+            let end = loaded.run([50], context, 1_000_000)?
+            assert end.outcome == .Returned(3_264_051) && loaded.moved_units * BYTES_PER_FUEL + loaded.moved_bytes == 3_264_051
+            assert end.fuel_left + 12_750 == end.code_fuel && !end.is_stopped
+            let needed = 1_000_000 - end.fuel_left
+            let exact = loaded.run([50], context, needed)?
+            assert exact.outcome == .Returned(3_264_051) && exact.fuel_left == 0 && exact.code_fuel == 12_750
+            let short = loaded.run([50], context, needed - 6_000)?
+            assert short.outcome == .Trapped(.Fuel) && short.fuel_left == 0 && short.code_fuel > 0 && short.is_stopped
+            let first = loaded.run([50], context, needed - 12_750)?
+            assert first.outcome == .Trapped(.Fuel) && first.is_stopped && loaded.regions.is_empty()
+        }
+    }
+}
+
+test "a text that is appended to itself in its place is copied twice" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn main(d: [u8]) -> u64 {\n    let s = d.to_str() ?? return 0\n    for _ in 0..4 { s.push(s.clone()) }\n    s.len()\n}"
+            let loaded = load(lower(source)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([], "0123456789abcdef", FUEL)?.outcome == .Returned(256)
+            assert [kept.bytes.len() for kept in loaded.regions] == [64, 256] && loaded.moved_units * BYTES_PER_FUEL + loaded.moved_bytes == 32 + 2 * 32 + 128 + 2 * 128
+            assert [kept.bytes.cap() >= kept.room && kept.room >= 2 * 32 for kept in loaded.regions] == [true, true]
+        }
+    }
+}
+
+test "the machine code cannot spend the fuel for copied bytes" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let hosts: Vec<HostFunction> = [HostFunction { name: "give", parameters: [], result: .Bytes }, HostFunction { name: "count", parameters: [.U64], result: .U64 }]
+            let counts = "fn main() -> u64 {\n    let sum: u64 = 0\n    for i in 0..give().len() { sum += 1 }\n   "
+            let cases = [("fn main() -> u64 { count(give().len()) }", Outcome.Returned(512)), ("$counts sum\n}", .Returned(512)), ("$counts 1 / (sum - 512)\n}", .Trapped(.DivisionByZero))]
+            for case in cases {
+                let (source, expected) = case
+                let loaded = load(lower_with(source, hosts)?.image("main")?, 5, STACK_LIMIT)?
+                defer release(move loaded)?
+                loaded.record(10)
+                let needed: u64 = 10_000
+                for missing in [0u64, 0, 1] {
+                    let calls: u64 = 0
+                    let end = loaded.run_with([], "", needed - missing) { request =>
+                        calls += 1
+                        if request.function == 1 { .Number(request.arguments[0]) } else { .Text(['g' for _ in 0..512]) }
+                    }?
+                    let .Some(exchanges) = loaded.exchanges() else { fail std.NotFound { } }
+                    let is_answered = exchanges[exchanges.len() - 1].answer is .Some(_)
+                    if missing == 0 {
+                        assert end.outcome == expected && !end.is_stopped && end.code_fuel == end.fuel_left + 2 && is_answered
+                        needed -= end.fuel_left
+                    } else {
+                        assert end.outcome == .Trapped(.Fuel) && end.is_stopped && end.fuel_left == 0 && !is_answered && calls == 1
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "small additions to a long text do not search a deep stack each time" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn deep(n: u64, d: [u8]) -> u64 {\n    if n > 0 { return deep(n - 1, d) + 1 }\n    let s = d.to_str() ?? return 0\n    let t = \"$$s$$s\"\n    for i in 0..5000 { t.push_byte('x') }\n    t.len()\n}\nfn main(d: [u8], n: u64) -> u64 { deep(n, d) }"
+            let loaded = load(lower(source)?.image("main")?, 100_002, STACK_LIMIT)?
+            defer release(move loaded)?
+            let context = std.bytes.Bytes.zeroed(3_000_000)
+            assert loaded.run([100_000], context, 100_000_000)?.outcome == .Returned(6_105_000)
+            assert loaded.moved_units > 9_000_000 / BYTES_PER_FUEL && loaded.moved_units < 60_000_000 / BYTES_PER_FUEL
+        }
+    }
+}
+
+test "texts in use end a run whenever a search finds too many" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let hosts: Vec<HostFunction> = [HostFunction { name: "give", parameters: [], result: .Bytes }]
+            let source = "fn main(d: [u8], n: u64) -> u64 {\n    let s = d.to_str() ?? return 0\n    let a = \"$$s.\"\n    let b = if n > 0 { \"$$s,\" } else { \"\" }\n    let c = give()\n    a.len() + b.len() + c.len()\n}"
+            let loaded = load(lower_with(source, hosts)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let context = std.bytes.Bytes.zeroed(40_000_000)
+            for n in 0..2 {
+                let end = loaded.run_with([n], context, 1_000_000_000) { _ => .Text(['g' for _ in 0..5_000_000]) }?
+                assert end.outcome == if n == 0 { Outcome.Returned(45_000_001) } else { Outcome.OutOfMemory }
+            }
+        }
+    }
+}
+
+test "a result beyond the limit is not copied and ends the record at a request" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let hosts: Vec<HostFunction> = [HostFunction { name: "count", parameters: [], result: .U64 }]
+            for calls in 0..3u64 {
+                let source = "fn main(d: [u8]) -> [u8] {\n${"    let _ = count()\n".repeat(calls)}    d\n}"
+                let loaded = load(lower_with(source, hosts)?.image("main")?, 5, STACK_LIMIT)?
+                defer release(move loaded)?
+                loaded.limit_result(3)
+                loaded.record(10)
+                assert loaded.run_with([], "abc", FUEL) { _ => .Number(1) }?.text() == b"abc"
+                let is_known = if loaded.exchanges() is .Some(known) { known.len() == calls } else { false }
+                assert is_known
+                let end = loaded.run_with([], "abcd", FUEL) { _ => .Number(1) }?
+                assert end.outcome == .Trapped(.Fuel) && end.is_stopped && end.text().is_empty()
+                let answered = if loaded.exchanges() is .Some(known) { [exchange.answer.is_some() for exchange in known] } else { [] }
+                assert loaded.exchanges().is_none() == (calls == 0) && answered == [i + 1 < calls for i in 0..calls]
+            }
+        }
+    }
+}
+
+test "a returned text costs fuel before it is copied" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let sources = ["fn main(d: [u8]) -> [u8] { d }", "fn main(d: str) -> str { d.clone() }", "fn main(d: str) -> str { \"$${d}\" }", "fn main(d: str) -> str { let s = d.clone(); s.push(\"!\"); s }"]
+            for i in 0..sources.len() {
+                let loaded = load(lower(sources[i])?.image("main")?, 5, STACK_LIMIT)?
+                defer release(move loaded)?
+                loaded.record(10)
+                for size in [255u64, 256, 65_536] {
+                    let context = std.bytes.Bytes.zeroed(size)
+                    let end = loaded.run([], context, FUEL)?
+                    let added: u64 = if i == 3 { 1 } else { 0 }
+                    let copied = size + added + if i == 3 { size + added } else { 0 }
+                    assert end.text().len() == size + added
+                    assert end.code_fuel - end.fuel_left == copied / BYTES_PER_FUEL
+                    let needed = FUEL - end.fuel_left
+                    assert loaded.run([], context, needed)?.text().len() == size + added
+                    if copied < BYTES_PER_FUEL { continue }
+                    let short = loaded.run([], context, needed - 1)?
+                    assert short.outcome == .Trapped(.Fuel) && short.is_stopped && short.text().is_empty() && short.fuel_left == 0
+                    assert loaded.exchanges().is_none() == (i != 3)
+                }
+            }
+        }
+    }
+}
+
+test "the program can pay for an affordable answer and for no longer one" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for result in [Type.Bytes, .Text] {
+                let hosts: Vec<HostFunction> = [HostFunction { name: "first", parameters: [], result: .Bytes }, HostFunction { name: "give", parameters: [], result }]
+                let loaded = load(lower_with("fn main() -> u64 { first().len() + give().len() }", hosts)?.image("main")?, 5, STACK_LIMIT)?
+                defer release(move loaded)?
+                for fuel in [4u64, 5, 9, 16_380, 16_390, 20_000, 40_000] {
+                    for first in [0u64, 1, 255, 256, 300] {
+                        let most: u64 = 0
+                        for more in 0..2u64 {
+                            let end = loaded.run_with([], "", fuel) { request =>
+                                if request.function == 1 { most = request.affordable() }
+                                .Text(Vec.filled(if request.function == 1 { most + more } else { first }, 'g'))
+                            }?
+                            assert end.outcome == if more == 0 { Outcome.Returned(first + most) } else { Outcome.Trapped(.Fuel) }
+                        }
+                        assert most + 1 >= 256 * (fuel - 4) / 2
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "answers of the host cost fuel for their bytes" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let hosts: Vec<HostFunction> = [HostFunction { name: "give", parameters: [], result: .Bytes }]
+            let source = "fn main(n: u64) -> u64 {\n    let sum: u64 = 0\n    for i in 0..n { sum += give().len() }\n    sum\n}"
+            let loaded = load(lower_with(source, hosts)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let end = loaded.run_with([10], "", 10_000) { _ => .Text(['g' for _ in 0..25_600]) }?
+            assert end.outcome == .Returned(256_000) && end.fuel_left + 1000 == end.code_fuel
+            let short = loaded.run_with([1000], "", 10_000) { _ => .Text(['g' for _ in 0..25_600]) }?
+            assert short.outcome == .Trapped(.Fuel) && short.is_stopped && loaded.moved_units <= 10_000
+        }
+    }
+}
+
+test "the runtime does not keep the free space of an answer" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let hosts: Vec<HostFunction> = [HostFunction { name: "give", parameters: [.U64], result: .Bytes }]
+            let source = "fn main(n: u64) -> u64 {\n    let sum: u64 = 0\n    for i in 0..n { sum += give(i).count_byte('g') }\n    sum\n}"
+            let loaded = load(lower_with(source, hosts)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let end = loaded.run_with([200], "", FUEL) { request =>
+                let text: Vec<u8> = Vec.with_capacity(if request.arguments[0] % 2 == 0 { 1_048_576 } else { 300 })
+                for _ in 0..=request.arguments[0] { text.push('g') }
+                .Text(move text)
+            }?
+            assert end.outcome == .Returned(20_100) && loaded.regions.len() == 200
+            for kept in loaded.regions { assert kept.bytes.cap() <= 2 * kept.bytes.len() + 300 }
+        }
+    }
+}
+
+test "a `bool` in the only string of a program has its word" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let source = "fn read(d: [u8], t: [u8]) -> u8 { t[d.len()] }\nfn main(d: [u8], n: u64) -> u8 { read(d, \"$${n > 1}\") }"
+            assert report(source, [1], "", FUEL, 5)?.outcome == .Returned(102) && report(source, [2], "", FUEL, 5)?.outcome == .Returned(116)
+            assert report(source, [1], "abcd", FUEL, 5)?.outcome == .Returned(101) && report(source, [2], "abcd", FUEL, 5)?.outcome == .Trapped(.Bounds)
+        }
+    }
+}
+
+test "answers of the host out of use are dropped as well" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let hosts: Vec<HostFunction> = [HostFunction { name: "give", parameters: [.U64], result: .Bytes }, HostFunction { name: "name", parameters: [.U64], result: .Text }]
+            let source = "fn main(n: u64) -> str {\n    let first = give(3)\n    let sum: u64 = 0\n    for i in 0..n {\n        let a = give(1000000)\n        let s = name(i)\n        if a[i] == 'g' && s == \"n$$i\" { sum += 1 }\n    }\n    \"$$sum$${name(n)}$${first.len()}$${first[2]}\"\n}"
+            let loaded = load(lower_with(source, hosts)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let end = loaded.run_with([100], "", 1_000_000) { request =>
+                if request.function == 1 { return .Text(std.bytes.of_str("n${request.arguments[0]}")) }
+                .Text(['g' for _ in 0..request.arguments[0]])
+            }?
+            assert end.text() == b"100n1003103" && loaded.regions.len() < 20
+            let reason = try {
+                let _ = loaded.run_with([1], "", FUEL) { request =>
+                    .Text(if request.function == 1 { [0xc3] } else { std.bytes.of_str("ggg") })
+                }?
+                "none"
+            } catch {
+                BadAnswer { reason } => reason
+                BadArguments { .. } | Unsupported { .. } => "another error"
+            }
+            assert reason == "the answer of `name` is not valid UTF-8"
         }
     }
 }

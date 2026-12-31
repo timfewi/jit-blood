@@ -10,6 +10,9 @@ priv fn shapes(source: str) -> str fails { SourceError } {
             .Number => "0"
             .Char => "c"
             .Text => "t"
+            .Piece => "p"
+            .Middle => "m"
+            .Rest => "r"
             .Bytes => "b"
             .Symbol => "s"
             .Doc => "d"
@@ -172,12 +175,25 @@ test "broken strings are refused" {
     for text in ["r\"a\"", "r#\"a\"#", "r#a", "ab\"c\"", "x\"c\""] { assert lexed("a $text") == "1:3 raw strings and raw names are not supported" }
     for text in ["\"\\a\"", "b\"\\u{41}\"", "\"\\X41\"", "\"\\ \""] { assert lexed(text).ends_with("unsupported escape in a string") }
     for text in ["\"\\x80\"", "\"\\xff\"", "\"\\x4\"", "\"\\x\"", "\"\\xg0\"", "\"\\x4g\"", "\"\\x4G\"", "\"\\x4/\"", "\"\\x4:\"", "\"\\x4@\"", "b\"\\x80\""] { assert lexed(text).ends_with("`\\x` needs two hexadecimal digits up to 7F") }
-    for text in ["\"$$a\"", "\"$${a}\"", "\"x$$_\""] {
-        assert lexed(text).ends_with("string interpolation is not supported")
-        assert lexed(text.replace("$$", "$$$$")) == "accepted"
-    }
     assert lexed("b\"é\"") == "1:3 byte strings hold ASCII only"
     assert lexed("\"a\r\nb\"") == "1:3 write a carriage return as `\\r`"
+}
+
+test "strings with holes are split into their parts" {
+    let cases = [
+        ("\"$$a\"", "|pnr"), ("\"$${a}\"", "|pnr"), ("\"x$$_ $$a1.b\"", "|pnmnr"), ("\"$$a$${b}$$c\"", "|pnmnmnr"), ("\"$$$$a $$ $$1 $$é $$\"", "|t"), ("b\"$$a $${b}\"", "|b")
+        ("\"$${a + 1}\" b", "|pns0rn"), ("\"$${\"$${a}\"}\"", "|ppnrr"), ("\"$${\"}\"}{\"", "|ptr"), ("\"$${{ { } }}}\"", "|pssssr"), ("\"$${'}'}\"", "|pcr"), ("f(\"a$$b\", \"c\")\nd", "|nspnrsts|n")
+    ]
+    for case in cases {
+        let (source, expected) = case
+        assert shapes(source)? == "$expected|."
+    }
+    let tokens = tokenize("\"ab$${c}de$$f\" \"g\"")?
+    assert tokens.texts.to_str()? == "abdeg"
+    let words = [t.value for t in tokens.list if t.kind == .Piece || t.kind == .Middle || t.kind == .Rest || t.kind == .Text]
+    assert words == [packed(TEXTS, 2), packed(TEXTS + 2, 2), packed(TEXTS + 4, 0), packed(TEXTS + 4, 1)]
+    for source in ["\"$${", "\"$${a", "\"$${a}", "\"$$a", "\"$${\"", "\"$${\"$${a}\""] { assert lexed(source).ends_with("unterminated string") }
+    for source in ["\"$${a\n}\"", "\"$${a // b}\"", "\"$${\"$${\n}\"}\""] { assert lexed(source).ends_with("a string and its holes end on the same line, without comments") }
 }
 
 test "the strings of a source follow each other" {

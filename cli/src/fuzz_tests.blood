@@ -68,7 +68,7 @@ test "the JIT accepts and runs what the generator writes" (seed: u64) {
                         }
                         match called.result {
                             .Unit => .Done
-                            .Bytes => .Text([request.arguments.len().to_u8()])
+                            .Bytes | .Text => .Text([request.arguments.len().to_u8()])
                             _ => .Number(1)
                         }
                     }?

@@ -1,0 +1,393 @@
+namespace cases
+
+struct Empty { size: u64 }
+
+const LABEL: str = "label"
+const LIMIT: u64 = 12
+const COLON: u8 = ':'
+const ON: bool = true
+
+pub fn shows(n: u64) -> str {
+    let small: u8 = 200
+    "$n|${n + 1}|$small|${n > 5}|${n > 5 && n < 100}|$LABEL$LIMIT$COLON$ON|${LABEL.len()}|$$n|$$$n$"
+}
+
+pub fn shows_small(n: u64) -> str { "[${n.to_u8()}][${n.to_u8() == 7}]" }
+
+pub fn nests(n: u64) -> str { "a${"b${"c$n"}d${"}${n * 2}{"}"}e" }
+
+pub fn chooses(n: u64) -> str { "${if n == 0 { "none" } else { "some${if n > 1 { "s" } else { "" }}" }}/${if n < 3 { n } else { 0 - (3 - n % 3) + 3 }}" }
+
+pub fn has_parts_in_order(n: u64) -> str { "${note("a", n)} ${note("b$n", 1)}${10 / n} ${note("c", 2)}" }
+
+pub fn stops_in_a_hole(n: u64) -> str { "${note("first", 1)}${if n > 2 { return "left ${note("inner", n)}" } else { n }}${note("last", 2)}" }
+
+pub fn appends(n: u64) -> str {
+    let s = "start"
+    for i in 0..n {
+        s.push(";")
+        s.push_u64(i * i)
+        s.push_byte('.')
+        if i % 4 == 3 { s.push(LABEL) }
+    }
+    s
+}
+
+pub fn appends_itself(n: u64) -> str {
+    let s = "a$n"
+    s.push("<$s>")
+    s.push("$s")
+    s.push(s.clone())
+    s.push("-${s}-${s.len()}-$s")
+    s
+}
+
+pub fn appends_with_effects(n: u64) -> str {
+    let s = "x"
+    let t = "t$n"
+    s.push("1${note(s, n)}2${note(t, n)}")
+    t.push(if yes(n) { s } else { "no" })
+    s.push(if yes(n) { t } else { s.clone() })
+    s.push("$t${10 / n}${note("late", n)}")
+    s
+}
+
+pub fn assigns(n: u64) -> str {
+    let s = "a"
+    s = "x$s"
+    s = "$s${s}y"
+    s = if n == 1 { s.push("lost"); "cd${s.len()}" } else { s.clone() }
+    s = if n == 2 { s.push("kept"); s.clone() } else { "z$s" }
+    let t = s.clone()
+    s = t.clone()
+    s.clear()
+    s.push("$t|${s.is_empty()}|${s.len()}")
+    s
+}
+
+pub fn forks(n: u64) -> str {
+    let s = "base$n"
+    let left = s.clone()
+    let right = s.clone()
+    left.push("-left")
+    s.push("-middle")
+    right.push("-right")
+    left.push("!")
+    let short = s.clone()
+    s.push("?")
+    short.push("#")
+    "$s $left $right $short"
+}
+
+pub fn grows(n: u64) -> str {
+    let s = ""
+    let t = ""
+    for i in 0..n {
+        s.push("$i,")
+        if i % 3 == 0 { t = "$t$s" }
+        if i % 5 == 4 { t.push("|") }
+        if t.len() > 150 { t.clear() }
+    }
+    "$s/$t"
+}
+
+pub fn pushes_a_byte(n: u64) -> str {
+    let s = "$n"
+    s.push_byte((note(s, n) % 100 + n).to_u8())
+    s
+}
+
+pub fn pushes_a_late_byte(n: u64) -> str {
+    let s = "ab"
+    let t = "$s$n"
+    if n == 5 { s.push_byte(100u8 + 100) }
+    s.push_byte(if n > 3 { t.push("c"); 'd' } else { 'e' + n.to_u8() * 40 })
+    s.push(t)
+    s
+}
+
+fn counts(n: u64) -> str {
+    let s = "n"
+    for i in 0..10u64 {
+        s.push("$i")
+        if i == n { return s }
+    }
+    while true {
+        if s.len() > 14 { return "$s." }
+        s.push("w")
+    }
+    s
+}
+
+pub fn returns_early(n: u64) -> str { "${counts(n)}${counts(n + 5)}" }
+
+fn climbs(n: u64, path: str) -> str {
+    if n == 0 { return "$path:" }
+    let below = climbs(n - 1, "$path/$n")
+    let own = "${note(path, n)}"
+    "$own $below"
+}
+
+pub fn recurses(n: u64) -> str { climbs(n, "") }
+
+fn tail(d: [u8]) -> [u8] { d[1..] }
+
+fn both(a: str, b: [u8], n: u64) -> u64 { note(a, b.len() * 10 + n) }
+
+pub fn views(ctx: [u8], n: u64) -> [u8] {
+    let made: [u8] = "ab,$n,cd"
+    let rest = tail(made)
+    let rest = tail("${rest.len()}$n")
+    let count: u64 = 0
+    for b in made { if b == ',' { count += 1 } }
+    let _ = both("${count}x", rest, made.rfind_byte(',') ?? 100)
+    let _ = both("${made.starts_with("ab,1")}", made[made.len() - 2..], (made.rfind("$n,c") ?? 50) + rest[0].to_u64())
+    if n == 4 { return ctx[rest.len()..] }
+    if made == b"ab,3,cd" { return "three" }
+    ctx[count..]
+}
+
+pub fn splits(ctx: [u8], n: u64) -> str {
+    let out = ""
+    let word = ""
+    let words: u64 = 0
+    for b in ctx {
+        if b == '\n' || b == '=' {
+            words += 1
+            if word.len() > n { out.push("[$word]") }
+            word.clear()
+        } else if b < 128 {
+            word.push_byte(b)
+        } else {
+            word.push("%${b}")
+        }
+    }
+    "$words$out$word"
+}
+
+pub fn decodes(ctx: [u8], n: u64) -> str {
+    let part = ctx[n..n + 7]
+    let text = part.to_str() ?? "broken at $n"
+    text.push("|")
+    let again = text.clone()
+    let shown: [u8] = again
+    "$text${text == "size=42|"}${shown.len()}$again"
+}
+
+fn checked(n: u64, prefix: str) -> str fails { std.NotFound, Empty } {
+    if n == 1 { fail std.NotFound { } }
+    if n == 2 { fail Empty { size: prefix.len() } }
+    "$prefix$n"
+}
+
+pub fn falls_back(n: u64) -> str {
+    let s = "old"
+    s = checked(n, "a$s") ?? "${s}er"
+    let t = checked(n, s) catch {
+        Empty { size } => "empty $size"
+        std.NotFound { } => "none for $s"
+    }
+    "$s, $t"
+}
+
+pub fn fails_with_texts(n: u64) -> str fails { std.NotFound, Empty } {
+    let s = checked(n, "p$n")?
+    if n == 3 { fail Empty { size: s.len() } }
+    "${checked(n - 4, s)?}!"
+}
+
+pub fn asks_for_names(n: u64) -> str {
+    let s = name(n)
+    let t = name(1)
+    s.push("+$t")
+    let u: [u8] = name(n + 1)
+    t.push(s)
+    let v = bytes(n)
+    t.push(" ${v.len()} ${u.len()} ${note(t, n)}")
+    if v == b"tes" { t = name(0) }
+    t.push(name(n % 2))
+    t
+}
+
+pub fn looks_up(n: u64) -> str {
+    let key = "k$n"
+    let first = look(key, n) ?? "no $key"
+    let second = look("$first${note(key, n)}", n + 1) ?? first.clone()
+    let third = look(second, n + 2) ?? name(n)
+    "$first $second $third"
+}
+
+pub fn passes_on(n: u64) -> str fails { std.NotFound } { look("in $n", n)? }
+
+pub fn passes_a_name(n: u64) -> str { name(n) }
+
+pub fn drops_texts(n: u64) -> u64 {
+    let _ = "a${note("x", n)}"
+    let _ = counts(n)
+    "${note("y", n)}".len() + "$n".len() * 10
+}
+
+fn takes(first: str, second: str, n: u64) -> str {
+    let own = first.clone()
+    own.push(second)
+    own.push("$first$n")
+    if n > 1 { own } else { "$own." }
+}
+
+pub fn passes_texts(n: u64) -> str { takes("a${note("1", n)}", takes("b", "c${note("2", n)}", n), n + note("3", n) % 3) }
+
+pub fn shows_other_scripts(n: u64) -> str {
+    let s = "\u{e4}$n\u{20ac}"
+    s.push("\u{1f600}\t\"$$")
+    "$s${s.len()}{${s == "\u{e4}1\u{20ac}\u{1f600}\t\"$$"}}"
+}
+
+pub fn compares(n: u64) -> u64 {
+    let s = "ab$n"
+    let sum: u64 = 0
+    if s == "ab1" { sum += 1 }
+    if "ab1" == s { sum += 2 }
+    if s != "ab${n + 1}" { sum += 4 }
+    if "$s$s" == "ab${n}ab$n" { sum += 8 }
+    if s.starts_with("ab") && s.ends_with("$n") { sum += 16 }
+    if s.contains("b$n") { sum += 32 }
+    let t: [u8] = s
+    sum * 100 + (t.rfind("$n") ?? 99)
+}
+
+pub fn lists_texts(n: u64) -> str {
+    let numbers: Vec<u64> = []
+    for i in 0..n { numbers.push(i * i) }
+    let s = "["
+    for i in 0..numbers.len() {
+        if i > 0 { s.push(", ") }
+        s.push_u64(numbers[i])
+    }
+    s.push("]${numbers.pop() ?? 0}")
+    s
+}
+
+pub fn overflows_in_a_hole(n: u64) -> str {
+    let s = "$n"
+    s.push("${note(s, 1)}${n + 18446744073709551610}${note(s, 2)}")
+    s
+}
+
+pub fn gives_from_branches(n: u64) -> str {
+    let s = "s$n"
+    let t = "t"
+    if n == 0 {
+        s
+    } else if n == 1 {
+        s.push("+")
+        s
+    } else if n == 2 {
+        let own = "own"
+        own.push(s)
+        own
+    } else {
+        t.push("${if n > 3 { s } else { "three" }}!")
+        t
+    }
+}
+
+pub fn gives_from_calls(ctx: [u8], n: u64) -> str {
+    let s = "bad"
+    let part = ctx[n..]
+    if n == 0 || n == 8 { return part.to_str() ?? s }
+    if n == 5 || n == 6 {
+        let cut = ctx[n - 5..n + 2]
+        return cut.to_str() catch {
+            std.Malformed { at } => {
+                s.push(" at $at")
+                s
+            }
+        }
+    }
+    match ctx.rfind_byte('0' + n.to_u8()) {
+        .Some(at) => {
+            s = "$n is at $at"
+            s
+        }
+        .None => s
+    }
+}
+
+pub fn takes_from_branches(n: u64) -> str {
+    let s = "s"
+    let list = ""
+    for i in 0..n {
+        let next = if i % 3 == 1 {
+            let made = "<$i"
+            made.push(">")
+            made
+        } else {
+            "$i"
+        }
+        list.push(if i == 0 { "" } else { ", " })
+        list.push(if i % 4 == 2 { s } else { next })
+        s.push(if i > 1 { "z" } else { "y" })
+        if (if i == 3 { s } else { "q" }) == "syyzz" { list.push("!") }
+    }
+    list
+}
+
+pub fn traps_in_the_first_hole(ctx: [u8], n: u64) -> str { "${ctx[n]}${10u64 / (n % 60)}${ctx[(n + 1) * 30]}" }
+
+fn borrowed(text: str) -> [u8] { text }
+
+pub fn shows_a_text_of_a_branch(n: u64) -> u64 {
+    let v = borrowed(if n > 1 {
+        let s = "a$n"
+        s.push("b")
+        s
+    } else {
+        "bc"
+    })
+    let w = v
+    if n > 2 { w = borrowed("$n$n") }
+    note("$n", v.len()) + v.count_byte('b') * 10 + w.count_byte('3')
+}
+
+pub fn reads_the_text_that_grows(n: u64) -> str {
+    let s = "a"
+    for i in 0..n {
+        s.push("$i${s.len()}${if i == 3 { return s } else { s.len() * n }}$s")
+    }
+    s
+}
+
+pub fn passes_long_texts(n: u64) -> u64 {
+    let s = "ab"
+    for _ in 0..14 {
+        s.push(s.clone())
+        s.push("cd")
+    }
+    for _ in 0..n { s.push("x") }
+    let found = look(s, 0) ?? "none"
+    note(s, found.len()) + note(found, 1) + ends(s) + ends(found) * 3
+}
+
+fn ends(text: [u8]) -> u64 {
+    let sum: u64 = 0
+    for i in 65_530..text.len() { sum = sum * 31 + text[i].to_u64() }
+    sum
+}
+
+fn sum(a: u8, b: u8) -> u64 { a.to_u64() * 256 + b.to_u64() }
+
+pub fn reads_before_a_change(n: u64) -> u64 {
+    let s = "$n$n"
+    let read = sum(borrowed(s)[n], if n == 1 { s = "xy"; 1 } else { 2 })
+    read * 1000 + borrowed(s)[0].to_u64() + if n == 0 { s.push("z"); 3 } else { s.len() }
+}
+
+fn viewed(n: u64) -> str {
+    let s = "ab$n"
+    let view: [u8] = s
+    if n == 3 { return if view.len() == 3 { s } else { "" } }
+    for b in view { if n > 1 && b == 98 { return s } }
+    if n == 1 { s } else { "none" }
+}
+
+pub fn returns_a_shown_text(n: u64) -> u64 { note(viewed(n), n) }
