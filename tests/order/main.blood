@@ -223,4 +223,16 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 216 { std.sys.Stdio.write_out("${asks_without_result(12)}\n")? }
     if run == 217 { std.sys.Stdio.write_out("${asks_without_result(13)}\n")? }
     if run == 218 { std.sys.Stdio.write_out("${asks_without_result(16)}\n")? }
+    if run == 219 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 0, 3, 0)}\n")? }
+    if run == 220 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 9, 3, 0)}\n")? }
+    if run == 221 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 9, 20, 0)}\n")? }
+    if run == 222 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 0, 3, 1)}\n")? }
+    if run == 223 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 9, 3, 1)}\n")? }
+    if run == 224 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 9, 20, 1)}\n")? }
+    if run == 225 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 0, 3, 2)}\n")? }
+    if run == 226 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 9, 3, 2)}\n")? }
+    if run == 227 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 9, 20, 2)}\n")? }
+    if run == 228 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 0, 3, 3)}\n")? }
+    if run == 229 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 9, 3, 3)}\n")? }
+    if run == 230 { std.sys.Stdio.write_out("${reads_elements_last(ctx, 9, 20, 3)}\n")? }
 }

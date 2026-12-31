@@ -5636,3 +5636,1119 @@ fn main(n: u64) -> u64 {
     fails_late(n) catch { std
 .NotFound { } => 9 }
 }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let p = P { a: n }
+    p.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let p = P { a: n, b: true, c: 1 }
+    p.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let p = P { a: n, a: 1, b: true }
+    p.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let p = P { a: true, b: true }
+    p.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let p = P { a: n, b: 1 }
+    p.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn work(n: u64) -> u64 {
+    let p = Q { a: n }
+    p.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let p = P { a: n, b: true }
+    p.c
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn work(n: u64) -> u64 {
+    n.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    if P { a: n, b: true } == P { a: n, b: true } { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let p = P { a, b: true }
+    p.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let p = P { a: n, b: true }
+    let q = P { ..p, a: 1 }
+    q.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(n: u64) -> u64 {
+    let p = O { p: P { a: 1, b: true }, s: "", z: n }
+    let q = P { a: 1, ..p }
+    q.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let p = P { a: n, b: true }
+    let q = P { ..p, ..p }
+    q.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p.a = 1
+    n
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    let o = O { p: q, s: "", z: 1 }
+    q.a + o.z
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    let o = O { p: P { a: 1, b: true }, s: "", z: 1 }
+    o.p = q
+    q.a + o.z
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(n: u64) -> u64 {
+    let o = O { p: P { a: 1, b: true }, s: "ab", z: 1 }
+    let t = o.s
+    t.push("x")
+    o.s.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(n: u64) -> u64 {
+    let t = "ab"
+    let o = O { p: P { a: 1, b: true }, s: t, z: 1 }
+    t.push("x")
+    o.z
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(p: P, t: str, n: u64) -> u64 {
+    let o = O { p: P { a: 1, b: true }, s: t, z: 1 }
+    o.z
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn up(mut p: P) -> u64 {
+    p.a += 1
+    p.a
+}
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    let r = q
+    up(mut r) + q.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn up(mut p: P) -> u64 {
+    p.a += 1
+    p.a
+}
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    let r = P { a: 1, b: true }
+    let k = up(mut r)
+    r = q
+    k + q.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn up(mut p: P) -> u64 {
+    p.a += 1
+    p.a
+}
+fn work(p: P, t: str, n: u64) -> u64 {
+    let r = p
+    up(mut r)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    if q == (if n > 1 { q } else { P { a: 1, b: true } }) { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn rd(p: P) -> u64 { p.a }
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    if q == (P { a: rd(if n > 1 { q } else { P { a: 1, b: true } }), b: true }) { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn both(mut p: P, mut q: P) -> u64 { q.a }
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    both(mut q, mut q)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn up(mut p: P) -> u64 {
+    p.a += 1
+    p.a
+}
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    up(q)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn rd(p: P) -> u64 { p.a }
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    rd(mut q)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn up(mut p: P) -> u64 {
+    p.a += 1
+    p.a
+}
+fn work(p: P, t: str, n: u64) -> u64 {
+    up(mut p)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn P.grow(mut p: P) -> u64 {
+    p.a += 1
+    p.a
+}
+fn work(p: P, t: str, n: u64) -> u64 {
+    p.grow()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn P.grow(mut p: P) -> u64 {
+    p.a += 1
+    p.a
+}
+fn work(n: u64) -> u64 {
+    (P { a: n, b: true }).grow()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn mk(n: u64) -> P { P { a: n, b: true } }
+fn P.grow(mut p: P) -> u64 {
+    p.a += 1
+    p.a
+}
+fn work(n: u64) -> u64 {
+    mk(n).grow()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn add(mut x: u64) -> u64 { x }
+fn work(n: u64) -> u64 {
+    let x: u8 = 1
+    add(mut x)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+const LIMIT: u64 = 5
+fn add(mut x: u64) -> u64 { x }
+fn work(n: u64) -> u64 {
+    add(mut LIMIT)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p.missing()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn P.grow(mut p: P) -> u64 {
+    p.a += 1
+    p.a
+}
+fn work(n: u64) -> u64 {
+    let o = O { p: P { a: 1, b: true }, s: "ab", z: 1 }
+    o.grow()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn rd(p: P) -> u64 { p.a }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p.rd()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn P.grow(mut p: P) -> u64 {
+    p.a += 1
+    p.a
+}
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    grow(mut q)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn P.more(p: P, n: u64) -> u64 { p.a + n }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p.more()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(n: u64) -> u64 {
+    let o = O { p: P { a: 1, b: true }, s: "ab", z: 1 }
+    let v: [u8] = o.s
+    o.s.push("x")
+    v.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn wipe(mut o: O) -> u64 {
+    o.s.clear()
+    o.z
+}
+fn work(n: u64) -> u64 {
+    let o = O { p: P { a: 1, b: true }, s: "ab", z: 1 }
+    let v: [u8] = o.s
+    let k = wipe(mut o)
+    v.len() + k
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn app(mut s: str, t: str) -> u64 { t.len() }
+fn work(n: u64) -> u64 {
+    let o = O { p: P { a: 1, b: true }, s: "ab", z: 1 }
+    app(mut o.s, o.s)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn P.tries(p: P) -> u64 fails { std.NotFound } { if p.a > 1 { fail std.NotFound { } } else { p.a } }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p.tries()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    if q < p { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(n: u64) -> u64 {
+    let o = O { p: P { a: 1, b: true }, s: "ab", z: 1 }
+    if o.p == n { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(n: u64) -> u64 {
+    let o = O { p: P { a: 1, b: true }, s: "ab", z: 1 }
+    if o == o { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    "$p".len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    if p { 1 } else { 2 }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p + 1
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(n: u64) -> u64 {
+    let O { z, .. } = P { a: n, b: true }
+    z
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let P { a, c, .. } = P { a: n, b: true }
+    a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let P { a, a: x, .. } = P { a: n, b: true }
+    a + x
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(n: u64) -> u64 {
+    let o = O { p: P { a: 1, b: true }, s: "ab", z: 1 }
+    let O { s, .. } = o
+    s.push("x")
+    o.s.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p[0]
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    let k: u64 = 0
+    for x in p { k += 1 }
+    k
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    q = n
+    q.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    q.b = n
+    q.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    q += q
+    q.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    let x: Option<u64> = p
+    x ?? 1
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn work(n: u64) -> u64 {
+    let o = O { p: P { a: 1, b: true }, s: "ab", z: 1 }
+    let q = o
+    q.s.push("x")
+    o.s.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn add(mut x: u64) -> u64 { x }
+fn work(p: P, t: str, n: u64) -> u64 {
+    add(mut p.a)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn add(mut x: u64) -> u64 { x }
+fn work(n: u64) -> u64 {
+    add(mut n)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p.a += 1
+    p.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn opt(mut x: Option<u64>) -> u64 { 1 }
+fn work(n: u64) -> u64 {
+    let x: Option<u8> = .Some(1)
+    opt(mut x)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn add(mut x: u64) -> u64 { x }
+fn work(n: u64) -> u64 {
+    let x: Option<u64> = .Some(1)
+    add(mut x)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn app(mut s: str, t: str) -> u64 { t.len() }
+fn work(p: P, t: str, n: u64) -> u64 {
+    app(mut t, "x")
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn app(mut s: str, t: str) -> u64 { t.len() }
+const NAME: str = "name"
+fn work(n: u64) -> u64 {
+    app(mut NAME, "x")
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn work(n: u64) -> u64 {
+    let mut x: u64 = n
+    x
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let q = P
+    1
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(n: u64) -> u64 {
+    let q = P(n, true)
+    q.a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p.more
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p.a()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn mk(n: u64) -> P { P { a: n, b: true } }
+fn work(n: u64) -> u64 {
+    let P { .., a } = mk(n)
+    a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn mk(n: u64) -> P { P { a: n, b: true } }
+fn work(n: u64) -> u64 {
+    let P { a: 5, .. } = mk(n)
+    n
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn mk(n: u64) -> P { P { a: n, b: true } }
+fn work(n: u64) -> u64 {
+    let { a, .. } = mk(n)
+    a
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn work(p: P, t: str, n: u64) -> u64 {
+    p.a.b
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn mk(n: u64) -> P { P { a: n, b: true } }
+fn work(n: u64) -> u64 {
+    let q = mk(n)
+    q.a.b = 1
+    1
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn mk(n: u64) -> P { P { a: n, b: true } }
+fn P.more(p: P, n: u64) -> u64 { p.a + n }
+fn work(n: u64) -> u64 {
+    let q = mk(n)
+    q.more(1) = 2
+    1
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn mk(n: u64) -> P { P { a: n, b: true } }
+fn work(n: u64) -> u64 {
+    mk(n).a = 2
+    1
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn mk(n: u64) -> P { P { a: n, b: true } }
+fn work(n: u64) -> u64 {
+    let q = O { p: mk(n), s: "ab", z: 1 }
+    let k: u64 = 0
+    for i in 0..2 { k += O { p: mk(i), s: q.s, z: 1 }.z }
+    k
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn climb(mut p: P, q: P) -> u64 {
+    p.a += q.a
+    p.a
+}
+fn work(n: u64) -> u64 {
+    let o = O { p: P { a: n, b: true }, s: "x", z: 1 }
+    climb(mut o.p, (o).p)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn climb(mut p: P, q: P) -> u64 {
+    p.a += q.a
+    p.a
+}
+fn work(n: u64) -> u64 {
+    let o = O { p: P { a: n, b: true }, s: "x", z: 1 }
+    climb(mut o.p, o.p)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+fn climb(mut p: P, q: P) -> u64 {
+    p.a += q.a
+    p.a
+}
+fn work(n: u64) -> u64 {
+    let q = P { a: n, b: true }
+    climb(mut q, q)
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u64, x: u8 }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: Missing }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u64 = true }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u8 = 256 }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u64 = n }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u64 y: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { X }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { mut x: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u64 }
+struct A { y: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u64 }
+@derive(Missing)
+struct C { x: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Copy)
+struct A { x: str }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+@derive(Copy)
+struct A { x: P }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct A { x: M }
+struct M { y: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive()
+struct A { x: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+@derive(Copy)
+struct A { x: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq, Eq)
+struct A { x: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+fn other() -> u64 { 1 }
+fn main(n: u64) -> u64 { n }
+=== file
+@derive Eq
+struct A { x: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+@derived(Eq)
+struct A { x: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { next: A }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: B }
+struct B { y: A }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u64 }
+fn A.clone(a: A) -> A { A { x: 1 } }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u64 }
+fn A.copy(a: A) -> u64 { a.x }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u64 }
+fn A.m(a: A) -> u64 { a.x }
+fn A.m(a: A) -> u64 { a.x }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u64 }
+fn A.m(a: A) -> u64 {
+    a.x += 1
+    a.x
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: str }
+fn m(a: A) -> A { a }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: str }
+fn m(a: A) -> str { a.x }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: str }
+fn m() -> [u8] {
+    let a = A { x: "ab" }
+    a.x
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn m(mut s: str) -> str { s }
+fn main(n: u64) -> u64 { n }
+=== file
+fn m(mut s: str) {
+    let t = s
+    t.push("a")
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn m(mut x: u64) -> u64 {
+    x = true
+    1
+}
+fn main(n: u64) -> u64 { n }
+=== file
+fn m(mut mut x: u64) -> u64 { x }
+fn main(n: u64) -> u64 { n }
+=== file
+fn m(x: mut u64) -> u64 { x }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A
+fn m() -> u64 { 1 }
+fn main(n: u64) -> u64 { n }
+=== file
+struct { x: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+struct a { x: u64
+fn main(n: u64) -> u64 { n }
+=== file
+struct AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA { x: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: u64 }
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { x: u64 }
+fn A.mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm(a: A) -> u64 { a.x }
+fn main(n: u64) -> u64 { n }
+=== file
+fn m(nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn: u64) -> u64 { 1 }
+fn main(n: u64) -> u64 { n }
+=== file
+const CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC: u64 = 1
+fn main(n: u64) -> u64 { n }
+=== file
+fn view(o: Option<u8>, d: [u8]) -> [u8] { d }
+fn clear(mut o: Option<u8>) { o = .None }
+fn m(d: [u8]) -> u64 {
+    let o: Option<u8> = .Some(1)
+    let s = view(o, d)
+    clear(mut o)
+    s.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { o: Option<u8> }
+fn view(o: Option<u8>, d: [u8]) -> [u8] { d }
+fn m(d: [u8]) -> u64 {
+    let a = A { o: .Some(1) }
+    let s = view(a.o, d)
+    a = A { o: .None }
+    s.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct A { o: Option<u8> }
+fn view(o: Option<u8>, d: [u8]) -> [u8] { d }
+fn A.clear(mut a: A) { a.o = .None }
+fn m(d: [u8]) -> u64 {
+    let a = A { o: .Some(1) }
+    let s = view(a.o, d)
+    a.clear()
+    s.len()
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn mk(n: u64) -> P { P { a: n, b: true } }
+fn inner() -> [u8] {
+    let O { s, .. } = O { p: mk(1), s: "abc", z: 1 }
+    s
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn mk(n: u64) -> P { P { a: n, b: true } }
+fn inner() -> [u8] {
+    let O { s, .. } = O { p: mk(1), s: "abc", z: 1 }
+    return s
+}
+fn main(n: u64) -> u64 { n }
+=== file
+@derive(Eq)
+struct P { a: u64, b: bool }
+struct O { p: P, s: str, z: u64 }
+fn mk(n: u64) -> P { P { a: n, b: true } }
+fn inner(d: [u8]) -> [u8] {
+    let O { s, .. } = O { p: mk(1), s: "abc", z: 1 }
+    let v: [u8] = s
+    if v.len() > 1 { v } else { d }
+}
+fn main(n: u64) -> u64 { n }
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    p.clone().s.clear()
+    p.s.len() + q.p.s.len()
+}
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    p.clone().s.push("x")
+    p.s.len() + q.p.s.len()
+}
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    let r = p.clone().wipe()
+    p.s.len() + q.p.s.len()
+}
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    q.clone().p.s.clear()
+    p.s.len() + q.p.s.len()
+}
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    (p.clone()).s.clear()
+    p.s.len() + q.p.s.len()
+}
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    (if n > 0 { p.clone() } else { p.clone() }).s.clear()
+    p.s.len() + q.p.s.len()
+}
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    mk().s.clear()
+    p.s.len() + q.p.s.len()
+}
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    let r = mk().wipe()
+    p.s.len() + q.p.s.len()
+}
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    P { s: "k" }.s.clear()
+    p.s.len() + q.p.s.len()
+}
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    let r = P { s: "k" }.wipe()
+    p.s.len() + q.p.s.len()
+}
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    p.clone().s = "u"
+    p.s.len() + q.p.s.len()
+}
+=== file
+struct P { s: str }
+struct Q { p: P, n: u64 }
+fn P.wipe(mut p: P) -> u64 { p.s.clear(); 7 }
+fn mk() -> P { P { s: "abc" } }
+fn main(n: u64) -> u64 {
+    let q = Q { p: P { s: "xyz" }, n: 2 }
+    let p = P { s: "abc" }
+    q.clone().n += 1
+    p.s.len() + q.p.s.len()
+}

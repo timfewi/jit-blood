@@ -1,0 +1,125 @@
+namespace cases
+
+fn show(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+    std.sys.Stdio.write_out("\n")?
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, Full, Stopped } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { std.sys.Stdio.write_out("${fields_in_written_order(2)}\n")? }
+    if run == 1 { std.sys.Stdio.write_out("${fields_in_written_order(0)}\n")? }
+    if run == 2 { std.sys.Stdio.write_out("${fields_in_written_order(20)}\n")? }
+    if run == 3 { show(fills_defaults(5))? }
+    if run == 4 { show(fills_defaults(255))? }
+    if run == 5 { show(fills_defaults(256))? }
+    if run == 6 { show(fills_from_another(1))? }
+    if run == 7 { show(fills_from_another(9))? }
+    if run == 8 { std.sys.Stdio.write_out("${takes_the_base_last(1)}\n")? }
+    if run == 9 { std.sys.Stdio.write_out("${takes_the_base_last(2)}\n")? }
+    if run == 10 { show(changes_fields(0))? }
+    if run == 11 { show(changes_fields(5))? }
+    if run == 12 { show(changes_fields(18446744073709551615))? }
+    if run == 13 { show(replaces_parts(3))? }
+    if run == 14 { std.sys.Stdio.write_out("${copies_values(1)}\n")? }
+    if run == 15 { std.sys.Stdio.write_out("${copies_values(8)}\n")? }
+    if run == 16 { show(copies_texts(4))? }
+    if run == 17 { std.sys.Stdio.write_out("${overflows_a_field(55)}\n")? }
+    if run == 18 { std.sys.Stdio.write_out("${overflows_a_field(56)}\n")? }
+    if run == 19 { std.sys.Stdio.write_out("${traps_in_a_field(0)}\n")? }
+    if run == 20 { std.sys.Stdio.write_out("${traps_in_a_field(1)}\n")? }
+    if run == 21 { show(names_fields(2))? }
+    if run == 22 { show(names_fields(9))? }
+    if run == 23 { std.sys.Stdio.write_out("${names_fields_of_a_variable(3)}\n")? }
+    if run == 24 { std.sys.Stdio.write_out("${names_fields_of_a_variable(4)}\n")? }
+    if run == 25 { std.sys.Stdio.write_out("${compares(4)}\n")? }
+    if run == 26 { std.sys.Stdio.write_out("${compares(3)}\n")? }
+    if run == 27 { std.sys.Stdio.write_out("${compares(5)}\n")? }
+    if run == 28 { std.sys.Stdio.write_out("${calls_methods(2)}\n")? }
+    if run == 29 { std.sys.Stdio.write_out("${calls_methods(5)}\n")? }
+    if run == 30 { show(changes_in_methods(1))? }
+    if run == 31 { show(changes_in_methods(7))? }
+    if run == 32 { std.sys.Stdio.write_out("${changes_numbers(1)}\n")? }
+    if run == 33 { std.sys.Stdio.write_out("${changes_numbers(3)}\n")? }
+    if run == 34 { std.sys.Stdio.write_out("${changes_numbers(18446744073709551615)}\n")? }
+    if run == 35 { show(changes_texts(1))? }
+    if run == 36 { show(changes_texts(2))? }
+    if run == 37 { show(changes_texts(9))? }
+    if run == 38 { std.sys.Stdio.write_out("${changes_options(0)}\n")? }
+    if run == 39 { std.sys.Stdio.write_out("${changes_options(6)}\n")? }
+    if run == 40 { std.sys.Stdio.write_out("${changes_lists(0)}\n")? }
+    if run == 41 { std.sys.Stdio.write_out("${changes_lists(4)}\n")? }
+    if run == 42 { show(keeps_changes_of_failures(0))? }
+    if run == 43 { show(keeps_changes_of_failures(1))? }
+    if run == 44 { show(keeps_changes_of_failures(2))? }
+    if run == 45 { show(keeps_changes_of_failures(6))? }
+    if run == 46 { show(keeps_changes_of_failures(20))? }
+    if run == 47 { std.sys.Stdio.write_out("${fails_with_a_struct(1)?}\n")? }
+    if run == 48 { std.sys.Stdio.write_out("${fails_with_a_struct(2)?}\n")? }
+    if run == 49 { std.sys.Stdio.write_out("${fails_with_a_struct(3)?}\n")? }
+    if run == 50 { std.sys.Stdio.write_out("${fails_with_a_struct(4)?}\n")? }
+    if run == 51 { std.sys.Stdio.write_out("${fails_with_a_struct(5)?}\n")? }
+    if run == 52 { std.sys.Stdio.write_out("${fails_with_a_struct(6)?}\n")? }
+    if run == 53 { std.sys.Stdio.write_out("${fails_with_a_struct(7)?}\n")? }
+    if run == 54 { std.sys.Stdio.write_out("${fails_with_a_struct(8)?}\n")? }
+    if run == 55 { std.sys.Stdio.write_out("${chooses_structs(0)}\n")? }
+    if run == 56 { std.sys.Stdio.write_out("${chooses_structs(3)}\n")? }
+    if run == 57 { std.sys.Stdio.write_out("${chooses_structs(6)}\n")? }
+    if run == 58 { std.sys.Stdio.write_out("${reads_before_a_change(0)}\n")? }
+    if run == 59 { std.sys.Stdio.write_out("${reads_before_a_change(3)}\n")? }
+    if run == 60 { std.sys.Stdio.write_out("${changes_in_heads(0)}\n")? }
+    if run == 61 { std.sys.Stdio.write_out("${changes_in_heads(3)}\n")? }
+    if run == 62 { std.sys.Stdio.write_out("${changes_in_heads(9)}\n")? }
+    if run == 63 { show(changes_in_loops(0))? }
+    if run == 64 { show(changes_in_loops(3))? }
+    if run == 65 { show(changes_in_loops(5))? }
+    if run == 66 { show(changes_in_loops(9))? }
+    if run == 67 { std.sys.Stdio.write_out("${descends(0)}\n")? }
+    if run == 68 { std.sys.Stdio.write_out("${descends(1)}\n")? }
+    if run == 69 { std.sys.Stdio.write_out("${descends(7)}\n")? }
+    if run == 70 { show(descends_with_changes(0))? }
+    if run == 71 { show(descends_with_changes(3))? }
+    if run == 72 { show(descends_with_changes(6))? }
+    if run == 73 { std.sys.Stdio.write_out("${stops_behind_a_change(4)}\n")? }
+    if run == 74 { std.sys.Stdio.write_out("${stops_behind_a_change(5)}\n")? }
+    if run == 75 { std.sys.Stdio.write_out("${returns_early(0)}\n")? }
+    if run == 76 { std.sys.Stdio.write_out("${returns_early(1)}\n")? }
+    if run == 77 { std.sys.Stdio.write_out("${returns_early(3)}\n")? }
+    if run == 78 { std.sys.Stdio.write_out("${returns_early(11)}\n")? }
+    if run == 79 { std.sys.Stdio.write_out("${returns_early(30)}\n")? }
+    if run == 80 { show(reads_words(ctx))? }
+    if run == 81 { std.sys.Stdio.write_out("${reads_numbers(ctx, 0)?}\n")? }
+    if run == 82 { std.sys.Stdio.write_out("${reads_numbers(ctx, 10)?}\n")? }
+    if run == 83 { std.sys.Stdio.write_out("${reads_numbers(ctx, 19)?}\n")? }
+    if run == 84 { std.sys.Stdio.write_out("${reads_numbers(ctx, 40)?}\n")? }
+    if run == 85 { show(lends_a_text(ctx, 0))? }
+    if run == 86 { show(lends_a_text(ctx, 7))? }
+    if run == 87 { show(lends_a_text(ctx, 17))? }
+    if run == 88 { show(lends_a_text(ctx, 18))? }
+    if run == 89 { show(asks_the_host(0))? }
+    if run == 90 { show(asks_the_host(1))? }
+    if run == 91 { show(asks_the_host(2))? }
+    if run == 92 { show(gives_a_field(0))? }
+    if run == 93 { show(gives_a_field(3))? }
+    if run == 94 { std.sys.Stdio.write_out("${uses_nothing(3)}\n")? }
+    if run == 95 { std.sys.Stdio.write_out("${names_reused(1)}\n")? }
+    if run == 96 { std.sys.Stdio.write_out("${names_reused(5)}\n")? }
+    if run == 97 { std.sys.Stdio.write_out("${uses_every_register(0)}\n")? }
+    if run == 98 { std.sys.Stdio.write_out("${uses_every_register(3)}\n")? }
+    if run == 99 { show(catches_passed_fields(0))? }
+    if run == 100 { show(catches_passed_fields(1))? }
+    if run == 101 { show(catches_passed_fields(3))? }
+    if run == 102 { show(catches_passed_fields(20))? }
+    if run == 103 { std.sys.Stdio.write_out("${moves_a_vector(6)}\n")? }
+    if run == 104 { std.sys.Stdio.write_out("${keeps_names_apart(1)}\n")? }
+    if run == 105 { std.sys.Stdio.write_out("${keeps_names_apart(9)}\n")? }
+    if run == 106 { std.sys.Stdio.write_out("${reads_in_parentheses(4)}\n")? }
+    if run == 107 { std.sys.Stdio.write_out("${changes_in_any_order(1)}\n")? }
+    if run == 108 { std.sys.Stdio.write_out("${changes_in_any_order(5)}\n")? }
+    if run == 109 { std.sys.Stdio.write_out("${gives_a_list_and_a_text(5)}\n")? }
+    if run == 110 { std.sys.Stdio.write_out("${gives_a_list_and_a_text(12)}\n")? }
+    if run == 111 { show(passes_two_results(0))? }
+    if run == 112 { show(passes_two_results(7))? }
+}

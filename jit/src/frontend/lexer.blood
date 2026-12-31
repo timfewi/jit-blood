@@ -50,6 +50,13 @@ priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
 
 priv fn is_name_part(c: u8) -> bool { is_name_start(c) || is_digit(c) }
 
+/// Bytes of a name, a limit of the language.
+const NAME_LIMIT: u64 = 128
+
+priv fn check_name(source: str, from: u64, to: u64) fails { SourceError } {
+    if to - from > NAME_LIMIT { fail error_at(source, from, "a name has at most $NAME_LIMIT bytes") }
+}
+
 priv fn is_name(text: str) -> bool {
     for i in 0..text.len() {
         if !is_name_part(text.byte(i)) { return false }
@@ -304,6 +311,7 @@ priv fn lex_pieces(source: str, first: Token, block: Option<u64>, mut tokens: Ve
         if source.byte(token.to - 1) == '{' { return (token.to, true) }
         let end = token.to
         while is_name_part(peek(source, end)) { end += 1 }
+        check_name(source, token.to, end)?
         tokens.push(Token { kind: .Name, from: token.to, to: end, value: 0, suffix: .Absent, first_on_line: false })
         token = lex_text(source, end, end, .Rest, block, false, mut strings)?
     }
@@ -403,6 +411,7 @@ priv fn split(source: str, mut strings: Strings) -> Vec<Token> fails { SourceErr
                 continue
             }
             if peek(source, end) == '"' || peek(source, end) == '#' { fail error_at(source, i, "unknown prefix of a string or a raw name") }
+            check_name(source, i, end)?
             Token { kind: .Name, from: i, to: end, value: 0, suffix: .Absent, first_on_line }
         } else if is_digit(c) {
             lex_number(source, i, first_on_line)?

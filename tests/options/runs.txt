@@ -237,3 +237,6 @@ lends_out 0
 lends_out 1
 lends_out 3
 lends_out 256
+keeps_lent_text 1
+keeps_lent_text 9
+keeps_lent_text 300

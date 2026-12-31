@@ -1,0 +1,573 @@
+namespace cases
+
+/// A documented struct.
+@derive(Eq)
+struct Pair { a: u64, b: bool }
+
+@derive(Copy, Eq)
+struct Small { c: u8, d: Option<u64> }
+
+@derive(Eq)
+struct Item { small: Small, text: str, n: u64 = 7, pair: Pair }
+
+struct Preset { number: u64 = 40, byte: u8 = 'x', on: bool = true, label: str = "none", other: Option<u8> = .None, some: u64 }
+
+struct Nothing { }
+
+struct Deep { first: Nothing, item: Item, last: u64 }
+
+struct Reader { at: u64, seen: u64 = 0 }
+
+struct Wide { a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64, j: u64, k: u64, l: u64, m: u64, n: u64, o: u64, p: str }
+
+struct Block { a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64, j: u64, k: u64, l: u64, m: u64, n: u64, o: u64, p: u64 }
+
+struct Vector { at: u64, to: u64 }
+
+struct Full { have: u64, most: u8 }
+
+struct Stopped { }
+
+pub fn fields_in_written_order(n: u64) -> u64 {
+    let p = Pair { b: note("b", n) > 100, a: note("aa", 10 / n) }
+    if p.b { p.a } else { 0 }
+}
+
+pub fn fills_defaults(n: u64) -> str {
+    let p = Preset { some: n }
+    let q = Preset { label: "given", some: 1, other: .Some(n.to_u8()), number: n }
+    "${p.number}${p.byte}${p.on}${p.label}${p.other ?? 9}${p.some}|${q.number}${q.byte}${q.on}${q.label}${q.other ?? 9}${q.some}"
+}
+
+pub fn fills_from_another(n: u64) -> str {
+    let p = item(n, "base")
+    let q = Item { n: 5, text: "own", ..p.clone() }
+    let r = Item { pair: Pair { a: 1, ..p.pair }, ..item(3, "made") }
+    "${shows(p)} ${shows(q)} ${shows(r)}"
+}
+
+pub fn takes_the_base_last(n: u64) -> u64 {
+    let p = Pair { a: note("field", n), ..noted_pair(n) }
+    p.a + if p.b { 1 } else { 0 }
+}
+
+pub fn changes_fields(n: u64) -> str {
+    let x = Deep { first: Nothing { }, item: item(n, "deep"), last: 3 }
+    x.last += n
+    x.item.n = x.last * 2
+    x.item.pair.a -= 1
+    x.item.pair.b = !x.item.pair.b
+    x.item.small.c |= 8
+    x.item.small.d = .Some(x.item.pair.a)
+    x.item.text.push("+${x.last}")
+    x.item.text.push_byte('!')
+    "${shows(x.item)} ${x.last}"
+}
+
+pub fn replaces_parts(n: u64) -> str {
+    let x = Deep { first: Nothing { }, item: item(n, "old"), last: n }
+    x.item.small = Small { c: 1, d: .None }
+    x.item.pair = Pair { a: n * 3, b: false }
+    let kept = x.item.clone()
+    x.item = Item { text: kept.text.clone(), small: kept.small, pair: Pair { a: 0, b: true } }
+    x.item.text = "new"
+    "${shows(kept)} ${shows(x.item)}"
+}
+
+pub fn copies_values(n: u64) -> u64 {
+    let p = Pair { a: n, b: true }
+    let q = p
+    q.a += 5
+    let s = Small { c: 3, d: .Some(n) }
+    let t = s
+    t.c = 9
+    t.d = .None
+    p.a * 1000 + q.a * 100 + s.c.to_u64() * 10 + t.c.to_u64() + (s.d ?? 0)
+}
+
+pub fn copies_texts(n: u64) -> str {
+    let p = item(n, "p")
+    let q = p.clone()
+    q.text.push("q")
+    p.text.push("${q.text}p")
+    "${p.text} ${q.text}"
+}
+
+pub fn overflows_a_field(n: u64) -> u64 {
+    let s = Small { c: 200, d: .None }
+    s.c += n.to_u8()
+    s.c.to_u64()
+}
+
+pub fn traps_in_a_field(n: u64) -> u64 { Pair { a: note("before", 1), b: 10 / n > note("behind", 2) }.a }
+
+pub fn names_fields(n: u64) -> str {
+    let Item { text: label, n, pair, .. } = item(n, "parts")
+    let Pair { a, b: _ } = pair
+    label.push("s")
+    n += 1
+    a *= 2
+    "$label $n $a"
+}
+
+pub fn names_fields_of_a_variable(n: u64) -> u64 {
+    let p = Pair { a: n, b: n > 3 }
+    let Pair { a, b } = p
+    a += 100
+    if b { a + p.a } else { a - p.a }
+}
+
+pub fn compares(n: u64) -> u64 {
+    let p = item(n, "same")
+    let q = item(4, "same")
+    let r = Item { text: "${q.text}", ..q.clone() }
+    let bits: u64 = 0
+    if p == q { bits |= 1 }
+    if q == r { bits |= 2 }
+    if p != r { bits |= 4 }
+    if p.small == (Small { c: 4, d: .Some(4) }) { bits |= 8 }
+    if p.pair != (Pair { a: 4, b: true }) { bits |= 16 }
+    if q == p.clone() && noted_pair(n) == noted_pair(n + 1) { bits |= 32 }
+    bits
+}
+
+pub fn calls_methods(n: u64) -> u64 {
+    let p = Pair { a: n, b: true }
+    p.plus(1) * 10000 + Pair.plus(p, 2) * 100 + (Pair { a: 3, ..p }).plus(3) + noted_pair(n).twice().plus(p.a)
+}
+
+pub fn changes_in_methods(n: u64) -> str {
+    let p = item(n, "m")
+    let first = p.grow("x")
+    let second = Item.grow(mut p, "${p.n}")
+    p.small.forget()
+    p.pair.add(p.n)
+    "$first $second ${shows(p)}"
+}
+
+pub fn changes_numbers(n: u64) -> u64 {
+    let x = n
+    let y: u8 = 7
+    let z = false
+    let first = steps(mut x, mut y, mut z)
+    let second = steps(mut x, mut y, mut z)
+    first * 1000000 + second * 10000 + x * 100 + y.to_u64() * 10 + if z { 1 } else { 0 }
+}
+
+pub fn changes_texts(n: u64) -> str {
+    let s = "s"
+    let t = item(n, "t")
+    let size = joins(mut s, mut t.text, n)
+    let more = joins(mut t.text, mut s, 1)
+    "$s ${t.text} $size $more"
+}
+
+pub fn changes_options(n: u64) -> u64 {
+    let x: Option<u64> = .Some(n)
+    let s = Small { c: 1, d: .None }
+    let first = takes(mut x)
+    let second = takes(mut x)
+    s.d = .Some(n + 1)
+    let third = takes(mut s.d)
+    first * 100 + second * 10 + third + if x is .None && s.d is .None { 1000 } else { 0 }
+}
+
+pub fn changes_lists(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2]
+    let p = Pair { a: n, b: false }
+    for _ in 0..3 { fill(mut p, mut v) }
+    v[v.len() - 1] * 100 + v.len() * 10 + p.a
+}
+
+pub fn keeps_changes_of_failures(n: u64) -> str {
+    let p = item(n, "f")
+    let x = p.limited(1) ?? 77
+    let y = p.limited(n) catch { Full { have, most } => have * 10 + most.to_u64(), Stopped { } => 5 }
+    let z = twice_limited(mut p, n) ?? 88
+    "$x $y $z ${shows(p)}"
+}
+
+pub fn fails_with_a_struct(n: u64) -> u64 fails { Full, Stopped } {
+    let p = made(n)?
+    let q = made(n + 1) ?? Item { text: "other", small: p.small, pair: Pair { a: 0, b: false } }
+    let r = made(n + 2) catch { Full { have, .. } => item(have, "caught"), Stopped { } => return 9 }
+    p.text.len() * 100 + q.text.len() * 10 + r.text.len() + r.pair.a
+}
+
+pub fn chooses_structs(n: u64) -> u64 {
+    let p = Pair { a: 1, b: true }
+    let q = Pair { a: 2, b: false }
+    let r = if n > 5 { p } else if n > 2 { q } else { Pair { a: n, b: true } }
+    let s = match p.maybe(n) { .Some(x) => Pair { a: x, b: false }, .None => q }
+    (if s.b { p } else { s }).a * 100 + r.plus(1) * 10 + if r.b { 1 } else { 0 }
+}
+
+pub fn reads_before_a_change(n: u64) -> u64 {
+    let p = Pair { a: n, b: true }
+    let first = p.a + p.next() + p.a
+    let second = p.next() * 100 + p.a
+    let third = if p.a > 3 && p.next() > 0 { p.a } else { p.next() }
+    first * 1000000 + second * 100 + third
+}
+
+pub fn changes_in_heads(n: u64) -> u64 {
+    let p = Pair { a: 0, b: true }
+    let sum: u64 = 0
+    while p.next() < n && p.b {
+        if p.a == 6 { p.b = false }
+        sum += p.a
+    }
+    if p.next() > 5 { sum += 1000 }
+    for i in p.next()..p.next() + 3 { sum += i * p.a }
+    sum
+}
+
+pub fn changes_in_loops(n: u64) -> str {
+    let p = item(0, "")
+    for i in 0..n {
+        if i == 4 { continue }
+        if i == 6 { break }
+        let step = Pair { a: i, b: i % 2 == 0 }
+        step.a *= 2
+        if step.b { p.pair = step.clone() } else { p.text.push("${step.a};") }
+        p.n += step.a
+    }
+    shows(p)
+}
+
+pub fn descends(n: u64) -> u64 {
+    let w = Wide { a: n, b: 1, c: 2, d: 3, e: 4, f: 5, g: 6, h: 7, i: 8, j: 9, k: 10, l: 11, m: 12, n: 13, o: 14, p: "wide" }
+    let r = down(w, n)
+    r.a + r.b * 10 + r.o * 1000 + r.p.len() * 100000
+}
+
+pub fn descends_with_changes(n: u64) -> str {
+    let p = item(n, "")
+    walk(mut p, n)
+    shows(p)
+}
+
+pub fn stops_behind_a_change(n: u64) -> u64 {
+    let p = Pair { a: 3, b: true }
+    p.a = note("change", p.a)
+    p.less(n)
+    p.a
+}
+
+pub fn returns_early(n: u64) -> u64 { early(n).plus(1) * 10 + early(n + 1).a }
+
+pub fn reads_words(d: [u8]) -> str {
+    let r = Reader { at: 0 }
+    let out = ""
+    loop {
+        let word = r.word(d) ?? break
+        if out.len() > 0 { out.push("|") }
+        out.push("${word.len()}")
+        if word.starts_with("t") { out.push("t") }
+    }
+    "$out ${r.at} ${r.seen}"
+}
+
+pub fn reads_numbers(d: [u8], n: u64) -> u64 fails { Stopped } {
+    let r = Reader { at: n, seen: 1 }
+    let sum: u64 = 0
+    while r.at < d.len() {
+        if r.digit(d) is .Some(x) { sum = sum * 10 + x.to_u64() } else { r.at += 1 }
+        if r.at == 9 { fail Stopped { } }
+    }
+    sum * 100 + r.seen
+}
+
+pub fn lends_a_text(d: [u8], n: u64) -> [u8] {
+    let r = Reader { at: n }
+    let rest = d[r.at..]
+    r.at = 0
+    rest
+}
+
+pub fn asks_the_host(n: u64) -> str {
+    let p = Item { text: name(n), small: Small { c: note("c", n).to_u8(), d: .Some(check(n) ?? 1) }, pair: noted_pair(n) }
+    p.text.push(name(n + 1))
+    shows(p)
+}
+
+pub fn gives_a_field(n: u64) -> str {
+    let p = item(n, "given")
+    if n == 0 { return p.text.clone() }
+    item(n, "made").text
+}
+
+pub fn uses_nothing(n: u64) -> u64 {
+    let x = Nothing { }
+    let y = x.itself()
+    y.count(n) + Nothing.count(Nothing { }, 1)
+}
+
+pub fn names_reused(n: u64) -> u64 {
+    let p = Pair { a: n, b: true }
+    let sum = n
+    if n > 1 {
+        let p = Pair { a: p.a * 2, b: false }
+        p.add(1)
+        sum += p.a
+    }
+    p.a * 100 + sum
+}
+
+pub fn uses_every_register(n: u64) -> u64 {
+    let x = Block { a: n + 0, b: n + 1, c: n + 2, d: n + 3, e: n + 4, f: n + 5, g: n + 6, h: n + 7, i: n + 8, j: n + 9, k: n + 10, l: n + 11, m: n + 12, n: n + 13, o: n + 14, p: n + 15 }
+    let first = x.turn(n)
+    x.turn(first)
+    x.a * 1000 + x.p * 100 + x.h * 10 + x.o
+}
+
+pub fn catches_passed_fields(n: u64) -> str {
+    let p = item(1, "far")
+    let x = twice_limited(mut p, n) catch { Full { most, have } => have * 100 + most.to_u64(), Stopped { } => 3 }
+    let y = p.climbs(n, mut x) catch { Full { have, .. } => have, _ => 4 }
+    "$x $y ${shows(p)}"
+}
+
+pub fn moves_a_vector(n: u64) -> u64 {
+    let v = Vector { at: n, to: 2 }
+    v.turn()
+    v.turn()
+    v.at * 10 + v.to
+}
+
+pub fn keeps_names_apart(n: u64) -> u64 {
+    let have = n
+    let most: u8 = 3
+    let x = fills(mut have, mut most) catch { Full { have: a, most: b } => a * 10 + b.to_u64() }
+    x * 10_000 + have * 100 + most.to_u64()
+}
+
+pub fn gives_a_list_and_a_text(n: u64) -> u64 {
+    let s = "ab"
+    let v: Vec<u64> = halves(mut s, n) catch { Stopped { } => [s.len()] }
+    s.len() * 1000 + v.len() * 100 + v[0]
+}
+
+pub fn changes_in_any_order(n: u64) -> u64 {
+    let p = Pair { a: n, b: true }
+    let v: Vec<u64> = [n]
+    let s = "ab"
+    let x = behind(p.next(), mut p) * 1000 + behind(p.a, mut p) * 10
+    let y = count_behind(p.next(), mut p.a) * 100 + count_behind(p.a + p.next(), mut p.a)
+    let z = longer(mut v, longer(mut v, v.len())) * 100 + longer(mut v, if n > 2 { v = [1, 2, 3]; 7 } else { 8 })
+    let w = longer_text(s.len(), mut s) * 100 + longer_text(longer_text(1, mut s), mut s)
+    x + y * 7 + z * 11 + w * 13 + p.a + v.len() + s.len()
+}
+
+pub fn passes_two_results(n: u64) -> str {
+    let p = item(n, "p")
+    let both = joined(raised(mut p), raised(mut p))
+    let nested = joined(item(n, joined(raised(mut p), item(1, "q"))), raised(mut p))
+    "$both $nested ${shows(p)}"
+}
+
+pub fn reads_in_parentheses(n: u64) -> u64 {
+    let x = Deep { first: Nothing { }, item: item(n, "deep"), last: n }
+    ((x).item).pair.a * 100 + (x.item).text.len() * 10 + (x).last
+}
+
+fn Block.turn(mut x: Block, n: u64) -> u64 {
+    let a = x.a
+    x.a = x.b
+    x.b = x.c
+    x.c = x.d
+    x.d = x.e
+    x.e = x.f
+    x.f = x.g
+    x.g = x.h
+    x.h = x.i
+    x.i = x.j
+    x.j = x.k
+    x.k = x.l
+    x.l = x.m
+    x.m = x.n
+    x.n = x.o
+    x.o = x.p
+    x.p = a + n
+    x.a
+}
+
+fn Vector.turn(mut v: Vector) {
+    let at = v.at
+    v.at = v.to
+    v.to = at + 1
+}
+
+fn Item.climbs(mut p: Item, n: u64, mut x: u64) -> u64 fails { Full, Stopped } {
+    x += 1
+    p.n = 1
+    let y = twice_limited(mut p, n)?
+    x += 1
+    y
+}
+
+fn fills(mut have: u64, mut most: u8) -> u64 fails { Full } {
+    have += 1
+    most += 1
+    if have > 4 { fail Full { have: 70, most: 9 } }
+    have = 5
+    8
+}
+
+fn item(n: u64, text: str) -> Item { Item { small: Small { c: n.to_u8(), d: .Some(n) }, text: text.clone(), pair: Pair { a: n + 1, b: n > 2 } } }
+
+fn shows(p: Item) -> str { "${p.small.c}/${p.small.d ?? 99}/${p.text}/${p.n}/${p.pair.a}/${p.pair.b}" }
+
+fn joined(p: Item, q: Item) -> str { "${shows(p)}+${shows(q)}" }
+
+fn raised(mut p: Item) -> Item {
+    p.n += 1
+    p.small.c += 1
+    p.pair.b = !p.pair.b
+    p.text.push("x")
+    p.clone()
+}
+
+fn noted_pair(n: u64) -> Pair { Pair { a: note("pair", n), b: n % 2 == 0 } }
+
+fn Pair.plus(p: Pair, n: u64) -> u64 { if p.b { p.a + n } else { p.a * n } }
+
+fn Pair.twice(p: Pair) -> Pair { Pair { a: p.a * 2, b: !p.b } }
+
+fn Pair.maybe(p: Pair, n: u64) -> Option<u64> { if n > p.a { .Some(n + p.a) } else { .None } }
+
+fn Pair.next(mut p: Pair) -> u64 {
+    p.a += 1
+    p.a
+}
+
+fn Pair.add(mut p: Pair, n: u64) { p.a += n }
+
+fn Pair.less(mut p: Pair, n: u64) {
+    p.a = n
+    note("less", p.a)
+    p.a -= 5
+}
+
+fn Small.forget(mut s: Small) { s = Small { c: s.c + 1, d: .None } }
+
+fn Item.grow(mut p: Item, more: str) -> str {
+    let old = p.text.clone()
+    p.text.push(more)
+    p.n += p.text.len()
+    old
+}
+
+fn Item.limited(mut p: Item, n: u64) -> u64 fails { Full, Stopped } {
+    p.n += n
+    if n == 0 { fail Stopped { } }
+    p.text.push("${p.n}")
+    if p.n > 12 { fail Full { most: 12, have: p.n } }
+    p.pair.a = 0
+    p.n
+}
+
+fn twice_limited(mut p: Item, n: u64) -> u64 fails { Full, Stopped } {
+    let first = p.limited(n)?
+    p.text.push("-")
+    let second = p.limited(n) catch { Full { .. } => 1, _ => ? }
+    first + second
+}
+
+fn made(n: u64) -> Item fails { Full, Stopped } {
+    if n == 4 { fail Stopped { } }
+    if n > 7 { fail Full { have: n, most: 7 } }
+    item(n, "made$n")
+}
+
+fn steps(mut x: u64, mut y: u8, mut z: bool) -> u64 {
+    x += 2
+    y -= 3
+    z = x > 6
+    x + y.to_u64()
+}
+
+fn joins(mut s: str, mut t: str, n: u64) -> u64 {
+    s.push(t)
+    if n > 1 { t = "$n" } else { t.push("$n") }
+    s.len() * 10 + t.len()
+}
+
+fn takes(mut x: Option<u64>) -> u64 {
+    let old = x ?? 5
+    x = .None
+    old
+}
+
+fn fill(mut p: Pair, mut v: Vec<u64>) {
+    p.a += 1
+    v.push(p.a * v.len())
+}
+
+fn down(w: Wide, n: u64) -> Wide {
+    if n == 0 { return w.clone() }
+    down(Wide { a: w.a + w.o, b: w.b + 1, o: w.b, ..w.clone() }, n - 1)
+}
+
+fn walk(mut p: Item, n: u64) {
+    if n == 0 { return }
+    p.text.push("$n")
+    walk(mut p, n - 1)
+    p.n += p.text.len() * n
+}
+
+fn early(n: u64) -> Pair {
+    let p = Pair { a: n, b: true }
+    for i in 0..5 {
+        if i * i > n { return p }
+        p.a += i
+    }
+    Pair { a: 0, b: false }
+}
+
+fn Reader.word(mut r: Reader, d: [u8]) -> [u8] fails { std.NotFound } {
+    let start = r.at
+    if start >= d.len() { fail std.NotFound { } }
+    let end = d.find_byte(start, d.len(), ' ')
+    r.at = if end < d.len() { end + 1 } else { end }
+    r.seen += 1
+    d[start..end]
+}
+
+fn Reader.digit(mut r: Reader, d: [u8]) -> Option<u8> {
+    let c = d[r.at]
+    if c < '0' || c > '9' { return .None }
+    r.at += 1
+    r.seen += 1
+    .Some(c - '0')
+}
+
+fn Nothing.itself(x: Nothing) -> Nothing { Nothing { } }
+
+fn Nothing.count(x: Nothing, n: u64) -> u64 { n + 1 }
+
+fn behind(n: u64, mut p: Pair) -> u64 {
+    p.a += 2
+    n * 3 + p.a
+}
+
+fn count_behind(n: u64, mut x: u64) -> u64 {
+    x += 5
+    n * 3 + x
+}
+
+fn longer(mut v: Vec<u64>, n: u64) -> u64 {
+    v.push(n)
+    v.len() * 5 + v[0]
+}
+
+fn longer_text(n: u64, mut s: str) -> u64 {
+    s.push("xyz")
+    n * 3 + s.len()
+}
+
+fn halves(mut s: str, n: u64) -> Vec<u64> fails { Stopped } {
+    s.push("c$n")
+    if n > 9 { fail Stopped { } }
+    [n / 2, n - n / 2]
+}

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Runs random programs and the fixed cases in tests/order, tests/texts, tests/numbers,
-# tests/options, tests/errors, tests/literals, tests/lists, tests/hosts and tests/builds through
-# the JIT, the official compiler and the Lean interpreter. The official compiler sees the functions of the
-# host as part of the program and writes a trace of every call to them, which has to match the
-# requests and answers in the certificate, and of the fields if the entry function fails. Every invocation gets its own directory below the work directory and keeps it
-# after a failure.
+# tests/options, tests/errors, tests/literals, tests/lists, tests/hosts, tests/builds and
+# tests/structs through the JIT, the official compiler and the Lean interpreter. The official
+# compiler sees the functions of the host as part of the program and writes a trace of every
+# call to them, which has to match the requests and answers in the certificate, and of the
+# fields if the entry function fails. Every invocation gets its own directory below the work
+# directory and keeps it after a failure.
 # usage: scripts/differential.sh [FIRST_SEED] [GROUPS] [WORK_DIRECTORY]
 set -euo pipefail
 
@@ -129,7 +130,7 @@ fn shown(text: [u8]) -> str {
 END
   awk 'BEGIN { fields["std.Malformed"] = "at" }
   FNR == NR {
-    if (/^struct [A-Za-z0-9_]+ \{ [a-z].*\}$/) {
+    if (/^struct [A-Za-z0-9_]+ \{ [A-Za-z0-9_].*\}$/) {
       name = $2
       list = $0
       sub(/^[^{]*\{ */, "", list)
@@ -187,7 +188,7 @@ export -f trace_host
 # fields of its error into the trace. The host file `$2` declares structs as well.
 trace_ends() {
   awk 'BEGIN { fields["std.Malformed"] = "at" }
-  /^struct [A-Za-z0-9_]+ \{ [a-z].*\}$/ {
+  /^struct [A-Za-z0-9_]+ \{ [A-Za-z0-9_].*\}$/ {
     name = $2
     list = $0
     sub(/^[^{]*\{ */, "", list)
@@ -219,60 +220,226 @@ trace_ends() {
 }
 export -f trace_ends
 
+# Reads the head of a function in the line `text` for awk, whose first file has the fields of the
+# structs. `wraps` tells whether the function hands over a word besides its result. `flatten`
+# lists the words of a value of the type `type` as the official program shows them. A `mut` list
+# is always the same word, so no function gives it back.
+read_heads='
+  function read_struct() {
+    name = $1
+    sub(/^[^ ]+ ?/, "")
+    fields[name] = $0
+  }
+  function flatten(type, value, from,   names, count, i) {
+    if (type ~ /^Option</) {
+      words[from] = "${" value " is .Some(_)}"
+      words[from + 1] = "${" value " ?? " (type ~ /<bool>$/ ? "false" : "0") "}"
+      return from + 2
+    }
+    if (type == "str" || type == "[u8]") words[from] = "${shown(" value ")}"
+    else if (type ~ /^Vec</) words[from] = "l$elements"
+    else if (!(type in fields)) words[from] = "${" value "}"
+    else if (fields[type] == "") words[from] = "0"
+    else {
+      count = split(fields[type], names, ", *")
+      for (i = 1; i <= count; i++) from = flatten(field_type(names[i]), value "." field_name(names[i]), from)
+      return from
+    }
+    return from + 1
+  }
+  function field_name(field) { sub(/:.*/, "", field); return field }
+  function field_type(field) { sub(/^[^:]*: */, "", field); sub(/ *=.*/, "", field); return field }
+  function wraps(text,   i, count) {
+    if (text !~ /^(pub |priv )?fn [A-Za-z0-9_.]+\(/) return 0
+    head = text
+    sub(/^(pub |priv )?fn /, "", head)
+    errors = ""
+    if (match(head, / fails \{[^}]*\}/)) {
+      errors = substr(head, RSTART + 8, RLENGTH - 9)
+      gsub(/ /, "", errors)
+      head = substr(head, 1, RSTART + RLENGTH - 1)
+    } else sub(/ *\{.*/, "", head)
+    name = list = result = head
+    sub(/\(.*/, "", name)
+    sub(/^[^(]*\(/, "", list)
+    sub(/\).*/, "", list)
+    sub(/ fails .*/, "", result)
+    if (!sub(/^.*\) -> /, "", result)) result = ""
+    changed = 0
+    count = split(list, parameters, ", *")
+    for (i = 1; i <= count; i++) if (parameters[i] ~ /^mut / && field_type(parameters[i]) !~ /^Vec</) changes[++changed] = substr(parameters[i], 5)
+    return changed || result ~ /^Option</ || result in fields || errors != "" && result != ""
+  }
+  function untraced(full) { return full ~ /\./ ? substr(full, 1, index(full, ".")) "untraced_" substr(full, index(full, ".") + 1) : "untraced_" full }
+'
+export read_heads
+
+# Prints the `texts` of all strings of a program without the code in their holes, or the `code`
+# without these texts and without comments. The stack `ends` has the end of each open string and,
+# for a hole, the number of open braces around it.
+parts_of() {
+  LC_ALL=C awk -v part="$2" '
+    function write(kind, text) { if (kind == part) printf "%s", text }
+    { source = source $0 "\n" }
+    END {
+      size = length(source)
+      for (i = 1; i <= size; i++) {
+        c = substr(source, i, 1)
+        if (depth > 0 && ends[depth] != "") {
+          if (substr(source, i, length(ends[depth])) == ends[depth]) {
+            i += length(ends[depth]) - 1
+            depth--
+            write("texts", "\n")
+            write("code", "\"")
+          } else if (!raw && (c == "\\" || substr(source, i, 2) == "$$")) {
+            write("texts", " ")
+            i++
+          } else if (!raw && substr(source, i, 2) == "${") {
+            write("texts", " ")
+            write("code", " ")
+            i++
+            ends[++depth] = ""
+            braces[depth] = 0
+          } else write("texts", c)
+        } else if (substr(source, i, 2) == "//") {
+          i += index(substr(source, i), "\n") - 1
+          write("code", "//\n")
+        } else if (c == "\47") {
+          i += substr(source, i + 1, 1) == "\\" ? 3 : 2
+          i += index(substr(source, i), "\47") - 1
+          write("code", "0")
+        } else if (c == "\"") {
+          raw = 0
+          hashes = i - 1
+          while (substr(source, hashes, 1) == "#") hashes--
+          if (substr(source, hashes, 1) == "r" && substr(source, hashes - 1, 1) !~ /[A-Za-z0-9_]/) raw = 1
+          quotes = !raw && substr(source, i, 3) == "\"\"\"" ? "\"\"\"" : "\""
+          ends[++depth] = quotes (raw ? substr(source, hashes + 1, i - 1 - hashes) : "")
+          i += length(quotes) - 1
+          write("code", "\"")
+        } else if (c == "}" && depth > 0 && braces[depth] == 0) {
+          depth--
+          raw = 0
+        } else {
+          if (c == "{") braces[depth]++
+          if (c == "}") braces[depth]--
+          write("code", c)
+        }
+      }
+    }' "$1"
+}
+export -f parts_of
+
 # Prints a version of the program `$1`, whose host file is `$2`, for the official compiler that
-# traces each word which a function hands over besides its result: the content of an `Option` with 0 for `.None`, the
-# result of a function that can fail and the fields of an error where it arises. The searches of
+# traces each word which a function hands over besides its result: the other words of an `Option`,
+# whose content is 0 for `.None`, or of a struct, the result of a function that can fail, the
+# fields of an error where it arises and the last values of the `mut` parameters. Those are in the
+# last registers, and a function gives them away on every way out. `also` in the trace marks the
+# first of them behind a result, which has to follow it at once, and `raised` stands between them
+# and the fields of an error that arises in the same function. The searches of
 # the library belong to these functions, but only with a named text in front of them, and so do
-# `to_str` and, with a named list, `get` and `pop`. The trace shows a list with its elements. A `fail`
-# with fields needs all of them in its line and no other braces. The trace has the register of
-# each word and also tells which ones the caller takes: all words of a result, and those fields
-# of an error that an arm names. Such an arm gets another one with the same pattern in front of
-# it, whose condition writes the trace and is false.
+# `to_str` and, with a named list, `get` and `pop`. The trace shows a list with its elements. A
+# `fail` with fields needs all of them in its line and no other braces, and a struct needs a line
+# of its own. The trace has the register of each word and also tells which ones the caller takes:
+# all words of a result and of the `mut` parameters, and those fields of an error that an arm
+# names. Such an arm gets another one with the same pattern in front of it, whose condition
+# writes the trace and is false. The traced functions use a few names that no parameter can have.
+# All of this reads one form of the source, so any other spacing is refused.
 trace_words() {
-  local names errors left
-  if grep -E '[^A-Za-z0-9_]\.(rfind|get\(|pop\(|to_str\()|std\.bytes\.rfind' "$1" >&2; then
-    echo 'a search from the end, get, pop and to_str need a name in front of them' >&2
+  local errors own= all left type='[][A-Za-z0-9_<>.]+' param field name='([A-Za-z0-9_]+(: [A-Za-z0-9_]+)?|\.\.)'
+  param="(mut )?[A-Za-z0-9_]+: $type"
+  field="[A-Za-z0-9_]+: $type( = [^, ]([^,]*[^, ])?)?"
+  if { parts_of "$1" code && parts_of "$2" code; } | LC_ALL=C grep '[[:cntrl:]]' >&2; then
+    echo 'only spaces can separate words, no tabs' >&2
     return 1
   fi
-  names=$(sed -nE 's/^(pub |priv )?fn ([a-z0-9_]+)\(.*\)( -> (Option<.*|.* fails )).*/\2/p' "$1" | paste -sd '|')
-  errors=$(sed -nE 's/^struct ([A-Za-z0-9_]+) \{ [a-z].*\}$/\1/p' "$1" "$2" | paste -sd '|')
-  errors="${errors:+$errors|}std\.Malformed"
-  sed -E "s/^((pub |priv )?fn )(${names:-none})\(/\1untraced_\3(/; s/\b([A-Za-z0-9_]+)\.(rfind(_byte)?)\(/traced_\2(\1, /g; s/\bstd\.num\.parse_u64\(/traced_parse_u64(/g
+  if cat "$1" "$2" | grep -E '^[^"/]*\b(struct|enum)\b' | grep -vE "^struct [A-Za-z0-9_]+ \\{( $field(, $field)*)? \\}\$" >&2; then
+    echo 'a struct needs a line of its own without other spaces' >&2
+    return 1
+  fi
+  if parts_of "$1" code | grep -E '\bfn\b' | grep -vE "^(pub |priv )?fn [A-Za-z0-9_.]+\\(($param(, $param)*)?\\)( -> $type)?( fails \\{ [A-Za-z0-9_.]+(, [A-Za-z0-9_.]+)* \\})? \\{( .*[^ ])?\$" >&2; then
+    echo 'the head of this function has another form than the others' >&2
+    return 1
+  fi
+  if grep -E '\bfail( *$|  | ?[^A-Za-z0-9_ ])|\bfail [A-Za-z0-9_.]+([^A-Za-z0-9_. ]|  |$)' "$1" >&2; then
+    echo 'the name of an error needs one space on each side' >&2
+    return 1
+  fi
+  if grep -E '(^ *|[^ ])=>|  =>|=>([^ ]|  |$)|(^|\})[^{}]*\} =>|\} *if .*=>|\bif [^{}]*=>' "$1" >&2 || grep -oE '[^ ,{]* *\{[^{}]*\} =>' "$1" | grep -vE "^(std\\.)?[A-Z][A-Za-z0-9_]* \\{( *| $name(, $name)* )\\} =>\$" >&2; then
+    echo 'the pattern of this arm has another form than the others' >&2
+    return 1
+  fi
+  if parts_of "$1" texts | grep -E '\bfail |^struct |^(pub |priv )?fn |=>|\.(rfind|rfind_byte|get|pop)\(|to_str\(|from_utf8_slice\(|parse_u64\(' >&2; then
+    echo 'the text of this string looks like code that the trace would change' >&2
+    return 1
+  fi
+  if grep -E '^(pub |priv )?fn [^(]*\(([^)]*[ (])?(traced|shown|elements|error_[A-Za-z0-9_]*):' "$1" >&2; then
+    echo 'the names traced, shown, elements and those with error_ in front are taken' >&2
+    return 1
+  fi
+  if grep -E '(^|[^A-Za-z0-9_])\.(rfind|get\(|pop\(|to_str\()|std\.bytes\.rfind' "$1" >&2 || parts_of "$1" code | sed 's/\bstd\.bytes\.to_str(//g' | grep -E '[^.]\. |(^| )\.(num|bytes|text|rfind|rfind_byte|get|pop|to_str|from_utf8_slice|parse_u64)\b|\.(rfind|rfind_byte|get|pop|to_str|from_utf8_slice|parse_u64)( +\(|$)|\.to_str\(([^)]|$)' >&2; then
+    echo 'a search from the end, get, pop and to_str need a name in front of them and no spaces' >&2
+    return 1
+  fi
+  if cat "$1" "$2" | sed -E 's/^(pub |priv )?fn [^(]*\([^)]*\)( -> [^ ]+)?( fails \{[^}]*\})?//' | grep 'fails *{' >&2; then
+    echo 'only the head of a function can have fails with a brace, no text or comment' >&2
+    return 1
+  fi
+  if grep 'fail traced_' "$1" >&2; then
+    echo 'only the trace can write fail traced_' >&2
+    return 1
+  fi
+  if parts_of "$1" code | grep -E '\bfn [A-Za-z0-9_]+\.(rfind|rfind_byte|get|pop|to_str)\(' >&2; then
+    echo 'the trace would take this method for one of the library' >&2
+    return 1
+  fi
+  sed -nE 's/^struct ([A-Za-z0-9_]+) \{ *(.*[^ ])? *\}$/\1 \2/p' "$1" "$2" >"$1.structs" || return 1
+  errors=$(awk "$read_heads"'{ read_struct() } END { for (name in fields) if (fields[name] != "" && (fields[name] ", ") ~ /^([A-Za-z0-9_]+: (u64|u8|bool)( = [^,]+)?, *)+$/) print name }' "$1.structs" | sort | paste -sd '|')
+  if [ -n "$errors" ]; then own="; s/\bfail ($errors) (\{[^{}]*\})/fail traced_\1(\1 \2)/g"; fi
+  sed -E "s/\b([A-Za-z0-9_]+)\.(rfind(_byte)?)\(/traced_\2(\1, /g; s/\bstd\.num\.parse_u64\(/traced_parse_u64(/g
     s/\bstd\.(text\.from_utf8_slice|bytes\.to_str)\(/traced_to_str(/g; s/\b([A-Za-z0-9_]+)\.to_str\(\)/traced_to_str(\1)/g
     s/\b([A-Za-z0-9_]+)\.get\(/traced_get(\1, /g; s/\b([A-Za-z0-9_]+)\.pop\(/traced_pop(mut \1/g
-    s/\bfail ($errors) (\{[^{}]*\})/fail traced_\1(\1 \2)/g; s/\btraced_std\.Malformed/traced_Malformed/g" "$1" >"$1.traced" || return 1
-  left=$(grep -E "\bfail ($errors) " "$1.traced")
+    s/\bfail std\.Malformed (\{[^{}]*\})/fail traced_std_Malformed(std.Malformed \1)/g$own" "$1" >"$1.traced" || return 1
+  all=$(sed -nE 's/^([^ ]+) *$/\1/p' "$1.structs" | paste -sd '|')
+  left=$(parts_of "$1.traced" code | grep -oE '\bfail\b.*' | sed 's/\bfail /\n&/g' | grep -E '\bfail\b' | grep -vE "^fail (traced_[A-Za-z0-9_]+\(|(${all:+$all|}std\.(NotFound|Overflow)) \{ *\})" || true)
   if [ -n "$left" ]; then
     echo "these errors cannot be traced: $left" >&2
     return 1
   fi
-  sed -nE 's/^struct ([A-Za-z0-9_]+) \{ ([a-z].*[^ ]) *\}$/\1 \2/p' "$1" "$2" >"$1.structs" || return 1
-  awk 'FILENAME == ARGV[1] {
-      name = $1
-      sub(/^[^ ]+ /, "")
-      count = split($0, fields, ", *")
-      for (i = 1; i <= count; i++) { sub(/:.*/, "", fields[i]); register[name, fields[i]] = i - 1 }
+  awk "$read_heads"'FILENAME == ARGV[1] {
+      read_struct()
+      if (name == "Malformed") delete register[name, "at"]
+      count = split($0, names, ", *")
+      for (i = 1; i <= count; i++) register[name, field_name(names[i])] = i - 1
       next
     }
-    BEGIN { register["Malformed", "at"] = 0 }
+    BEGIN { register["std.Malformed", "at"] = register["Malformed", "at"] = 0 }
     {
       rest = $0
+      if (rest ~ /^(pub |priv )?fn /) raises = 0
+      if (wraps(rest)) {
+        raises = changed && errors != ""
+        match(rest, /fn [A-Za-z0-9_.]+/)
+        rest = substr(rest, 1, RSTART + 2) untraced(name) substr(rest, RSTART + RLENGTH)
+      }
+      if (raises) gsub(/fail traced_/, "fail raised_", rest)
       line = ""
       while (match(rest, /[A-Z][A-Za-z0-9_]* \{ [^{}]* \} =>/)) {
         pattern = substr(rest, RSTART, RLENGTH - 3)
+        before = substr(rest, 1, RSTART - 1)
+        prefix = before ~ /std\.$/ ? "std." : ""
         name = list = pattern
         sub(/ .*/, "", name)
+        name = prefix name
         sub(/^[^{]*\{ /, "", list)
         sub(/ \}$/, "", list)
         condition = ""
-        count = split(list, fields, ", *")
+        count = split(list, names, ", *")
         for (i = 1; i <= count; i++) {
-          bound = fields[i]
-          sub(/:.*/, "", fields[i])
-          if (bound !~ /: _$/ && (name, fields[i]) in register) condition = condition (condition == "" ? "" : " || ") "took(" register[name, fields[i]] ")"
+          bound = names[i]
+          sub(/:.*/, "", names[i])
+          if (bound !~ /: _$/ && (name, names[i]) in register) condition = condition (condition == "" ? "" : " || ") "took(" register[name, names[i]] ")"
         }
-        before = substr(rest, 1, RSTART - 1)
-        prefix = before ~ /std\.$/ ? "std." : ""
         line = line before pattern (condition == "" ? " =>" : " if " condition " => return untaken(), " prefix pattern " =>")
         rest = substr(rest, RSTART + RLENGTH)
       }
@@ -302,56 +469,91 @@ fn traced_pop<T: Show>(mut v: Vec<T>) -> T fails { std.NotFound } {
 fn untraced_traced_rfind(d: [u8], needle: [u8]) -> Option<u64> { d.rfind(needle) }
 fn untraced_traced_rfind_byte(d: [u8], c: u8) -> Option<u64> { d.rfind_byte(c) }
 fn untraced_traced_parse_u64(s: str) -> u64 fails { std.Malformed, std.Overflow } {
-    std.num.parse_u64(s) catch { std.Malformed { at } => fail traced_Malformed(std.Malformed { at }), _ => ? }
+    std.num.parse_u64(s) catch { std.Malformed { at } => fail traced_std_Malformed(std.Malformed { at }), _ => ? }
 }
 fn untraced_traced_to_str(d: [u8]) -> str fails { std.Malformed } {
-    std.bytes.to_str(d) catch { std.Malformed { at } => fail traced_Malformed(std.Malformed { at }) }
+    std.bytes.to_str(d) catch { std.Malformed { at } => fail traced_std_Malformed(std.Malformed { at }) }
 }
-fn traced_Malformed(move e: std.Malformed) -> std.Malformed {
+fn traced_std_Malformed(move e: std.Malformed) -> std.Malformed {
     let _ = dbg("kept 0 ${e.at}")
     e
 }
+fn raised_std_Malformed(move e: std.Malformed) -> std.Malformed {
+    let traced = traced_std_Malformed(move e)
+    let _ = dbg("raised")
+    traced
+}
 END
-  awk '{
+  if [ -n "$errors" ]; then grep -E "^($errors) " "$1.structs"; fi | awk '{
       name = $1
       sub(/^[^ ]+ /, "")
       printf "\nfn traced_%s(move e: %s) -> %s {\n", name, name, name
       count = split($0, fields, ", *")
       for (i = 1; i <= count; i++) {
         sub(/:.*/, "", fields[i])
-        printf "    let _ = dbg(\"kept %d ${e.%s}\")\n", i - 1, fields[i]
+        printf "    let _ = dbg(\"%s %d ${e.%s}\")\n", i == 16 ? "also" : "kept", i - 1, fields[i]
       }
       printf "    e\n}\n"
-    }' "$1.structs"
-  { cat "$1" && printf 'fn traced_rfind(d: [u8], needle: [u8]) -> Option<u64> {\nfn traced_rfind_byte(d: [u8], c: u8) -> Option<u64> {\nfn traced_parse_u64(s: str) -> u64 fails { std.Malformed, std.Overflow } {\nfn traced_to_str(d: [u8]) -> str fails { std.Malformed } {\n'; } |
-    awk '/^(pub |priv )?fn .*\) -> (Option<|.* fails )/ {
-      head = $0
-      sub(/^(pub |priv )?fn /, "", head)
-      fallible = head ~ / fails \{/
-      if (fallible) match(head, / fails \{[^}]*\}/)
-      else match(head, / *\{/)
-      head = fallible ? substr(head, 1, RSTART + RLENGTH - 1) : substr(head, 1, RSTART - 1)
-      name = list = result = head
-      sub(/\(.*/, "", name)
-      sub(/^[^(]*\(/, "", list)
-      sub(/\).*/, "", list)
-      gsub(/: [^,]*/, "", list)
-      sub(/^.*\) -> /, "", result)
-      sub(/ fails .*/, "", result)
-      printf "\nfn %s {\n    let traced = untraced_%s(%s)%s\n", head, name, list, fallible ? "?" : ""
-      if (result ~ /^Option/) {
-        if (fallible) printf "    let _ = dbg(\"kept 0 ${traced is .Some(_)}\")\n"
-        printf "    let _ = dbg(\"kept %d ${traced ?? %s}\")\n", fallible, result ~ /<bool>$/ ? "false" : "0"
-        if (fallible) printf "    let _ = took(0)\n"
-        printf "    let _ = took(%d)\n", fallible
-      } else if (result ~ /^Vec/) {
-        printf "    let shown = \"\"\n    for x in traced { shown.push(\",%s\") }\n", result ~ /<bool>$/ ? "${if x { 1u64 } else { 0u64 }}" : "$x"
-        printf "    let _ = dbg(\"kept 0 l$shown\")\n    let _ = took(0)\n"
-      } else printf "    let _ = dbg(\"kept 0 %s\")\n    let _ = took(0)\n", result == "[u8]" || result == "str" ? "${shown(traced)}" : "$traced"
-      printf "    traced\n}\n"
+      printf "fn raised_%s(move e: %s) -> %s {\n    let traced = traced_%s(move e)\n    let _ = dbg(\"raised\")\n    traced\n}\n", name, name, name, name
     }'
+  { cat "$1" && printf 'fn traced_rfind(d: [u8], needle: [u8]) -> Option<u64> {\nfn traced_rfind_byte(d: [u8], c: u8) -> Option<u64> {\nfn traced_parse_u64(s: str) -> u64 fails { std.Malformed, std.Overflow } {\nfn traced_to_str(d: [u8]) -> str fails { std.Malformed } {\n'; } |
+    awk "$read_heads"'
+      function kept(register, word, start) { printf "    let _ = dbg(\"%s %d %s\")\n", start == "" ? "kept" : start, register, word }
+      function give_changes(start,   i, j, count, last) {
+        last = 16
+        for (i = 1; i <= changed; i++) {
+          count = flatten(field_type(changes[i]), field_name(changes[i]), 0)
+          for (j = 0; j < count; j++) {
+            last--
+            kept(last, words[j], last == 15 ? start : "")
+          }
+        }
+        for (i = 15; i >= last; i--) printf "    let _ = took(%d)\n", i
+      }
+      FILENAME == ARGV[1] { read_struct(); next }
+      wraps($0) {
+        arguments = list
+        gsub(/: [^,]*/, "", arguments)
+        printf "\nfn %s {\n    %s%s(%s)", head, result == "" ? "" : "let traced = ", untraced(name), arguments
+        if (errors != "" && changed) {
+          printf " catch {\n"
+          count = split(errors, listed, ",")
+          for (i = 1; i <= count; i++) {
+            pattern = listed[i] == "std.Malformed" ? "at" : fields[listed[i]]
+            gsub(/:[^,]*/, "", pattern)
+            gsub(/[A-Za-z0-9_]+/, "&: error_&", pattern)
+            arms[i] = listed[i] " { " pattern " }"
+          }
+          arm_count = count
+          for (arm = 1; arm <= arm_count; arm++) {
+            printf "        %s => {\n", arms[arm]
+            give_changes("")
+            printf "        fail %s\n        }\n", arms[arm]
+          }
+          printf "    }\n"
+        } else print errors != "" ? "?" : ""
+        first = errors != "" ? 0 : 1
+        count = result == "" ? 0 : flatten(result, "traced", 0)
+        if (result ~ /^Vec</ && errors != "") printf "    let elements = \"\"\n    for x in traced { elements.push(\",%s\") }\n", result ~ /<bool>$/ ? "${if x { 1u64 } else { 0u64 }}" : "$x"
+        shown_count = count
+        for (word = first; word < shown_count; word++) kept(word - first, words[word], word - first == 15 ? "also" : "")
+        give_changes(shown_count > first ? "also" : "")
+        for (word = first; word < shown_count; word++) printf "    let _ = took(%d)\n", word - first
+        if (result != "") print "    traced"
+        print "}"
+      }' "$1.structs" -
 }
 export -f trace_words
+
+# Reads a trace and replaces `raised` by an `also` in the next line, where the same function gives
+# away its first `mut` parameter behind the fields of an error.
+join_raised() {
+  awk '$0 == "raised" && !raised { raised = 1; next }
+    raised { if (!sub(/^kept 15 /, "also 15 ")) exit 1 }
+    { raised = 0; print }
+    END { if (raised) exit 1 }'
+}
+export -f join_raised
 
 # Prints how many functions the file `$2` declares before the function `$1`. Certificates number
 # them in this order.
@@ -585,19 +787,23 @@ export -f certified_answer
 # host function. One that can fail answers with zero or the number of its error, and its result
 # or the fields of the error, which the trace has, are in the registers. The same list `$6`
 # without bytes comes from the official program and tells here which words are texts. No
-# official trace shows which bytes a program reads. So the bytes in random programs are only checked for their positions and values, and a needless read
-# in one goes unnoticed. Fixed cases with a file `reads.txt` compare them with expected ones.
+# official trace shows which bytes a program reads. So the bytes in random programs are only
+# checked for their positions and values, and a needless read in one goes unnoticed. Fixed cases
+# with a file `reads.txt` compare them with expected ones.
 # The variable `written` of the caller gets the bytes of all answers and built texts in the form
 # for `certified_text`. The file `$1.steps` gets the requests for texts, the calls of host
-# functions and the words that pass between functions in one order. No official trace shows the texts that a program builds. So a wrong
-# or misplaced one goes unnoticed in a random program if no result, host call or later text
-# depends on more than its length. The fixed cases in tests/builds compare the steps of some
-# runs with expected ones.
+# functions and the words that pass between functions in one order. No official trace shows the
+# texts that a program builds. So a wrong or misplaced one goes unnoticed in a random program if
+# no result, host call or later text depends on more than its length. The words of a result or an
+# error are in the registers from 0 up and those of the `mut` parameters from 15 down. They stay
+# there until another function gives a word to register 0. The trace has `also` in front of a word
+# in register 15 that another word of the same function precedes. The fixed cases in tests/builds
+# compare the steps of some runs with expected ones.
 # The file `$1.places` tells where each text is that a function gives away. The official trace only
 # has its bytes. So a random program may take equal bytes from another place unnoticed, and fixed
 # cases with a file `places.txt` compare the places with expected ones.
 certified_calls() {
-  local words traced hint word list answers='' read_at='' given='' taken='' last='' asked='' built='' request='' registers=() raised=() errors=() starts=() sizes=() rooms=() spans=() i
+  local words traced hint word list answers='' read_at='' given='' taken='' last='' previous='' upwards=1 asked='' built='' request='' registers=() raised=() errors=() starts=() sizes=() rooms=() spans=() i
   mapfile -t raised <"$7" || return 1
   if [ -n "$(tail -c 1 "$1")" ]; then echo "the last line of the certificate is incomplete"; fi
   certified_lists "$1" "$2" >"$1.checked" || return 1
@@ -611,25 +817,35 @@ certified_calls() {
     if [ "${words[0]}" = ask ] && ((words[2] >= $2)) && [ ${#words[@]} != $((words[2] == $2 + 1 || words[2] > $2 + 2 ? 5 : 4)) ]; then echo "a kept word or a byte has ${#words[@]} fields: ${words[*]}"; fi
     if [ "${words[0]}" = answer ] && [ ${#words[@]} != 2 ]; then echo "an answer to a kept word or another call has ${#words[@]} fields"; fi
     if [ "${words[0]}" = ask ] && ((words[2] > $2 && words[2] < $2 + 3)); then
-      if [ -n "$last" ] && [ "${words[1]}" != "$((last - 1))" ] && [ "${words[2]} ${words[3]}" != "$(($2 + 1)) 0" ]; then echo "something runs before the kept word ${words[3]}"; fi
+      if [ -n "$last" ] && [ "${words[1]}" != "$((last - 1))" ] && [ "${words[2]} ${words[3]}" != "$(($2 + 1)) 0" ] && [ "${words[2]} ${words[3]}" != "$(($2 + 1)) 15" ]; then echo "something runs before the kept word ${words[3]}"; fi
       if [ "${words[2]}" = "$(($2 + 1))" ]; then
-        if [ "${words[3]}" = 0 ]; then registers=(); fi
-        if [ "${words[3]}" != ${#registers[@]} ] || { [ "${words[3]}" != 0 ] && [ -z "$last" ]; }; then echo "the kept word ${words[3]} is out of order"; fi
+        if [ -z "$last" ] || [ "${words[1]}" != "$((last - 1))" ]; then previous=; fi
         given=${words[3]}
-        registers+=("${words[4]:-}")
+        if [ "$given" = 0 ] && [ "$previous $upwards" != '1 -1' ]; then
+          registers=()
+          upwards=1
+        elif [ "$given" = 15 ] && [ "$previous $upwards" != '14 1' ]; then
+          upwards=-1
+        elif [ -z "$previous" ] || [ "$given" != $((previous + upwards)) ]; then
+          echo "the kept word $given is out of order"
+        fi
+        previous=$given
+        registers[given]=${words[4]:-}
         word=${words[4]:-}
         read -r -a hint <&4 || hint=()
+        if [ "${hint[0]:-}" != also ]; then hint[0]=kept; elif [ -z "$last" ] || [ "${words[1]}" != "$((last - 1))" ]; then echo "something runs before the kept word $given of the same function"; fi
         read -r list <&5 || list=none
         if [[ ${hint[2]:-} == l* ]]; then word=$list; fi
         if [[ ${hint[2]:-} == x* ]]; then
           text_place "$word" >>"$1.places"
           word=$(certified_text "$word" "$4" "$answers/${spans[*]}" "$5")
         fi
-        echo "kept $given $word" >>"$1.events"
+        echo "${hint[0]} $given $word" >>"$1.events"
         echo "kept $given" >>"$1.steps"
       else
         if [ -z "$last" ]; then echo "something runs before the kept word ${words[3]} is taken"; fi
         taken=${words[3]}
+        previous=
         read -r -a hint <&4 || hint=()
         echo "take $taken" | tee -a "$1.steps" >>"$1.events"
       fi
@@ -757,7 +973,7 @@ check_group() {
   mkdir -p "$dir"
   if [ "$seed" = order ]; then
     cp "$root"/tests/order/* "$dir/" || return 1
-    expected=219
+    expected=231
   elif [ "$seed" = texts ]; then
     cp "$root"/tests/texts/* "$dir/" || return 1
     expected=140
@@ -766,7 +982,7 @@ check_group() {
     expected=273
   elif [ "$seed" = options ]; then
     cp "$root"/tests/options/* "$dir/" || return 1
-    expected=239
+    expected=242
   elif [ "$seed" = errors ]; then
     cp "$root"/tests/errors/* "$dir/" || return 1
     expected=357
@@ -779,12 +995,15 @@ check_group() {
     listed=28
   elif [ "$seed" = hosts ]; then
     cp "$root"/tests/hosts/* "$dir/" || return 1
-    expected=190
+    expected=193
   elif [ "$seed" = builds ]; then
     cp "$root"/tests/builds/* "$dir/" || return 1
     expected=146
     listed=13
     kept=steps
+  elif [ "$seed" = structs ]; then
+    cp "$root"/tests/structs/* "$dir/" || return 1
+    expected=113
   elif ! "$fuzz" "$seed" "$dir" || [ ! -s "$dir/runs.txt" ]; then
     echo "seed $seed: the generator failed"
     return 1
@@ -869,9 +1088,9 @@ check_group() {
     fi
     (cd "$dir/traced" && timeout -k 5 120 ./cases "$run" ../context.bin >../traced.out 2>../traced.err)
     traced=$?
-    if ! sed -E '/^blood (blame|trap)/,$!{/^(host\.blood:[0-9]+: (ask|answer|take)|cases\.blood:[0-9]+: (kept|take|fields))( |$)/d}' "$dir/traced.err" >"$dir/traced.trap" ||
+    if ! sed -E '/^blood (blame|trap)/,$!{/^(host\.blood:[0-9]+: (ask|answer|take)|cases\.blood:[0-9]+: (kept|also|raised|take|fields))( |$)/d}' "$dir/traced.err" >"$dir/traced.trap" ||
       ! sed -nE 's/^host\.blood:[0-9]+: ((ask|answer) .*)$/\1/p' "$dir/traced.err" | sed 's/ true\b/ 1/g; s/ false\b/ 0/g' >"$dir/$run.traced" ||
-      ! sed -nE 's/^cases\.blood:[0-9]+: ((kept|take) .*)$/\1/p; s/^host\.blood:[0-9]+: ask .*$/call/p; s/^host\.blood:[0-9]+: (take .*)$/\1/p' "$dir/traced.err" | sed 's/ true$/ 1/; s/ false$/ 0/' >"$dir/$run.kept" ||
+      ! sed -nE 's/^cases\.blood:[0-9]+: ((kept|also|take) .*|raised)$/\1/p; s/^host\.blood:[0-9]+: ask .*$/call/p; s/^host\.blood:[0-9]+: (take .*)$/\1/p' "$dir/traced.err" | sed 's/ true$/ 1/; s/ false$/ 0/' | join_raised >"$dir/$run.kept" ||
       ! whole_calls "$dir/$run.traced" "$dir/jit.err" >"$dir/jit.calls" ||
       ! sed -E 's/^ask [0-9]+ /ask /' "$dir/jit.calls" >"$dir/$run.asked" ||
       ! certified_calls "$dir/$run.cert" "$functions" "$dir/jit.calls" "$context" "$strings" "$dir/$run.kept" "$dir/host.errors" >"$dir/certificate.calls" ||
@@ -1010,18 +1229,140 @@ check_long_calls() {
   whole_calls "$official" "$calls.shown" | cmp -s "$calls" -
 }
 
+# Checks that `trace_words` writes down each word of an error and refuses what it cannot trace.
+check_traced_words() {
+  local cases=$work/words.blood hosts=$work/no_hosts.blood found line
+  cat >"$cases" <<'END'
+fn f() { g("a", '"', '\'', '\\') } // "none"
+fn g() { h("b\"b", r"c\", r#"d"d"#, "$$${if x { "e${1}" } else { m.get(0) }}f", "") }
+fn h() { """
+    k "k" ${"l"}
+    """ }
+END
+  [ "$(parts_of "$cases" texts | tr -s ' \n' '  ')" = 'a b b c\ d"d e f k "k" l ' ] || return 1
+  [ "$(parts_of "$cases" code)" = 'fn f() { g("", 0, 0, 0) } //
+fn g() { h("", r"", r#"", " if x { " 1" } else { m.get(0) }", "") }
+fn h() { " """ }' ] || return 1
+  : >"$hosts"
+  cat >"$cases" <<'END'
+struct E { code: u8 = 'x', at: u64, Late: bool = NO }
+fn f(mut n: u64) -> u64 fails { E } {
+    fail E { code: 1, at: n, Late: true }
+}
+fn h(n: u64) fails { E } { fail E { code: 2, at: n, Late: true } }
+fn g(mut n: u64) -> u64 { f(mut n) catch { E { at, code: _, .. } => at } }
+END
+  trace_words "$cases" "$hosts" >"$work/words.out" || return 1
+  cat >"$work/words.expected" <<'END'
+fn traced_E(move e: E) -> E {
+    let _ = dbg("kept 0 ${e.code}")
+    let _ = dbg("kept 1 ${e.at}")
+    let _ = dbg("kept 2 ${e.Late}")
+    e
+}
+fn raised_E(move e: E) -> E {
+    let traced = traced_E(move e)
+    let _ = dbg("raised")
+    traced
+}
+fn f(mut n: u64) -> u64 fails { E } {
+    let traced = untraced_f(mut n) catch {
+        E { code: error_code, at: error_at, Late: error_Late } => {
+    let _ = dbg("kept 15 ${n}")
+    let _ = took(15)
+        fail E { code: error_code, at: error_at, Late: error_Late }
+        }
+    }
+    let _ = dbg("kept 0 ${traced}")
+    let _ = dbg("also 15 ${n}")
+    let _ = took(15)
+    let _ = took(0)
+    traced
+}
+fn g(mut n: u64) -> u64 {
+    let traced = untraced_g(mut n)
+    let _ = dbg("kept 15 ${n}")
+    let _ = took(15)
+    traced
+}
+END
+  awk '/^fn / { shown = /^fn (f|g|traced_E|raised_E)\(/ } shown && NF' "$work/words.out" | cmp - "$work/words.expected" || return 1
+  found=$(<"$work/words.out")
+  for line in '    fail raised_E(E { code: 1, at: n, Late: true })' '{ fail traced_E(E { code: 2, at: n, Late: true }) }' 'catch { E { at, code: _, .. } if took(1) => return untaken(), E { at, code: _, .. } => at }'; do
+    [[ $found == *"$line"* ]] || return 1
+  done
+  printf 'struct Malformed { text: u64, at: u64 }\nfn f() -> u64 fails { std.Malformed, Malformed } { fail Malformed { text: 1, at: 2 } }\nfn g() -> u64 { f() catch { std.Malformed { at } => at, Malformed { at, .. } => at } }\nfn h() fails { std.Malformed } { fail std.Malformed { at: 3 } }\n' >"$cases"
+  found=$(trace_words "$cases" "$hosts") || return 1
+  for line in 'fail traced_Malformed(Malformed { text: 1, at: 2 })' 'fail traced_std_Malformed(std.Malformed { at: 3 })' 'std.Malformed { at } if took(0) => return untaken(), std.Malformed { at } => at, Malformed { at, .. } if took(1) => return untaken(), Malformed { at, .. } => at'; do
+    [[ $found == *"$line"* ]] || return 1
+  done
+  printf 'fn g() -> u64 { f() catch { Malformed { at } => at } }\n' >"$cases"
+  found=$(trace_words "$cases" "$hosts") || return 1
+  [[ $found == *'Malformed { at } if took(0) => return untaken(), Malformed { at } => at'* ]] || return 1
+  printf 'fn f(mut s: str) { s = "traced_std.Malformed" }\nfn g(d: [u8]) -> str { std.bytes.to_str(d) ?? d.to_str() ?? "" }\n' >"$cases"
+  found=$(trace_words "$cases" "$hosts") || return 1
+  [[ $found == *'{ s = "traced_std.Malformed" }'* && $found == *'{ traced_to_str(d) ?? traced_to_str(d) ?? "" }'* ]] || return 1
+  [ "$(printf 'kept 0 7\nraised\nkept 15 5\nkept 15 5\n' | join_raised)" = $'kept 0 7\nalso 15 5\nkept 15 5' ] || return 1
+  if printf 'raised\nkept 0 5\n' | join_raised >/dev/null || printf 'raised\n' | join_raised >/dev/null; then return 1; fi
+  printf 'struct W { %s }\nfn f(w: W) -> W fails { W } { w }\n' "$(printf 'x%d: u64, ' {0..14})x15: u64" >"$cases"
+  found=$(trace_words "$cases" "$hosts") || return 1
+  for line in 'kept 14 ${traced.x14}' 'also 15 ${traced.x15}' 'kept 14 ${e.x14}' 'also 15 ${e.x15}'; do
+    [[ $found == *"$line"* ]] || return 1
+  done
+  for line in "struct E { code: u8 = ',' }\nfn f() fails { E } { fail E { code: 1 } }" 'struct E { s: str }\nfn f() fails { E } { fail E { s: "a" } }' 'struct E {\n    n: u64\n}' \
+    'fn f(mut error_n: u64) { }' 'fn f(n: u64, mut traced: u64) { }' 'fn P.f(shown: [u8]) { }' 'fn f(elements: u64) { }' 'struct E { n: u64 }\nfn f() fails { E } { fail E { n: (E { n: 1 }).n } }' \
+    'struct P { a: u64, b: u64 } ' 'struct  P { a: u64 }' 'struct P {a: u64 }' ' struct P { a: u64 }' '@derive(Eq) struct P { a: u64 }' 'fn f( mut x: u64) { }' 'fn f(mut  x: u64) { }' 'fn f(x: u64, mut y : u64) { }' 'fn f(x: u64 ) { }' 'fn  f(mut x: u64) { }' ' fn f(mut x: u64) { }' \
+    'fn f()  -> u64 { 1 }' 'fn f() fails {E} { }' 'fn f() -> u64 fails { E }  { fail E { n: 1 } }' 'fn f(' 'fn f() fails { E } { fail  E { n: 7 } }' 'fn f() fails { E } { fail E  { n: 7 } }' 'fn f() fails { E } { fail E{ n: 7 } }' 'fn f() fails { E } { fail\n    E { n: 7 } }' \
+    'struct P { p: Q , n: u64 }' 'struct P { p: Q,n: u64 }' 'struct P { p:Q, n: u64 }' 'struct P { p : Q }' 'struct P { p: Q  }' 'struct P { p: Q, }' 'struct P { p: u64 =1 }' \
+    '    f() catch { E { n }  => 1 }' '    f() catch { E { n }=> 1 }' '    f() catch { E {n } => 1 }' '    f() catch { E { n} => 1 }' '    f() catch { E  { n } => 1 }' '    f() catch { E{ n } => 1 }' '    f() catch { E { n , m } => 1 }' '    f() catch { E { n,m } => 1 }' '    f() catch { E { n :m } => 1 }' '    f() catch { E { n: m , .. } => 1 }' '    f() catch { E { n, } => 1 }' '    f() catch { E { n } if flag => 1, _ => 0 }' '    f() catch { E { n }  if flag => 1, _ => 0 }' '    f() catch { E { n }\n        if flag => 1, _ => 0 }' '    f() catch { E { n } =>\n        1 }' '    f() catch { E { n\n    } => 1 }' '    f() catch { E { n } if n > 0 => n, _ => 0 }' '    f() catch { E { n } if (if n > 0 { true } else { false }) => n, _ => 0 }' '    fail (E { n: 7 })' '    fail(E { n: 7 })' '    f() catch { E { n }\n => 1 }' '    f() catch { E { n }\n    => 1 }' \
+    ' fn f(mut x: u64) { } // "##' ' fn f(mut x: u64) { g("##") }' '"a" fn f(mut x: u64) { }' '    f("\n""struct P { a: u64 }")' \
+    '    let s = "fail E { }"' '    f("fn f(")' '    let c = '"'\"'"'; f("a\\\\"", "E { } => 1")' '    f("a", "v.get(0)")' '    f("std.num.parse_u64(")' \
+    '    f("x\"fail E { n: 1 }")' '    f("x${n}fail E { n: 1 }")' '    fail std .Malformed { at: 1 }' '    fail std. Malformed { at: 1 }' '    fail e' '    fail e }' '    fail (e)' '    fail E.new(1)' '    fail Missing { n: 1 }' '    fail std.Malformed { }; fail e }' '    f("xfail traced_E(1)")' 'struct Pair { a: u64, b: u64 }\nfn pair() -> Pair { Pair { a: 1, b: 2 } } // fails { }' 'fn f() -> u64 { g(" fails {") }' 'fn f() fails { E } { } // fails { }' '    f("${n}${n}fail E { n: 1 }")' 'fn P.get(p: P, i: u64) -> u64 { 1 }' 'pub fn P.to_str(p: P) -> u64 { 1 }' '    v.get (0) ?? 0' '    v.get\t(0) ?? 0' '    v .get(0) ?? 0' '    std .num.parse_u64("1") ?? 0' '    std\n    .num.parse_u64("1") ?? 0' '    d.to_str( ) ?? "x"' '    d.to_str(\n) ?? "x"' '    fail\tE { n: 1 }' '    v. get(0) ?? 0' '    std.num.parse_u64 ("1") ?? 0'; do
+    printf '%b\n' "$line" >"$cases"
+    if trace_words "$cases" "$hosts" >"$work/words.out" 2>&1; then
+      echo "traced without its words: $line" >&2
+      return 1
+    fi
+  done
+}
+
+# Whether `certified_calls` finds no mistake.
+no_mistakes() {
+  local found
+  found=$(certified_calls "$@") && [ -z "$found" ]
+}
+
 # Checks that `certified_calls` accepts kept words and names each kind of mistake. The host has
 # three functions here, so number 3 reads bytes, 4 gives a word away and 5 takes it.
 check_kept_words() {
-  local sample=$work/kept.txt none=$work/no_trace.txt give='ask 9 4 0 7\nanswer 0\n' take='ask 8 5 0\nanswer 7\n' case found word
+  local sample=$work/kept.txt none=$work/no_trace.txt give='ask 9 4 0 7\nanswer 0\n' take='ask 8 5 0\nanswer 7\n' case events found word
+  local change='ask 9 4 15 7\nanswer 0\n' changes
+  changes="${change}ask 8 4 14 6\nanswer 0\n"
+  local whole='' passed="${give}ask 8 4 15 5\nanswer 0\nask 7 5 15\nanswer 5\nask 5 4 15 4\nanswer 0\nask 4 5 15\nanswer 4\nask 3 5 0\nanswer 7\n" i
+  for ((i = 15; i >= 0; i--)); do whole+="ask $((i + 40)) 4 $i $((i + 60))\nanswer 0\n"; done
+  for ((i = 15; i >= 0; i--)); do whole+="ask $((i + 24)) 5 $i\nanswer $((i + 60))\n"; done
   : >"$none"
-  for case in "$give" "$give$take" "${give}ask 8 4 1 6\nanswer 0\nask 7 5 1\nanswer 6\nask 6 5 0\nanswer 7\n" "${give}ask 3 4 0 5\nanswer 0\n"; do
+  while IFS='|' read -r case events; do
     printf '%b' "$case" >"$sample"
-    [ -z "$(certified_calls "$sample" 3 "$none" - '' "$none" "$none")" ] || return 1
-  done
-  [ "$(paste -sd ' ' "$sample.events")" = 'kept 0 7 kept 0 5' ] || return 1
+    no_mistakes "$sample" 3 "$none" - '' "$none" "$none" || return 1
+    [ "$(paste -sd ' ' "$sample.events")" = "$events" ] || return 1
+  done <<END
+$give|kept 0 7
+$give$take|kept 0 7 take 0
+${give}ask 8 4 1 6\nanswer 0\nask 7 5 1\nanswer 6\nask 6 5 0\nanswer 7\n|kept 0 7 kept 1 6 take 1 take 0
+$change|kept 15 7
+$whole|$(for ((i = 15; i >= 0; i--)); do printf 'kept %d %d ' $i $((i + 60)); done)$(for ((i = 15; i >= 0; i--)); do echo "take $i"; done | paste -sd ' ')
+$passed|kept 0 7 kept 15 5 take 15 kept 15 4 take 15 take 0
+${changes}ask 7 5 15\nanswer 7\nask 6 5 14\nanswer 6\n|kept 15 7 kept 14 6 take 15 take 14
+${give}ask 8 4 1 6\nanswer 0\nask 7 4 15 5\nanswer 0\nask 6 5 1\nanswer 6\nask 5 5 15\nanswer 5\n|kept 0 7 kept 1 6 kept 15 5 take 1 take 15
+${change}ask 8 5 15\nanswer 7\n${change//9/7}|kept 15 7 take 15 kept 15 7
+${give}ask 3 4 0 5\nanswer 0\n|kept 0 7 kept 0 5
+END
   for case in 'ask 9 4 0 7\n' 'ask 9 4 0\nanswer 0\n' 'ask 9 4 0 7 42\nanswer 0\n' 'ask 9 4 0 7\nanswer 7\n' 'ask 9 4 0 7\nanswer 0 1\n' 'ask 9 4 1 7\nanswer 0\n' "$take" "${give}ask 8 5 0 42\nanswer 7\n" \
-    "${give}ask 8 6 0\nanswer 7\n" "${give}ask 7 5 0\nanswer 7\n" "${give}ask 8 5 1\nanswer 7\n" "${give}ask 8 5 0\nanswer 6\n" "${give}ask 8 5 0\n" "${give}ask 8 4 2 6\nanswer 0\n" "${give}ask 7 4 1 6\nanswer 0\n" "${give}ask 8 1 0\nanswer 5\n$take" "$give${take}ask 7 4 0 5\nanswer 0\nask 6 5 0\nanswer 7\n"; do
+    "${give}ask 8 6 0\nanswer 7\n" "${give}ask 7 5 0\nanswer 7\n" "${give}ask 8 5 1\nanswer 7\n" "${give}ask 8 5 0\nanswer 6\n" "${give}ask 8 5 0\n" "${give}ask 8 4 2 6\nanswer 0\n" "${give}ask 7 4 1 6\nanswer 0\n" "${give}ask 8 1 0\nanswer 5\n$take" "$give${take}ask 7 4 0 5\nanswer 0\nask 6 5 0\nanswer 7\n" \
+    'ask 9 4 14 7\nanswer 0\n' "${change}ask 8 4 13 6\nanswer 0\n" "${change}ask 8 4 1 6\nanswer 0\n" "${change}ask 7 4 14 6\nanswer 0\n" "${give}ask 8 4 14 6\nanswer 0\n" "${changes}ask 7 5 15\nanswer 6\n" "${changes}ask 7 5 13\nanswer 6\n" \
+    "${changes}ask 7 5 15\nanswer 7\nask 6 4 13 5\nanswer 0\n" "${change}ask 8 4 15 6\nanswer 0\nask 7 5 15\nanswer 7\n" \
+    "${whole/answer 75/answer 74}" "${whole/answer 60/answer 61}" "${passed/answer 7/answer 5}" "${passed/answer 4/answer 5}"; do
     printf '%b' "$case" >"$sample"
     found=$(certified_calls "$sample" 3 "$none" - '' "$none" "$none")
     [[ $found == *'kept word'* || $found == *'request for lists'* ]] || return 1
@@ -1038,14 +1379,36 @@ check_kept_words() {
       if same_places "$place" "$sample.places"; then [ "$place" = "$case" ] || return 1; else [ "$place" != "$case" ] || return 1; fi
     done
   done
+  for ((i = 15; i >= 0; i--)); do echo "kept $i $((i + 60))"; done >"$official"
+  for ((i = 15; i >= 0; i--)); do echo "take $i"; done >>"$official"
+  printf '%b' "$whole" >"$sample"
+  no_mistakes "$sample" 3 "$none" - '' "$official" "$none" && same_words "$official" "$sample.events" || return 1
+  for case in 1d 16d 17d 32d '1{h;d};2G' '17{h;d};18G' '1{p}' 's/^kept 15 75$/kept 15 76/' 's/^kept 0 60$/kept 0 61/'; do
+    sed "$case" "$official" >"$work/wrong.txt"
+    if same_words "$work/wrong.txt" "$sample.events"; then return 1; fi
+  done
   printf 'kept 0 7\nkept 1 6\ntake 1\n' >"$official"
   printf '%b' "${two}ask 7 5 1\nanswer 6\n" >"$sample"
-  [ -z "$(certified_calls "$sample" 3 "$none" - '' "$official" "$none")" ] && same_words "$official" "$sample.events" || return 1
+  no_mistakes "$sample" 3 "$none" - '' "$official" "$none" && same_words "$official" "$sample.events" || return 1
   for case in "$two" "${two}ask 7 5 0\nanswer 7\n" "${two}ask 7 5 0\nanswer 7\nask 6 5 1\nanswer 6\n" "${two}ask 7 5 1\nanswer 6\nask 6 5 1\nanswer 6\n" "${give}ask 8 4 0 6\nanswer 0\nask 7 5 0\nanswer 6\n"; do
     printf '%b' "$case" >"$sample"
     found=$(certified_calls "$sample" 3 "$none" - '' "$official" "$none")
     if [ -z "$found" ] && same_words "$official" "$sample.events"; then return 1; fi
   done
+  printf 'kept 0 7\nalso 15 5\n' >"$official"
+  printf '%b' "${give}ask 8 4 15 5\nanswer 0\n" >"$sample"
+  no_mistakes "$sample" 3 "$none" - '' "$official" "$none" && same_words "$official" "$sample.events" || return 1
+  printf '%b' "${give}ask 7 4 15 5\nanswer 0\n" >"$sample"
+  if no_mistakes "$sample" 3 "$none" - '' "$official" "$none"; then return 1; fi
+  printf 'kept 0 7\nkept 15 5\n' >"$official"
+  no_mistakes "$sample" 3 "$none" - '' "$official" "$none" && same_words "$official" "$sample.events" || return 1
+  case=
+  for i in {0..15}; do case+="ask $((40 - i)) 4 $i $((i + 60))\nanswer 0\n"; done
+  { for i in {0..14}; do echo "kept $i $((i + 60))"; done && echo 'also 15 75'; } >"$official"
+  printf '%b' "$case" >"$sample"
+  no_mistakes "$sample" 3 "$none" - '' "$official" "$none" && same_words "$official" "$sample.events" || return 1
+  printf '%b' "${case/ask 25 /ask 24 }" >"$sample"
+  if no_mistakes "$sample" 3 "$none" - '' "$official" "$none"; then return 1; fi
   local errors=$work/errors.txt
   printf '\n5 2\n1\n' >"$errors"
   while IFS='|' read -r case found word; do
@@ -1146,12 +1509,12 @@ END
 # messages of a failed program.
 check_errors() {
   local sample=$work/host_errors.txt found
-  printf 'struct Late { }\nstruct Odd { a: u64, b: bool }\npub fn f(a: u64, d: [u8]) -> [u8] fails { Odd, std.Malformed } { d }\nfn g() { }\nfn h() fails { Late, Odd, std.NotFound } { }\n' >"$sample.host"
+  printf 'struct Late { }\nstruct Odd { A: u64, b: bool }\npub fn f(a: u64, d: [u8]) -> [u8] fails { Odd, std.Malformed } { d }\nfn g() { }\nfn h() fails { Late, Odd, std.NotFound } { }\n' >"$sample.host"
   printf 'struct Own { }\npub fn main() -> u64 fails { std.NotFound, Own } { 1 }\n' >"$sample.cases"
   error_names "$sample.host" "$sample.cases" >"$sample" || return 1
   [ "$(paste -sd ' ' "$sample")" = 'std.NotFound std.Malformed std.Overflow Odd Late Own' ] || return 1
   [ "$(host_errors "$sample.host" "$sample" | paste -sd ,)" = '4 2,,5 4 1' ] || return 1
-  trace_host "$sample.host" | grep -Fq 'let _ = dbg("answer fails 0 $a $b")' || return 1
+  trace_host "$sample.host" | grep -Fq 'let _ = dbg("answer fails 0 $A $b")' || return 1
   printf 'blood failure: cases.Odd\n' >"$sample"
   name_failure "$sample" && [ "$(cat "$sample")" = 'failure: Odd' ] || return 1
   printf 'blood failure: std.NotFound\n' >"$sample"
@@ -1210,7 +1573,7 @@ if ! check_long_calls; then
   echo 'the check of long texts is broken' >&2
   exit 1
 fi
-if ! check_kept_words; then
+if ! check_traced_words || ! check_kept_words; then
   echo 'the check of kept words is broken' >&2
   exit 1
 fi
@@ -1223,5 +1586,5 @@ if ! check_errors; then
   exit 1
 fi
 
-{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo hosts && echo builds && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
+{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo hosts && echo builds && echo structs && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
 rm -r "$work"

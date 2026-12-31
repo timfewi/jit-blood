@@ -248,4 +248,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 236 { std.sys.Stdio.write_out("${lends_out(ctx, 1)}\n")? }
     if run == 237 { std.sys.Stdio.write_out("${lends_out(ctx, 3)}\n")? }
     if run == 238 { std.sys.Stdio.write_out("${lends_out(ctx, 256)}\n")? }
+    if run == 239 { std.sys.Stdio.write_out("${keeps_lent_text(1)}\n")? }
+    if run == 240 { std.sys.Stdio.write_out("${keeps_lent_text(9)}\n")? }
+    if run == 241 { std.sys.Stdio.write_out("${keeps_lent_text(300)}\n")? }
 }

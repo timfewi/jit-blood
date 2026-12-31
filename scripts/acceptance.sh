@@ -3,12 +3,15 @@
 # tests/refused/programs.txt. A line `=== TYPE` starts the body of a function `main` with this
 # result, which tests/refused/preamble.blood follows. A line `=== file` starts a whole file, with
 # the namespace declared in front of it if it does not declare one itself. `<NAME>` stands for the
-# namespace and `<CR>` for a carriage return. Another list can be given.
+# namespace and `<CR>` for a carriage return. The file messages.txt next to them has a line for each
+# program with the kinds of errors from official Blood and the message of the JIT, so that a program
+# which both refuse for another reason than before is noticed. Another list can be given.
 # usage: scripts/acceptance.sh [PROGRAMS]
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 jit=$root/build/jit-blood
 programs=${1:-$root/tests/refused/programs.txt}
+messages=$(dirname "$programs")/messages.txt
 work=$root/build/acceptance
 mkdir -p "$work"
 work=$(mktemp -d "$work/run.XXXXXX")
@@ -35,7 +38,7 @@ if ! awk '
   END { exit bad }
 ' "$programs" >&2; then exit 1; fi
 
-mkdir "$work/programs"
+mkdir "$work/programs" "$work/messages"
 printf 'Package {\n    name: "programs"\n}\n' >"$work/programs/package.blood"
 awk -v directory="$work/programs" -v preamble="$root/tests/refused/preamble.blood" '
   function start(chosen) {
@@ -100,6 +103,8 @@ check_program() {
       ! [[ ${reason#"jit-blood: $file"} =~ $place ]]; then
       echo "the JIT does not refuse this program ($status):"
       cat "$file"
+    else
+      echo "${reason#"jit-blood: $file:"}" | sed -E 's/\bp[0-9]{5}\b/<NAME>/g' >"$work/messages/$(basename "$file" .blood)"
     fi
     rm "$file.out" "$file.err"
   done
@@ -111,7 +116,8 @@ find "$work/programs" -name 'p[0-9]*.blood' -print0 | sort -z | xargs -0 -n 50 -
 # it accepts the rest. Only the main place of a refusal, at the end of its first line, counts.
 mkdir "$work/refused"
 while ! (cd "$work/programs" && blood --db "$work/db" --all-errors --no-color check >"$work/check.log" 2>&1); do
-  mapfile -t found < <(sed -nE 's/^\[[a-z]+\] (rejected|unsupported) .* at (\.\/)?((p[0-9]{5}|good)\.blood):[0-9]+:[0-9]+( .*)?$/\3/p' "$work/check.log" | sort -u)
+  sed -nE 's/^\[([a-z]+)\] (rejected|unsupported) ([a-z_]+)\b.* (at |\(in )(\.\/)?(p[0-9]{5})\.blood:[0-9]+:[0-9]+(\)| .*)?$/\6 \1 \3/p' "$work/check.log" >>"$work/kinds"
+  mapfile -t found < <(sed -nE 's/^\[[a-z]+\] (rejected|unsupported) .* (at |\(in )(\.\/)?((p[0-9]{5}|good)\.blood):[0-9]+:[0-9]+(\)| .*)?$/\4/p' "$work/check.log" | sort -u)
   moved=0
   for name in "${found[@]}"; do
     if [ -e "$work/programs/$name" ]; then
@@ -131,6 +137,15 @@ cat "$work/accepted" "$work/official"
 echo "acceptance: $count programs, official Blood refuses $refused, the JIT accepts $(grep -c '^the JIT does not refuse' "$work/accepted" || true)"
 if [ ! -e "$work/programs/good.blood" ]; then
   echo 'official Blood refuses the control program' >&2
+  exit 1
+fi
+for file in "$work/messages"/p*; do
+  name=$(basename "$file")
+  kinds=$(sed -n "s/^$name //p" "$work/kinds" | sort -u | paste -sd ,)
+  echo "$kinds | $(<"$file")"
+done >"$work/messages.txt"
+if { [ -e "$messages" ] || [ $# = 0 ]; } && ! diff "$messages" "$work/messages.txt"; then
+  echo "programs are refused for other reasons than $messages says; read them and copy $work/messages.txt" >&2
   exit 1
 fi
 if [ "$count" = 0 ] || [ "$refused" != "$count" ] || [ -s "$work/accepted" ]; then exit 1; fi

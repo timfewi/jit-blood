@@ -1,0 +1,1520 @@
+check type_mismatch | 3:24: an `if` with a value needs an `else`
+check type_mismatch | 3:8: an `if` with a value needs an `else`
+check type_mismatch | 3:17: expected (), found an untyped number
+check type_mismatch | 3:8: expected (), found an untyped number
+check type_mismatch | 3:1: expected u64, found bool
+load syntax_error | 3:19: separate statements with a new line or `;`
+check type_mismatch | 4:1: `return` needs a value of type u64
+check type_mismatch | 4:1: `return` needs a value of type u64
+check type_mismatch | 3:22: expected (), found an untyped number
+check type_mismatch | 3:4: a condition must be a bool, found u64
+check type_mismatch | 3:4: a condition must be a bool, found an untyped number
+check type_mismatch | 3:1: expected u64, found u8
+check type_mismatch | 3:8: expected bool, found an untyped number
+load syntax_error | 3:11: expected an expression
+load syntax_error | 3:4: `let` is a keyword or an unsupported construct
+load syntax_error | 3:6: expected `{`
+load syntax_error | 3:6: expected `{`
+load syntax_error | 3:3: unsupported expression
+check cannot_mutate_immutable_borrow | 3:8: `n` cannot be assigned
+check type_mismatch | 3:1: expected u64, found ()
+check type_mismatch | 3:1: expected u64, found ()
+check type_mismatch | 3:1: expected u64, found ()
+check type_mismatch | 3:1: expected u64, found ()
+check infinite_loop_without_type | 3:1: a `loop` needs a `break` or `return`
+check infinite_loop_without_type | 3:1: a `loop` needs a `break` or `return`
+check infinite_loop_without_type | 3:1: a `loop` needs a `break` or `return`
+check infinite_loop_without_type | 3:1: a `loop` needs a `break` or `return`
+load region_escape_loop_control | 3:1: this is only allowed inside a loop
+load region_escape_loop_control | 3:1: this is only allowed inside a loop
+load region_escape_loop_control | 3:8: this is only allowed inside a loop
+check type_mismatch | 3:15: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check type_mismatch | 3:15: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check type_mismatch | 3:12: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check type_mismatch | 3:12: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check untyped_literal | 3:12: only ranges like `a..b`, `[u8]` values and lists can be iterated
+load unbound_name | 4:1: unknown name `i`
+load unbound_name | 3:13: unknown name `i`
+load syntax_error | 3:6: expected `in`
+check type_mismatch | 3:1: expected u64, found ()
+check untyped_literal | 3:17: a loop body has no value
+check untyped_literal | 3:11: a loop body has no value
+load syntax_error | 3:10: expected an expression
+load syntax_error | 3:14: expected an expression
+check untyped_literal | 3:13: give the numbers in this `if` a type, for example 5u64
+check untyped_literal | 3:13: give the numbers in this `if` a type, for example 5u64
+check type_mismatch | 3:7: a condition must be a bool, found u64
+check untyped_literal | 3:13: give the numbers in this `if` a type, for example 5u64
+load syntax_error | 3:15: separate statements with a new line or `;`
+load syntax_error | 4:1: expected `=`
+load old_syntax | 3:5: `mut` is a keyword or an unsupported construct
+check type_mismatch | 4:5: expected u64, found u8
+check type_mismatch | 4:5: expected u64, found bool
+check cannot_mutate_immutable_borrow | 3:1: `n` cannot be assigned
+check cannot_mutate_immutable_borrow | 3:1: `d` cannot be assigned
+check invalid_place | 3:1: unknown name `LIMIT`
+check invalid_place | 3:1: unknown name `g`
+load unbound_name | 3:1: unknown name `y`
+check type_mismatch | 4:6: operands differ: u64 and u8
+check literal_out_of_range | 4:6: the number 256 does not fit in u8
+check type_mismatch | 4:6: operands differ: u8 and u64
+check invalid_operator | 4:3: arithmetic needs numbers, found bool
+check invalid_operator | 4:3: arithmetic needs numbers, found bool
+check type_mismatch | 4:6: expected bool, found an untyped number
+check untyped_literal | 3:1: the previous number is unused
+check untyped_literal | 3:1: the previous number is unused
+check untyped_literal | 3:1: the previous number is unused
+load syntax_error | 3:6: separate statements with a new line or `;`
+check type_mismatch | 4:2: unsupported expression
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example 5u64
+check untyped_literal | 3:9: give the number a type, for example 5u64
+check untyped_literal | 3:9: give the number a type, for example 5u64
+check untyped_literal | 3:9: give the number a type, for example 5u64
+check untyped_literal | 3:9: give the number a type, for example 5u64
+load unbound_name | 4:1: unknown name `x`
+load unbound_name | 3:9: unknown name `x`
+load unbound_name | 3:14: unknown name `x`
+check type_mismatch | 3:15: expected bool, found an untyped number
+check type_mismatch | 3:14: expected u64, found bool
+check type_mismatch | 3:14: expected u64, found u8
+check type_mismatch | 3:13: expected u8, found u64
+check literal_out_of_range | 3:13: the number 256 does not fit in u8
+check type_mismatch | 3:14: expected str, found an array of bytes
+check type_mismatch | 4:5: expected [u8], found str; give the text to a new variable
+check type_mismatch | 4:5: expected [u8], found str; give the text to a new variable
+check type_mismatch | 4:5: expected [u8], found str; give the text to a new variable
+check closure | 3:1: unknown name `g`
+check argument_arity_mismatch | 3:3: an argument is missing here
+check argument_arity_mismatch | 3:6: expected `)`
+load syntax_error | 3:5: expected `)`
+check type_mismatch | 3:3: expected u64, found bool
+check type_mismatch | 3:3: expected u64, found u8
+check unsupported_type | 3:3: unknown name `x`
+check convention_mismatch | 3:3: this parameter is not `mut`, so write the argument without it
+check convention_mismatch | 3:3: `move` is a keyword or an unsupported construct
+check closure | 3:3: unknown name `g`
+check closure | 3:1: unknown name `g`
+check closure | 3:1: unknown name `<NAME>.g`
+check dot_call | 3:3: unsupported method `.g()` of bool
+load syntax_error | 3:3: expected `)`
+check argument_arity_mismatch | 3:3: expected `)`
+check type_mismatch | 3:3: expected [u8], found an untyped number
+check type_mismatch | 3:3: expected [u8], found a text without a declared type
+check type_mismatch | 3:3: expected str, found [u8]
+check type_mismatch | 3:3: expected str, found an array of bytes
+check type_mismatch | 3:3: expected str, found [u8]
+check dot_call | 3:3: unsupported method `.w()` of [u8]
+check dot_call | 3:3: unsupported method `.g()` of u64
+check argument_arity_mismatch | 3:18: expected u8, found bool
+load unbound_name | 3:1: unknown function `std.g`
+check argument_arity_mismatch | 3:4: expected `,`
+load not_built_yet | 3:5: unsupported expression
+check type_mismatch | 3:5: unsupported expression
+check closure | 3:1: unknown name `g`
+load syntax_error | 3:6: separate statements with a new line or `;`
+check type_mismatch | 3:1: expected u64, found ()
+check type_mismatch | 3:8: expected u64, found ()
+check type_mismatch | 3:3: expected u64, found ()
+check type_mismatch | 3:3: expected u64, found ()
+check type_mismatch | 3:8: expected (), found an untyped number
+check type_mismatch | 3:1: expected (), found an untyped number
+check type_mismatch | 3:1: expected (), found u64
+check type_mismatch | 3:1: expected (), found bool
+load syntax_error | 3:1: expected an expression
+check type_mismatch | 3:1: expected (), found u64
+check type_mismatch | 3:1: expected (), found u64
+check type_mismatch | 3:8: expected (), found u64
+load syntax_error | 3:8: `let` is a keyword or an unsupported construct
+check invalid_operator | 4:1: a line that starts with `-` continues the line above only with a space after it
+check invalid_operator | 3:1: arithmetic needs numbers, found bool
+check invalid_operator | 3:1: arithmetic needs numbers, found bool
+check invalid_operator | 3:1: arithmetic needs numbers, found bool
+check invalid_operator | 3:2: `~` needs a u64 or u8
+check invalid_operator | 3:1: expected an expression
+load syntax_error | 3:1: expected an expression
+check invalid_operator | 3:5: expected an expression
+check invalid_operator | 3:3: expected an expression
+load syntax_error | 3:3: expected an expression
+load syntax_error | 3:5: expected an expression
+load syntax_error | 3:3: separate statements with a new line or `;`
+check type_mismatch | 3:1: expected u64, found bool
+check type_mismatch | 3:3: expected `)`
+check type_mismatch | 3:2: expected an expression
+load syntax_error | 3:3: expected `)`
+load syntax_error | 3:3: expected an expression
+load syntax_error | 3:1: expected an expression
+load syntax_error | 3:3: separate statements with a new line or `;`
+load syntax_error | 3:2: separate statements with a new line or `;`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check literal_out_of_range | 3:1: the number 1000 does not fit in u8
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check literal_out_of_range | 2:15: the number 1000 does not fit in u8
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+load syntax_error | 3:2: expected a digit after `_`
+load syntax_error | 3:2: expected a digit after `_`
+load syntax_error | 3:15: expected a digit after `_`
+load syntax_error | 3:10: expected a digit after `_`
+load syntax_error | 2:17: expected a digit after `_`
+load syntax_error | 2:16: expected a digit after `_`
+load unbound_name | 3:1: unknown name `_1`
+load unbound_name | 3:1: unknown name `_1`
+load unbound_name | 3:14: unknown name `_1`
+load unbound_name | 3:9: unknown name `_1`
+load unbound_name | 2:16: a constant or a default needs a literal value
+load unbound_name | 2:15: a constant or a default needs a literal value
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:10: only u64 and u8 literals are supported
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:14: a number needs at least one digit
+load syntax_error | 3:9: a number needs at least one digit
+load syntax_error | 2:16: a number needs at least one digit
+load syntax_error | 2:15: a number needs at least one digit
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:14: a number needs at least one digit
+load syntax_error | 3:9: a number needs at least one digit
+load syntax_error | 2:16: a number needs at least one digit
+load syntax_error | 2:15: a number needs at least one digit
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:14: a number needs at least one digit
+load syntax_error | 3:9: a number needs at least one digit
+load syntax_error | 2:16: a number needs at least one digit
+load syntax_error | 2:15: a number needs at least one digit
+load syntax_error | 3:4: expected a digit after `_`
+load syntax_error | 3:4: expected a digit after `_`
+load syntax_error | 3:17: expected a digit after `_`
+load syntax_error | 3:12: expected a digit after `_`
+load syntax_error | 2:19: expected a digit after `_`
+load syntax_error | 2:18: expected a digit after `_`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:14: a number needs at least one digit
+load syntax_error | 3:9: a number needs at least one digit
+load syntax_error | 2:16: a number needs at least one digit
+load syntax_error | 2:15: a number needs at least one digit
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:14: a number needs at least one digit
+load syntax_error | 3:9: a number needs at least one digit
+load syntax_error | 2:16: a number needs at least one digit
+load syntax_error | 2:15: a number needs at least one digit
+check untyped_literal | 3:10: only u64 and u8 literals are supported
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:1: a number needs at least one digit
+load syntax_error | 3:14: a number needs at least one digit
+load syntax_error | 3:9: a number needs at least one digit
+load syntax_error | 2:16: a number needs at least one digit
+load syntax_error | 2:15: a number needs at least one digit
+check untyped_literal | 3:10: only u64 and u8 literals are supported
+load syntax_error | 3:2: only u64 and u8 literals are supported
+load syntax_error | 3:2: only u64 and u8 literals are supported
+load syntax_error | 3:15: only u64 and u8 literals are supported
+load syntax_error | 3:10: only u64 and u8 literals are supported
+load syntax_error | 2:17: only u64 and u8 literals are supported
+load syntax_error | 2:16: only u64 and u8 literals are supported
+check type_mismatch | 3:2: only u64 and u8 literals are supported
+check type_mismatch | 3:2: only u64 and u8 literals are supported
+check type_mismatch | 3:15: only u64 and u8 literals are supported
+check untyped_literal | 3:10: only u64 and u8 literals are supported
+check type_mismatch | 2:17: only u64 and u8 literals are supported
+check type_mismatch | 2:16: only u64 and u8 literals are supported
+check type_mismatch | 3:1: floating-point numbers are not supported
+check type_mismatch | 3:1: floating-point numbers are not supported
+check type_mismatch | 3:14: floating-point numbers are not supported
+check untyped_literal | 3:9: floating-point numbers are not supported
+check type_mismatch | 2:16: floating-point numbers are not supported
+check type_mismatch | 2:15: floating-point numbers are not supported
+load syntax_error | 4:1: expected a name
+load syntax_error | 4:1: expected a name
+check type_mismatch,check untyped_literal | 4:1: an untyped number has no field `x`
+load syntax_error | 4:1: expected a name
+load syntax_error | 2:17: a constant needs a single literal value
+load syntax_error | 2:16: a constant needs a single literal value
+check type_mismatch | 3:1: floating-point numbers are not supported
+check type_mismatch | 3:1: floating-point numbers are not supported
+check type_mismatch | 3:14: floating-point numbers are not supported
+check untyped_literal | 3:9: floating-point numbers are not supported
+check type_mismatch | 2:16: floating-point numbers are not supported
+check type_mismatch | 2:15: floating-point numbers are not supported
+check type_mismatch | 3:2: expected `.Some` or `.None`
+check type_mismatch | 3:2: expected `.Some` or `.None`
+check type_mismatch | 3:15: expected `.Some` or `.None`
+check unsupported_type | 3:10: expected `.Some` or `.None`
+check type_mismatch | 2:16: a constant or a default needs a literal value
+check type_mismatch | 2:15: a constant or a default needs a literal value
+check type_mismatch | 3:1: expected u8, found u64
+check type_mismatch | 2:15: expected u8, found u64
+check type_mismatch | 3:1: expected u64, found u8
+check type_mismatch | 3:14: expected u64, found u8
+check type_mismatch | 2:16: expected u64, found u8
+check type_mismatch | 3:2: only u64 and u8 literals are supported
+check type_mismatch | 3:2: only u64 and u8 literals are supported
+check type_mismatch | 3:15: only u64 and u8 literals are supported
+check type_mismatch | 2:17: only u64 and u8 literals are supported
+check type_mismatch | 2:16: only u64 and u8 literals are supported
+check type_mismatch | 3:2: only u64 and u8 literals are supported
+check type_mismatch | 3:2: only u64 and u8 literals are supported
+check type_mismatch | 3:15: only u64 and u8 literals are supported
+check type_mismatch | 2:17: only u64 and u8 literals are supported
+check type_mismatch | 2:16: only u64 and u8 literals are supported
+check type_mismatch | 3:2: only u64 and u8 literals are supported
+check type_mismatch | 3:2: only u64 and u8 literals are supported
+check type_mismatch | 3:15: only u64 and u8 literals are supported
+check type_mismatch | 2:17: only u64 and u8 literals are supported
+check type_mismatch | 2:16: only u64 and u8 literals are supported
+load syntax_error | 3:2: expected a digit after `_`
+load syntax_error | 3:2: expected a digit after `_`
+load syntax_error | 3:15: expected a digit after `_`
+load syntax_error | 3:10: expected a digit after `_`
+load syntax_error | 2:17: expected a digit after `_`
+load syntax_error | 2:16: expected a digit after `_`
+load syntax_error | 3:2: only u64 and u8 literals are supported
+load syntax_error | 3:2: only u64 and u8 literals are supported
+load syntax_error | 3:15: only u64 and u8 literals are supported
+load syntax_error | 3:10: only u64 and u8 literals are supported
+load syntax_error | 2:17: only u64 and u8 literals are supported
+load syntax_error | 2:16: only u64 and u8 literals are supported
+check type_mismatch | 3:1: expected u8, found u64
+check type_mismatch | 2:15: expected u8, found u64
+check type_mismatch | 3:1: expected u64, found u8
+check type_mismatch | 3:14: expected u64, found u8
+check type_mismatch | 2:16: expected u64, found u8
+check type_mismatch | 3:1: expected u64, found u8
+check type_mismatch | 3:14: expected u64, found u8
+check type_mismatch | 2:16: expected u64, found u8
+check type_mismatch | 3:1: expected u64, found u8
+check type_mismatch | 3:14: expected u64, found u8
+check type_mismatch | 2:16: expected u64, found u8
+check type_mismatch | 3:1: expected u8, found u64
+check type_mismatch | 2:15: expected u8, found u64
+load syntax_error | 3:1: the number does not fit in u8
+load syntax_error | 3:1: the number does not fit in u8
+load syntax_error | 3:14: the number does not fit in u8
+load syntax_error | 3:9: the number does not fit in u8
+load syntax_error | 2:16: the number does not fit in u8
+load syntax_error | 2:15: the number does not fit in u8
+check type_mismatch | 3:1: expected u64, found u8
+check type_mismatch | 3:14: expected u64, found u8
+check type_mismatch | 2:16: expected u64, found u8
+check literal_out_of_range | 3:1: the number 18446744073709551615 does not fit in u8
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check literal_out_of_range | 2:15: the number 18446744073709551615 does not fit in u8
+load syntax_error | 3:1: the number does not fit in u64
+load syntax_error | 3:1: the number does not fit in u64
+load syntax_error | 3:14: the number does not fit in u64
+load syntax_error | 3:9: the number does not fit in u64
+load syntax_error | 2:16: the number does not fit in u64
+load syntax_error | 2:15: the number does not fit in u64
+check literal_out_of_range | 3:1: the number 18446744073709551615 does not fit in u8
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check literal_out_of_range | 2:15: the number 18446744073709551615 does not fit in u8
+load syntax_error | 3:1: the number does not fit in u64
+load syntax_error | 3:1: the number does not fit in u64
+load syntax_error | 3:14: the number does not fit in u64
+load syntax_error | 3:9: the number does not fit in u64
+load syntax_error | 2:16: the number does not fit in u64
+load syntax_error | 2:15: the number does not fit in u64
+check type_mismatch | 3:1: expected u8, found u64
+check type_mismatch | 2:15: expected u8, found u64
+load syntax_error | 3:2: only u64 and u8 literals are supported
+load syntax_error | 3:2: only u64 and u8 literals are supported
+load syntax_error | 3:15: only u64 and u8 literals are supported
+load syntax_error | 3:10: only u64 and u8 literals are supported
+load syntax_error | 2:17: only u64 and u8 literals are supported
+load syntax_error | 2:16: only u64 and u8 literals are supported
+load syntax_error | 3:2: only u64 and u8 literals are supported
+load syntax_error | 3:2: only u64 and u8 literals are supported
+load syntax_error | 3:15: only u64 and u8 literals are supported
+load syntax_error | 3:10: only u64 and u8 literals are supported
+load syntax_error | 2:17: only u64 and u8 literals are supported
+load syntax_error | 2:16: only u64 and u8 literals are supported
+check untyped_literal | 3:1: `.to_u64()` needs a u8 value
+check untyped_literal | 3:1: `.to_u64()` needs a u8 value
+check untyped_literal | 3:14: `.to_u64()` needs a u8 value
+check untyped_literal | 3:9: `.to_u64()` needs a u8 value
+check untyped_literal | 2:17: a constant needs a single literal value
+check untyped_literal | 2:16: a constant needs a single literal value
+check type_mismatch | 3:1: expected u8, found u64
+check type_mismatch | 2:18: a constant needs a single literal value
+check type_mismatch | 3:1: expected u64, found u8
+check type_mismatch | 3:14: expected u64, found u8
+check type_mismatch | 2:20: a constant needs a single literal value
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check dot_call | 3:2: expected `.Some` or `.None`
+check argument_arity_mismatch | 3:2: expected `.Some` or `.None`
+check dot_call | 3:15: expected `.Some` or `.None`
+check dot_call | 3:10: expected `.Some` or `.None`
+check dot_call | 2:16: a constant or a default needs a literal value
+check argument_arity_mismatch | 2:15: a constant or a default needs a literal value
+check type_mismatch | 3:2: separate statements with a new line or `;`
+check type_mismatch | 3:2: separate statements with a new line or `;`
+check type_mismatch | 3:15: separate statements with a new line or `;`
+check type_mismatch | 2:17: a constant needs a single literal value
+check type_mismatch | 2:16: a constant needs a single literal value
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+load syntax_error | 3:1: unterminated character literal
+load syntax_error | 3:1: unterminated character literal
+load syntax_error | 3:14: unterminated character literal
+load syntax_error | 3:9: unterminated character literal
+load syntax_error | 2:16: unterminated character literal
+load syntax_error | 2:15: unterminated character literal
+load syntax_error | 3:1: only ASCII character literals are supported
+load syntax_error | 3:1: only ASCII character literals are supported
+load syntax_error | 3:14: only ASCII character literals are supported
+load syntax_error | 3:9: only ASCII character literals are supported
+load syntax_error | 2:16: only ASCII character literals are supported
+load syntax_error | 2:15: only ASCII character literals are supported
+load syntax_error | 3:1: only ASCII character literals are supported
+load syntax_error | 3:1: only ASCII character literals are supported
+load syntax_error | 3:14: only ASCII character literals are supported
+load syntax_error | 3:9: only ASCII character literals are supported
+load syntax_error | 2:16: only ASCII character literals are supported
+load syntax_error | 2:15: only ASCII character literals are supported
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: unsupported escape in a character literal
+check untyped_literal | 3:9: unsupported escape in a character literal
+load syntax_error | 3:1: unsupported escape in a character literal
+load syntax_error | 3:1: unsupported escape in a character literal
+load syntax_error | 3:14: unsupported escape in a character literal
+load syntax_error | 3:9: unsupported escape in a character literal
+load syntax_error | 2:16: unsupported escape in a character literal
+load syntax_error | 2:15: unsupported escape in a character literal
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+load syntax_error | 3:1: only ASCII character literals are supported
+load syntax_error | 3:1: only ASCII character literals are supported
+load syntax_error | 3:14: only ASCII character literals are supported
+load syntax_error | 3:9: only ASCII character literals are supported
+load syntax_error | 2:16: only ASCII character literals are supported
+load syntax_error | 2:15: only ASCII character literals are supported
+load syntax_error | 3:1: unsupported escape in a character literal
+load syntax_error | 3:1: unsupported escape in a character literal
+load syntax_error | 3:14: unsupported escape in a character literal
+load syntax_error | 3:9: unsupported escape in a character literal
+load syntax_error | 2:16: unsupported escape in a character literal
+load syntax_error | 2:15: unsupported escape in a character literal
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: give the number a type, for example `let x: u64 = 5`
+check untyped_literal | 3:9: unsupported escape in a character literal
+check invalid_operator | 3:9: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:8: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: expected an expression
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:6: this divisor is always zero
+check invalid_operator | 3:7: this divisor is always zero
+check invalid_operator | 3:12: this divisor is always zero
+check literal_out_of_range | 3:5: the number 256 does not fit in u8
+check literal_out_of_range | 3:6: the number 256 does not fit in u8
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check literal_out_of_range | 3:5: the number 256 does not fit in u8
+check literal_out_of_range | 3:5: the number 256 does not fit in u8
+check literal_out_of_range | 3:5: the number 256 does not fit in u8
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check invalid_operator | 3:5: this divisor is always zero
+check untyped_literal | 3:1: `.to_u8()` needs a u64 value
+check type_mismatch | 3:1: expected u8, found u64
+check literal_out_of_range | 3:2: a carriage return needs a line feed behind it
+check type_mismatch | 3:7: a carriage return needs a line feed behind it
+check closure | 3:2: a carriage return needs a line feed behind it
+check untyped_literal | 3:2: a carriage return needs a line feed behind it
+check type_mismatch | 3:6: a carriage return needs a line feed behind it
+load syntax_error | 2:4: a carriage return needs a line feed behind it
+load syntax_error | 2:6: a carriage return needs a line feed behind it
+load syntax_error | 3:1: a carriage return needs a line feed behind it
+load syntax_error | 2:1: a `///` comment needs a declaration below it
+load syntax_error | 3:5: a carriage return needs a line feed behind it
+load duplicate_definition | 2:19: a carriage return needs a line feed behind it
+check literal_out_of_range | 3:2: a carriage return needs a line feed behind it
+check type_mismatch | 3:7: a carriage return needs a line feed behind it
+check closure | 3:2: a carriage return needs a line feed behind it
+check untyped_literal | 3:2: a carriage return needs a line feed behind it
+check type_mismatch | 3:6: a carriage return needs a line feed behind it
+load syntax_error | 2:4: a carriage return needs a line feed behind it
+load syntax_error | 2:6: a carriage return needs a line feed behind it
+load syntax_error | 2:6: a carriage return needs a line feed behind it
+load syntax_error | 3:1: a carriage return needs a line feed behind it
+load syntax_error | 3:1: a carriage return needs a line feed behind it
+load syntax_error | 3:5: a carriage return needs a line feed behind it
+load syntax_error | 3:5: a carriage return needs a line feed behind it
+load syntax_error | 3:5: a carriage return needs a line feed behind it
+load duplicate_definition | 2:19: a carriage return needs a line feed behind it
+check literal_out_of_range | 3:3: a carriage return needs a line feed behind it
+check type_mismatch | 3:8: a carriage return needs a line feed behind it
+check closure | 3:3: a carriage return needs a line feed behind it
+check untyped_literal | 3:3: a carriage return needs a line feed behind it
+check type_mismatch | 3:7: a carriage return needs a line feed behind it
+load syntax_error | 2:5: a carriage return needs a line feed behind it
+load syntax_error | 3:2: a carriage return needs a line feed behind it
+load syntax_error | 3:6: a carriage return needs a line feed behind it
+load duplicate_definition | 2:20: a carriage return needs a line feed behind it
+check literal_out_of_range | 3:2: a carriage return needs a line feed behind it
+check type_mismatch | 3:7: a carriage return needs a line feed behind it
+check closure | 3:2: a carriage return needs a line feed behind it
+check untyped_literal | 3:2: a carriage return needs a line feed behind it
+check type_mismatch | 3:6: a carriage return needs a line feed behind it
+load syntax_error | 2:4: a carriage return needs a line feed behind it
+load syntax_error | 3:1: a carriage return needs a line feed behind it
+load syntax_error | 3:5: a carriage return needs a line feed behind it
+load duplicate_definition | 2:19: a carriage return needs a line feed behind it
+load syntax_error | 2:5: unsupported declaration; use fn, const or struct
+load syntax_error | 2:6: unsupported declaration; use fn, const or struct
+load syntax_error | 3:1: this belongs on the line above
+load syntax_error | 2:14: each declaration starts on its own line
+load syntax_error | 2:14: each declaration starts on its own line
+load syntax_error | 2:16: expected `)`
+load syntax_error | 2:10: expected `:`
+load syntax_error | 2:12: `mut` is a keyword or an unsupported construct
+load syntax_error | 2:2: expected `derive`
+load syntax_error | 2:1: unsupported declaration; use fn, const or struct
+load syntax_error | 2:7: `fn` is a keyword or an unsupported construct
+load syntax_error | 2:1: unsupported declaration; use fn, const or struct
+load syntax_error | 2:10: expected `{`; needs and contracts are not supported
+load syntax_error | 3:1: expected `{`; needs and contracts are not supported
+load syntax_error | 3:1: expected a name
+load syntax_error | 3:1: expected a name
+load syntax_error | 3:1: this belongs on the line above
+load syntax_error | 2:1: unsupported declaration; use fn, const or struct
+load syntax_error | 2:1: unsupported declaration; use fn, const or struct
+load syntax_error | 2:15: each declaration starts on its own line
+load duplicate_definition | 3:4: this function is declared twice
+load duplicate_definition | 3:4: this function is declared twice
+load syntax_error | 2:14: `x` is declared twice
+check closure | 2:24: unsupported expression
+load syntax_error | 2:9: expected `:`
+load syntax_error | 2:18: a constant needs a single literal value
+check literal_out_of_range | 2:16: a constant or a default needs a literal value
+check type_mismatch | 2:16: expected u64, found a literal of another type
+check type_mismatch | 2:17: expected bool, found a literal of another type
+check literal_out_of_range | 2:15: the number 256 does not fit in u8
+check type_mismatch | 2:15: expected u8, found u64
+check type_mismatch | 2:16: expected u64, found u8
+check type_mismatch | 2:16: expected str, found a literal of another type
+load duplicate_definition | 3:7: this constant is declared twice
+load duplicate_definition | 3:4: a function and a constant have the same name
+load duplicate_definition | 3:4: a function and a constant have the same name
+check unknown_field | 3:35: u64 has no field `A`
+check construct | 3:18: unsupported expression
+check unknown_field | 3:19: u64 has no field `B`
+load syntax_error | 2:18: a constant needs a single literal value
+load syntax_error | 2:2: expected `derive`
+load unbound_name | 3:20: unknown name `x.A`
+load unbound_name | 3:13: unknown function `<NAME>.f`
+load syntax_error | 1:18: each declaration starts on its own line
+load syntax_error | 1:5: unsupported declaration; use fn, const or struct
+load syntax_error | 2:1: a `///` comment needs a declaration below it
+load syntax_error | 3:5: expected an expression
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 3:1: expected a name
+load syntax_error | 3:1: expected an expression
+load syntax_error | 3:5: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:1: a `///` comment needs a declaration below it
+load syntax_error | 3:5: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:5: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 4:1: a `///` comment needs a declaration below it
+load syntax_error | 4:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 4:1: a `///` comment needs a declaration below it
+load syntax_error | 4:1: a `///` comment needs a declaration below it
+load syntax_error | 4:1: a `///` comment needs a declaration below it
+load syntax_error | 4:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 4:1: a `///` comment needs a declaration below it
+load syntax_error | 4:1: a `///` comment needs a declaration below it
+load syntax_error | 2:1: a `///` comment needs a declaration below it
+load syntax_error | 3:5: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:5: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:1: a `///` comment needs a declaration below it
+load syntax_error | 3:5: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:5: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:5: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:1: unsupported declaration; use fn, const or struct
+load syntax_error | 3:5: expected an expression
+load syntax_error | 3:1: unsupported declaration; use fn, const or struct
+load syntax_error | 2:24: each declaration starts on its own line
+load syntax_error | 3:1: expected a name
+load syntax_error | 3:1: expected an expression
+load syntax_error | 2:1: unsupported character
+load syntax_error | 3:5: unsupported character
+load syntax_error | 3:1: unsupported character
+load syntax_error | 2:24: unsupported character
+load syntax_error | 3:1: unsupported character
+load syntax_error | 3:1: unsupported character
+load syntax_error | 2:1: unsupported declaration; use fn, const or struct
+load unbound_name | 3:5: expected an expression
+load syntax_error | 3:1: unsupported declaration; use fn, const or struct
+load syntax_error | 2:24: each declaration starts on its own line
+load syntax_error | 3:1: expected a name
+load unbound_name | 3:1: expected an expression
+load syntax_error | 2:4: a carriage return needs a line feed behind it
+load unbound_name | 3:8: a carriage return needs a line feed behind it
+load syntax_error | 3:4: a carriage return needs a line feed behind it
+load syntax_error | 2:27: a carriage return needs a line feed behind it
+load syntax_error | 3:4: a carriage return needs a line feed behind it
+load unbound_name | 3:4: a carriage return needs a line feed behind it
+load syntax_error | 3:5: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:1: a `///` comment needs a declaration below it
+load syntax_error | 3:5: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:24: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 3:1: a `///` comment needs a declaration below it
+load syntax_error | 2:7: a carriage return needs a line feed behind it
+load syntax_error | 3:11: a carriage return needs a line feed behind it
+load syntax_error | 3:7: a carriage return needs a line feed behind it
+load syntax_error | 2:30: a carriage return needs a line feed behind it
+load syntax_error | 3:7: a carriage return needs a line feed behind it
+load syntax_error | 3:7: a carriage return needs a line feed behind it
+check type_mismatch | 6:13: operands differ: [u8] and str
+check type_mismatch | 6:11: operands differ: str and [u8]
+check type_mismatch | 6:15: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check type_mismatch | 6:16: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check type_mismatch | 6:10: operands differ: a text without a declared type and [u8]
+check type_mismatch | 6:11: operands differ: str and [u8]
+check type_mismatch | 6:11: operands differ: [u8] and str
+check type_mismatch | 6:10: operands differ: [u8] and str
+check type_mismatch | 6:13: operands differ: str and [u8]
+check type_mismatch | 6:12: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check type_mismatch | 6:3: expected str, found [u8]
+check type_mismatch | 6:31: operands differ: [u8] and str
+check type_mismatch | 6:9: give the text a type
+check type_mismatch | 6:30: operands differ: a text without a declared type and str
+check type_mismatch | 6:34: operands differ: a text without a declared type and an array of bytes
+access view_escapes | 7:1: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check type_mismatch | 6:30: operands differ: str and [u8]
+check type_mismatch | 6:33: operands differ: str and [u8]
+lower ownership | 7:1: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+check type_mismatch | 6:34: operands differ: a text without a declared type and [u8]
+lower ownership | 6:1: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+check type_mismatch | 6:11: operands differ: [u8] and str
+check type_mismatch | 6:30: operands differ: [u8] and str
+check type_mismatch | 6:21: operands differ: [u8] and str
+check argument_arity_mismatch | 7:15: expected `)`
+check argument_arity_mismatch | 7:15: expected `)`
+check argument_arity_mismatch | 7:18: expected `)`
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.len`
+check argument_arity_mismatch | 7:20: expected `)`
+check argument_arity_mismatch | 7:23: expected `)`
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.is_empty`
+check argument_arity_mismatch | 7:23: expected [u8], found an untyped number
+check argument_arity_mismatch | 7:23: expected [u8], found an untyped number
+check convention_mismatch | 7:26: this parameter is not `mut`, so write the argument without it
+check argument_arity_mismatch | 7:21: expected [u8], found an untyped number
+check type_mismatch | 7:21: expected [u8], found an untyped number
+check type_mismatch | 7:24: expected [u8], found u64
+check dot_call | 7:11: unsupported method `.contains()` of [u8]
+check dot_call | 7:11: unsupported method `.contains()` of [u8]
+check argument_arity_mismatch | 7:23: expected str, found an untyped number
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.contains`
+check type_mismatch | 7:14: expected str, found [u8]
+check type_mismatch | 7:17: expected str, found an untyped number
+check type_mismatch | 7:25: expected [u8], found u64
+check argument_arity_mismatch | 7:11: unsupported method `.find()` of str
+check type_mismatch | 7:22: expected [u8], found u8
+check argument_arity_mismatch | 7:19: expected u64, found [u8]
+check argument_arity_mismatch | 7:31: an argument is missing here
+check dot_call | 7:11: unsupported method `.find_byte()` of str
+check dot_call | 7:14: unsupported method `.find_byte()` of str
+check argument_arity_mismatch | 7:28: expected `,`
+check type_mismatch | 7:22: expected u8, found str
+check type_mismatch | 7:22: expected u8, found an array of bytes
+check dot_call | 7:14: unsupported method `.count_byte()` of str
+check argument_arity_mismatch | 7:30: an argument is missing here
+check dot_call | 7:11: unsupported method `.trim_ascii()` of str
+check argument_arity_mismatch | 7:22: expected `)`
+check argument_arity_mismatch | 7:25: expected `)`
+check argument_arity_mismatch | 7:28: expected `)`
+check dot_call | 7:11: unsupported method `.trim_ascii_start()` of str
+check dot_call | 7:14: unsupported method `.trim_ascii_start()` of str
+check argument_arity_mismatch | 7:39: expected `)`
+check argument_arity_mismatch | 7:26: expected `)`
+check argument_arity_mismatch | 7:26: expected `)`
+check dot_call | 7:14: unsupported method `.trim_ascii_end()` of str
+check type_mismatch | 7:34: expected [u8], found an untyped number
+check dot_call | 7:11: unsupported method `.next_line()` of str
+check argument_arity_mismatch | 7:21: write `mut` and the name of a variable
+check convention_mismatch | 7:24: write `mut` and the name of a variable
+check argument_arity_mismatch | 7:31: an argument is missing here
+check dot_call | 7:11: unsupported method `.is_space()` of str
+check dot_call | 7:14: unsupported method `.is_space()` of str
+check dot_call | 7:14: unsupported method `.is_space()` of [u8]
+check type_mismatch | 7:17: expected [u8], found an untyped number
+check type_mismatch | 7:17: expected [u8], found an untyped number
+check argument_arity_mismatch | 7:20: an argument is missing here
+check convention_mismatch | 7:28: this parameter is not `mut`, so write the argument without it
+check argument_arity_mismatch | 7:11: unsupported method `.split()` of str
+check type_mismatch | 7:14: unsupported method `.split()` of str
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.split`
+check argument_arity_mismatch | 7:18: expected `)`
+check dot_call | 7:11: unsupported method `.to_str()` of str
+check dot_call | 7:14: unsupported method `.to_str()` of str
+check argument_arity_mismatch | 7:29: expected `)`
+check dot_call | 7:11: unsupported method `.first()` of [u8]
+check dot_call | 7:11: unsupported method `.first()` of [u8]
+check dot_call | 7:14: unsupported method `.first()` of str
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.first`
+check dot_call | 7:11: unsupported method `.last()` of [u8]
+check dot_call | 7:11: unsupported method `.last()` of [u8]
+check dot_call | 7:14: unsupported method `.last()` of str
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.last`
+check dot_call | 7:11: unsupported method `.get()` of [u8]
+check dot_call | 7:11: unsupported method `.get()` of [u8]
+check dot_call | 7:14: unsupported method `.get()` of str
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.get`
+check dot_call | 7:11: unsupported method `.slice()` of [u8]
+check dot_call | 7:11: unsupported method `.slice()` of [u8]
+check dot_call | 7:14: unsupported method `.slice()` of str
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.slice`
+check dot_call | 7:11: unsupported method `.clone()` of [u8]
+check dot_call | 7:11: unsupported method `.clone()` of [u8]
+check dot_call | 7:14: unsupported method `.clone()` of [u8]
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.clone`
+check argument_arity_mismatch | 7:11: unsupported method `.cmp()` of str
+check convention_mismatch | 7:14: unsupported method `.cmp()` of str
+check convention_mismatch | 7:9: unknown or unsupported function `std.bytes.cmp`
+check argument_arity_mismatch | 7:11: unsupported method `.hash()` of str
+check argument_arity_mismatch | 7:14: unsupported method `.hash()` of str
+check argument_arity_mismatch | 7:14: unsupported method `.hash()` of [u8]
+check dot_call | 7:11: unsupported method `.trim()` of [u8]
+check argument_arity_mismatch | 7:11: unsupported method `.trim()` of str
+check argument_arity_mismatch | 7:14: unsupported method `.trim()` of str
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.trim`
+check dot_call | 7:11: unsupported method `.lines()` of [u8]
+check argument_arity_mismatch | 7:11: unsupported method `.lines()` of str
+check argument_arity_mismatch | 7:14: unsupported method `.lines()` of str
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.lines`
+check dot_call | 7:11: unsupported method `.byte()` of [u8]
+check dot_call | 7:11: unsupported method `.byte()` of [u8]
+check dot_call | 7:14: unsupported method `.byte()` of [u8]
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.byte`
+check argument_arity_mismatch | 7:11: unsupported method `.chars()` of str
+check dot_call | 7:11: unsupported method `.chars()` of [u8]
+check dot_call | 7:14: unsupported method `.chars()` of [u8]
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.chars`
+check type_mismatch | 7:16: expected str, found an untyped number
+check invalid_inout_argument | 7:9: this text cannot change; only a `str` variable with a text of its own can
+check dot_call | 7:14: unsupported method `.push()` of [u8]
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.push`
+check dot_call | 7:11: unsupported method `.to_vec()` of str
+check dot_call | 7:14: unsupported method `.to_vec()` of str
+check argument_arity_mismatch | 7:14: unsupported method `.to_vec()` of [u8]
+check dot_call | 7:11: unsupported method `.view_of()` of [u8]
+check dot_call | 7:11: unsupported method `.view_of()` of str
+check dot_call | 7:14: unsupported method `.view_of()` of str
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.view_of`
+check dot_call | 7:11: unsupported method `.iter()` of [u8]
+check dot_call | 7:11: unsupported method `.iter()` of str
+check dot_call | 7:14: unsupported method `.iter()` of str
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.iter`
+check dot_call | 7:11: unsupported method `.concat()` of [u8]
+check dot_call | 7:11: unsupported method `.concat()` of [u8]
+check argument_arity_mismatch | 7:14: unsupported method `.concat()` of str
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.concat`
+check dot_call | 7:11: unsupported method `.repeat()` of [u8]
+check dot_call | 7:11: unsupported method `.repeat()` of [u8]
+check dot_call | 7:14: unsupported method `.repeat()` of [u8]
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.repeat`
+check argument_arity_mismatch | 7:11: unsupported method `.replace()` of str
+check argument_arity_mismatch | 7:14: unsupported method `.replace()` of str
+check dot_call | 7:14: unsupported method `.replace()` of [u8]
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.replace`
+check argument_arity_mismatch | 7:11: unsupported method `.parse_u64()` of str
+check argument_arity_mismatch | 7:14: unsupported method `.parse_u64()` of str
+check argument_arity_mismatch | 7:14: unsupported method `.parse_u64()` of [u8]
+check argument_arity_mismatch | 7:22: an argument is missing here
+check dot_call | 7:11: unsupported method `.rfind_byte()` of str
+check dot_call | 7:14: unsupported method `.rfind_byte()` of str
+check argument_arity_mismatch | 7:30: expected [u8], found an untyped number
+check dot_call | 7:11: unsupported method `.find_from()` of [u8]
+check dot_call | 7:11: unsupported method `.find_from()` of [u8]
+check dot_call | 7:14: unsupported method `.find_from()` of [u8]
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.find_from`
+check dot_call | 7:11: unsupported method `.contains_byte()` of str
+check dot_call | 7:11: unsupported method `.contains_byte()` of [u8]
+check dot_call | 7:14: unsupported method `.contains_byte()` of [u8]
+load unbound_name | 7:9: unknown or unsupported function `std.bytes.contains_byte`
+check type_mismatch | 6:17: expected u8, found [u8]
+load syntax_error | 3:6: expected a number after `..=`
+load syntax_error | 3:7: expected a number after `..=`
+load syntax_error | 3:3: expected an expression
+load syntax_error | 3:4: expected `]` or a range
+load syntax_error | 3:4: expected `]` or a range
+check type_mismatch | 4:1: this list has no type here; declare one, for example `let x: Vec<u64> = [1, 2]`
+check type_mismatch | 4:1: this list has no type here; declare one, for example `let x: Vec<u64> = [1, 2]`
+load syntax_error | 3:7: expected `.Some` or `.None`
+check literal_out_of_range | 3:3: expected an expression
+check invalid_index_type | 3:5: expected `)`
+load syntax_error | 3:7: expected `]`
+load syntax_error | 3:3: expected a name
+access view_escapes | 2:19: `main` can only return an empty literal, whose parts Blood lets nobody return; use a `[u8]` constant
+access view_escapes | 2:19: `main` can only return an empty literal, whose parts Blood lets nobody return; use a `[u8]` constant
+access view_escapes | 2:26: `main` can only return an empty literal, whose parts Blood lets nobody return; use a `[u8]` constant
+check cannot_mutate_immutable_borrow | 2:53: `a` cannot be assigned
+check cannot_mutate_immutable_borrow | 2:79: `n` cannot be assigned
+check dot_call | 2:31: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+check argument_arity_mismatch | 2:51: expected [u8], found an untyped number
+load unbound_name | 2:48: a pattern can only bind a name between the `&&` of an `if` or `while`
+check type_mismatch | 2:31: expected Option<u64>, found u64
+check literal_out_of_range | 2:36: the number 300 does not fit in u8
+check type_mismatch | 2:36: expected u64, found u8
+check type_mismatch | 2:60: expected u64, found Option<u64>
+check unsupported_type | 2:32: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+check dot_call | 2:32: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+check type_mismatch | 2:46: operands differ: bool and Option<u64>
+check non_exhaustive_match | 4:2: expected `.`
+load syntax_error | 2:37: expected `.`
+check invalid_operator | 2:33: `!` needs a bool
+load unbound_name | 2:57: a pattern in front of `||` cannot bind a name
+load unbound_name | 2:70: unknown name `x`
+load unbound_name | 2:76: unknown name `x`
+check cannot_mutate_immutable_borrow | 2:59: `x` cannot be assigned
+check literal_out_of_range | 2:49: the number 300 does not fit in u8
+check untyped_literal | 2:39: give the number a type, for example 5u64
+check untyped_literal | 2:31: the previous number is unused
+check untyped_literal | 2:68: give one side of the comparison a type, for example 5u64
+check let_else_falls_through | 2:55: the `else` block has to leave with `return`, `break` or `continue`
+check dot_call | 2:31: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+check argument_arity_mismatch | 2:40: expected [u8], found an untyped number
+check type_mismatch | 2:45: expected u8, found str
+check untyped_literal | 2:33: give one side of the comparison a type, for example 5u64
+check type_mismatch | 2:38: expected Option<u8>, found Option<u64>
+check cannot_mutate_immutable_borrow | 2:31: `a` cannot be assigned
+check type_mismatch | 2:47: expected Option<u64>, found an untyped number
+check literal_out_of_range | 2:41: the number 300 does not fit in u8
+check type_mismatch | 2:45: expected u64, found Option<u64>
+check unsupported_pattern | 2:44: a pattern can only bind a name between the `&&` of an `if` or `while`
+check type_mismatch | 2:52: operands differ: Option<u64> and Option<u8>
+check unknown_field | 2:38: expected `.Some` or `.None`
+check type_mismatch | 2:23: `??` needs an `Option` or a call that can fail
+load syntax_error | 2:42: separate statements with a new line or `;`
+load syntax_error | 2:43: expected a name
+check type_mismatch | 2:45: expected an expression
+check dot_call | 2:45: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+check unsupported_type | 2:44: unsupported expression
+check type_mismatch | 2:46: expected `)`
+check type_mismatch,check unsupported_type | 3:1: this belongs on the line above
+check dot_call | 2:44: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+check dot_call | 2:47: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+check dot_call | 2:47: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+check dot_call | 2:39: this `Option` has no type here; declare a variable for it, for example `let x: Option<u64> = ...`
+check untyped_literal | 2:47: give one side of the comparison a type, for example 5u64
+check dot_call | 2:45: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+check type_mismatch | 3:19: expected Option<u64>, found an untyped number
+check literal_out_of_range | 3:24: the number 256 does not fit in u8
+check dot_call | 2:39: this `Option` has no type here; declare a variable for it, for example `let x: Option<u64> = ...`
+check literal_out_of_range | 3:34: the number 256 does not fit in u8
+check literal_out_of_range | 2:34: the number 256 does not fit in u8
+check literal_out_of_range | 2:44: the number 256 does not fit in u8
+check type_mismatch | 2:43: `return` needs a value of type u64
+load region_escape_loop_control | 2:44: this is only allowed inside a loop
+check type_mismatch | 2:43: expected u8, found u64
+check dot_call | 2:40: this `Option` has no type here; declare a variable for it, for example `let x: Option<u64> = ...`
+check type_mismatch | 2:32: expected bool, found u64
+check unsupported_pattern | 2:61: a pattern can only bind a name between the `&&` of an `if` or `while`
+load unbound_name | 2:83: unknown name `x`
+load unbound_name | 2:89: unknown name `x`
+check dot_call | 2:39: this `Option` has no type here; declare a variable for it, for example `let x: Option<u64> = ...`
+load unbound_name | 2:62: unknown name `x`
+check let_else_falls_through | 2:55: the `else` block has to leave with `return`, `break` or `continue`
+check let_else_falls_through | 2:55: the `else` block has to leave with `return`, `break` or `continue`
+check dot_call | 2:39: this `Option` has no type here; declare a variable for it, for example `let x: Option<u64> = ...`
+check unreachable_match_arm | 2:54: the other variant is missing
+check unreachable_match_arm | 2:68: expected `}`
+check dot_call | 2:47: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+load syntax_error | 2:40: expected `.`
+load syntax_error | 2:51: separate the arms with a new line or `,`
+check cannot_mutate_immutable_borrow | 4:16: `x` cannot be assigned
+check type_mismatch | 4:14: expected (), found an untyped number
+check type_mismatch | 3:13: expected bool, found an untyped number
+check dot_call | 2:47: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+check type_mismatch | 2:49: `??` needs an `Option` or a call that can fail
+check unknown_field | 2:42: expected `(`
+check argument_arity_mismatch | 2:42: expected `)`
+check type_mismatch | 2:54: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+check argument_arity_mismatch | 2:43: an argument is missing here
+check argument_arity_mismatch | 2:46: expected `)`
+check type_mismatch | 2:37: expected Option<u64>, found an untyped number
+check dot_call | 2:42: this `Option` has no type here; declare one, for example `let x: Option<u64> = ...`
+lower ownership | 3:44: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+lower ownership | 3:44: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+lower ownership | 3:44: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+check unsupported_type | 2:75: expected `{`
+check missing_struct_field | 2:78: this `std.Malformed` misses the field `at`
+check unhandled_failure | 4:26: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unsupported_type | 4:31: this `Option` has no type here; declare a variable for it, for example `let x: Option<u64> = ...`
+check type_mismatch | 2:42: expected str, found [u8]
+load unbound_name | 2:29: unknown error `std.num.Malformed`; declare a struct for it
+check argument_arity_mismatch | 2:24: unknown or unsupported function `std.bytes.parse_u64`
+check unhandled_failure | 4:38: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:8: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:12: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 6:10: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:9: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check type_mismatch | 3:5: `??` needs an `Option` or a call that can fail
+check unhandled_failure | 5:8: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:9: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+load syntax_error | 5:27: separate statements with a new line or `;`
+check unhandled_failure | 6:10: this function does not list `Bad` in its `fails { ... }`
+check unhandled_failure | 6:10: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:8: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:15: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:16: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 7:8: this function does not list `Pos` in its `fails { ... }`
+check unhandled_failure | 7:20: this function does not list `Bad` in its `fails { ... }`
+check non_exhaustive_match | 7:31: this `catch` misses `Pos`
+check unreachable_catch_arm | 7:50: the arms above already handle all errors of this call
+check unreachable_catch_arm | 7:32: this error does not reach this arm
+check unreachable_catch_arm | 7:26: the arms above already handle all errors of this call
+check unreachable_catch_arm | 6:18: this error does not reach this arm
+load syntax_error | 5:18: this `catch` misses `Bad`
+load unbound_name | 5:8: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unreachable_catch_arm | 3:7: separate statements with a new line or `;`
+check unhandled_failure | 5:20: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:8: this function does not list `Bad` in its `fails { ... }`
+check unhandled_failure | 5:8: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:10: this function does not list `Pos` in its `fails { ... }`
+check missing_struct_field | 4:16: this `Pos` misses the field `at`
+check type_mismatch | 4:20: expected u64, found bool
+load syntax_error | 4:23: `at` appears twice
+load unbound_name | 4:16: unknown name `at`
+check unhandled_failure | 4:10: this function does not list `Bad` in its `fails { ... }`
+load duplicate_definition | 4:34: this error is listed twice
+load unbound_name | 2:29: unknown error `Nope`; declare a struct for it
+load invalid_error_type | 2:29: unknown error `u64`; declare a struct for it
+check untyped_literal | 5:16: give one side of the comparison a type, for example 5u64
+check unhandled_failure | 7:10: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:20: this function does not list `Bad` in its `fails { ... }`
+check unhandled_failure | 5:20: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+load duplicate_definition | 7:27: `a` appears twice
+load duplicate_definition | 7:33: `c` is bound twice
+load syntax_error | 7:28: expected `}`
+check unknown_field | 7:24: `Two` has no field `c`
+load syntax_error | 7:30: expected `,`, a new line or `}`
+load syntax_error | 7:29: expected `,`, a new line or `}`
+load syntax_error | 7:34: expected `,`, a new line or `}`
+check unhandled_failure | 5:12: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:9: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:9: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 5:9: this function does not list `Bad` in its `fails { ... }`
+load unbound_name | 5:16: this `Option` has no type here; declare a variable for it, for example `let x: Option<u64> = ...`
+check type_mismatch | 5:27: a loop body has no value
+check type_mismatch | 5:5: expected u64, found u8
+check literal_out_of_range | 5:14: the number 300 does not fit in u8
+check literal_out_of_range | 5:24: the number 300 does not fit in u8
+check untyped_literal | 5:6: a number in this `if` has no type; write for example 0u64
+check unhandled_failure | 5:8: this function does not list `Bad` in its `fails { ... }`
+check type_mismatch | 5:13: expected u64, found bool
+check type_mismatch | 5:17: expected u8, found u64
+check unhandled_failure | 5:17: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check type_mismatch | 5:28: expected (), found an untyped number
+check unhandled_failure | 5:18: this function does not list `Bad` in its `fails { ... }`
+check unhandled_failure | 7:16: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 7:31: this function does not list `Bad` in its `fails { ... }`
+check unhandled_failure | 7:33: this function does not list `Pos` in its `fails { ... }`
+check type_mismatch | 5:6: `??` needs an `Option` or a call that can fail
+check untyped_literal | 5:13: `??` needs an `Option` or a call that can fail
+check unsupported_type | 6:1: this belongs on the line above
+load unbound_name | 5:2: this belongs on the line above
+check type_mismatch,check unsupported_type | 5:2: this belongs on the line above
+load syntax_error | 6:21: expected `,`, a new line or `}`
+check literal_out_of_range | 6:19: the number 256 does not fit in u8
+check extra_struct_field | 6:28: `Two` has no field `c`
+load duplicate_definition | 2:43: this error is listed twice
+load unbound_name | 14:29: unknown error `Overflow`; declare a struct for it
+load syntax_error | 14:27: expected `{`
+load duplicate_definition | 3:8: this struct is declared twice
+load duplicate_definition | 3:4: a function and a struct have the same name
+load duplicate_definition | 3:7: a constant and a struct have the same name
+load syntax_error | 2:20: `x` is declared twice
+load syntax_error | 3:1: this belongs on the line above
+load syntax_error | 2:19: expected `,`, a new line or `}`
+load syntax_error | 2:12: `_` is a keyword or an unsupported construct
+load syntax_error | 3:58: separate statements with a new line or `;`
+check type_mismatch | 5:6: give the bytes a type, for example `let text: [u8] = b"..."`
+access view_escapes | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check type_mismatch | 4:12: expected u64, found u8
+check type_mismatch | 4:12: expected u64, found bool
+check argument_arity_mismatch | 4:12: expected an expression
+check argument_arity_mismatch | 4:15: expected `)`
+check argument_arity_mismatch | 4:13: expected `)`
+check type_mismatch | 4:16: expected u64, found bool
+check unhandled_failure | 4:11: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 4:12: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check type_mismatch | 4:24: expected u64, found bool
+check unhandled_failure | 4:25: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check type_mismatch | 4:30: expected u64, found u8
+check type_mismatch | 4:12: expected u64, found bool
+check type_mismatch | 4:12: expected u64, found u8
+check type_mismatch | 4:13: expected u64, found bool
+check invalid_operator | 4:13: this divisor is always zero
+check invalid_operator | 4:13: this divisor is always zero
+check invalid_operator | 4:13: this divisor is always zero
+check invalid_index_type | 4:7: expected u64, found bool
+check invalid_index_type | 4:20: expected u64, found bool
+check type_mismatch | 4:22: unsupported expression
+check type_mismatch | 4:9: expected Vec<u64>, found an untyped number
+check type_mismatch | 4:10: expected u64, found u8
+check invalid_operator | 4:7: a list has no operators besides `==` and `!=`
+check invalid_operator | 4:23: a list has no operators besides `==` and `!=`
+check type_mismatch | 4:24: expected Vec<u64>, found an untyped number
+check type_argument | 4:16: expected `<`
+load syntax_error | 4:26: expected `,`, a new line or `]`
+load syntax_error | 4:26: expected an expression
+load syntax_error | 4:24: expected an expression
+check type_mismatch | 4:24: expected u64, found u8
+check type_mismatch | 4:27: expected u64, found bool
+check literal_out_of_range | 4:23: the number 300 does not fit in u8
+check type_mismatch | 4:22: expected Vec<u8>, found str
+check type_mismatch | 4:13: this list has no type here; declare one, for example `let x: Vec<u64> = [1, 2]`
+check untyped_literal | 4:13: this list has no type here; declare one, for example `let x: Vec<u64> = [1, 2]`
+check type_mismatch | 4:13: this list has no type here; declare one, for example `let x: Vec<u64> = [1, 2]`
+check untyped_literal | 4:24: this list has no type here; declare one, for example `let x: Vec<u64> = [1, 2]`
+check argument_arity_mismatch | 4:26: expected `)`
+access aliased_loop_source | 4:18: this list cannot be changed
+access aliased_loop_source | 4:18: `v` cannot be changed
+access aliased_loop_source | 4:18: `v` cannot be assigned
+access aliased_loop_source | 4:26: this list cannot be changed
+access aliased_loop_source | 5:24: `v` cannot be changed
+check cannot_mutate_immutable_borrow | 4:18: `x` cannot be assigned
+check convention_mismatch | 5:7: write `mut` and the name of a variable
+check type_mismatch | 5:11: expected a name
+check convention_mismatch | 5:7: write `mut` and the name of a variable
+check convention_mismatch | 5:7: this parameter is not `mut`, so write the argument without it
+check type_mismatch | 5:8: expected u64, found u8
+check type_mismatch | 5:7: expected Vec<u64>, found an untyped number
+check argument_arity_mismatch | 5:7: an argument is missing here
+access aliased_call_arguments | 5:18: a list that is passed `mut` cannot be passed a second time
+check convention_mismatch | 5:14: write `mut` and the name of a variable
+check type_mismatch | 4:22: expected Vec<u8>, found Vec<u64>
+check type_mismatch | 4:6: unsupported expression
+check type_mismatch | 4:18: `??` needs an `Option` or a call that can fail
+check type_mismatch | 4:47: expected Vec<u64>, found an untyped number
+check unknown_field | 5:5: this belongs on the line above
+check dot_call | 4:7: unsupported method `.length()` of Vec<u64>
+check dot_call | 4:20: unsupported method `.last()` of Vec<u64>
+check dot_call | 4:7: unsupported method `.push()` of u64
+check invalid_operator | 4:20: `!` needs a bool
+check type_mismatch | 4:8: a condition must be a bool, found Vec<u64>
+check dot_call | 4:15: unsupported method `.len()` of ()
+access live_view | 4:24: this operand changes a list while the other one is in use; do that in a statement of its own
+access live_view | 6:24: this operand changes a list while the other one is in use; do that in a statement of its own
+check cannot_mutate_immutable_borrow | 2:28: this list cannot be changed
+check cannot_mutate_immutable_borrow | 2:28: `v` cannot be assigned
+check cannot_mutate_immutable_borrow | 2:28: `v` cannot be changed
+check cannot_mutate_immutable_borrow | 3:34: `v` cannot be changed
+access moved_read_param | 2:33: only `return name` and the last line of a function can give away the list of a variable, which it has to own; write `.clone()` here
+access moved_read_param | 2:40: only `return name` and the last line of a function can give away the list of a variable, which it has to own; write `.clone()` here
+access view_escapes | 2:37: only `return name` and the last line of a function can give away the list of a variable, which it has to own; write `.clone()` here
+load syntax_error | 2:23: `v` is declared twice
+load syntax_error | 2:9: `mut` is a keyword or an unsupported construct
+load syntax_error | 2:13: a `Vec` can only hold u64, u8 or bool values
+load syntax_error | 2:16: expected `>`
+check type_mismatch | 2:22: expected u8, found u64
+check type_mismatch | 2:22: expected Vec<u64>, found ()
+check type_mismatch | 2:22: expected Vec<u64>, found an untyped number
+check type_mismatch | 3:1: expected Vec<u64>, found Vec<u8>
+check type_mismatch | 2:21: expected (), found u64
+check type_mismatch | 2:27: expected u64, found u8
+access moved_read_param | 3:45: only `return name` and the last line of a function can give away the list of a variable, which it has to own; write `.clone()` here
+check unhandled_failure | 4:19: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check cannot_mutate_immutable_borrow | 2:41: this list cannot be changed
+check cannot_mutate_immutable_borrow | 2:28: this list cannot be changed
+lower ownership | 2:35: a function with this parameter of the type Vec<u8> cannot return a `[u8]`, because Blood treats the result as a part of it
+lower ownership | 2:35: a function with this parameter of the type Vec<u8> cannot return a `[u8]`, because Blood treats the result as a part of it
+lower ownership | 2:39: a function with this `mut` parameter of the type Vec<u8> cannot return a `[u8]`, because Blood treats the result as a part of it
+lower ownership | 2:26: a function with this parameter of the type Vec<u8> cannot return a `[u8]`, because Blood treats the result as a part of it
+lower ownership | 6:5: an `Option<u8>` cannot change behind a call that takes one and returns a `[u8]`, because Blood treats the result as a part of it
+lower ownership | 6:5: an `Option<u8>` cannot change behind a call that takes one and returns a `[u8]`, because Blood treats the result as a part of it
+lower ownership | 6:25: a loop cannot call a function that takes an `Option<u8>` and returns a `[u8]`, because Blood treats the result as a part of the `Option`
+lower ownership | 6:29: a loop cannot call a function that takes an `Option<u8>` and returns a `[u8]`, because Blood treats the result as a part of the `Option`
+lower ownership | 7:9: a loop cannot call a function that takes an `Option<u8>` and returns a `[u8]`, because Blood treats the result as a part of the `Option`
+lower ownership | 6:5: an `Option<u8>` cannot change behind a call that takes one and returns a `[u8]`, because Blood treats the result as a part of it
+check unhandled_failure | 3:10: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 3:18: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check type_mismatch | 3:11: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check type_mismatch | 3:17: expected str, found an untyped number
+check argument_arity_mismatch | 3:12: expected `)`
+check unknown_field | 3:12: expected `(`
+check dot_call | 3:8: unsupported method `.to_str()` of str
+check dot_call | 3:8: unsupported method `.to_str()` of str
+check dot_call | 3:5: unsupported method `.to_str()` of u64
+check argument_arity_mismatch | 3:28: an argument is missing here
+check argument_arity_mismatch | 3:31: expected `)`
+check type_mismatch | 3:28: expected [u8], found u64
+check unhandled_failure | 3:29: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check unhandled_failure | 3:29: this function does not list `std.Malformed` in its `fails { ... }`
+load unbound_name | 3:3: unknown function `std.text.to_str`
+load unbound_name | 3:3: unknown or unsupported function `std.bytes.from_utf8_slice`
+check argument_arity_mismatch | 3:20: an argument is missing here
+check type_mismatch | 3:20: expected [u8], found u64
+check unreachable_catch_arm | 3:43: this error does not reach this arm
+check unknown_field | 3:55: `std.Malformed` has no field `to`
+check type_mismatch | 3:63: expected str, found u64
+load syntax_error | 3:39: this `catch` misses `std.Malformed`
+access view_escapes | 3:1: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+access view_escapes | 4:1: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+access view_escapes | 4:1: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+access view_escapes | 4:1: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+access view_escapes | 3:1: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+access view_escapes | 5:1: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check type_mismatch | 6:9: expected [u8], found str; give the text to a new variable
+access view_escapes | 6:9: this text comes from a `str` variable or constant; declare it as `[u8]`
+access view_escapes | 6:9: this text comes from a `str` variable or constant; declare it as `[u8]`
+check type_mismatch | 4:2: a `str` has no index; pass it on as a `[u8]`
+check type_mismatch | 3:1: expected u64, found str
+check type_mismatch | 3:14: expected u64, found str
+check unhandled_failure | 2:59: this function does not list `std.Malformed` in its `fails { ... }`
+check unhandled_failure | 2:77: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+access view_escapes | 2:52: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+check trait_impl | 3:10: a string can only show a str, u64, u8 or bool, found [u8]
+check trait_impl | 3:7: a string can only show a str, u64, u8 or bool, found [u8]
+load syntax_error | 3:15: unsupported escape in a string
+check trait_impl | 3:15: a string can only show a str, u64, u8 or bool, found [u8]
+access live_view | 4:12: a text cannot be appended to itself; write `.clone()` behind it
+access live_view | 5:5: `s` cannot change or move while `t` shows its text
+access moved_read_param | 2:23: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+check type_mismatch | 2:24: expected str, found [u8]
+check type_mismatch | 4:12: expected str, found an untyped number
+check invalid_operator | 3:13: arithmetic needs numbers, found str
+check untyped_literal | 3:8: give the number a type, for example 5u64
+access live_view | 4:13: a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let t: [u8] = ...`
+access live_view | 4:13: a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let t: [u8] = ...`
+access use_after_move | 4:13: a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let t: [u8] = ...`
+access live_view | 4:18: a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let t: [u8] = ...`
+access live_view | 5:5: `s` cannot change or move while `t` shows its text
+access live_view | 6:5: `s` cannot change or move while `t` shows its text
+check type_mismatch | 5:9: expected [u8], found str; give the text to a new variable
+check type_mismatch | 5:9: expected [u8], found str; give the text to a new variable
+check type_mismatch | 6:9: expected [u8], found str; give the text to a new variable
+check type_mismatch | 6:9: expected [u8], found str; give the text to a new variable
+access live_view | 6:5: `s` cannot change or move while `t` shows its text
+check type_mismatch | 4:20: expected [u8], found str; give the text to a new variable
+check type_mismatch | 4:25: expected [u8], found str; give the text to a new variable
+check type_mismatch | 5:9: expected [u8], found str; give the text to a new variable
+check cannot_mutate_immutable_borrow | 2:23: this text cannot change; only a `str` variable with a text of its own can
+access moved_read_param | 3:1: this text cannot change; only a `str` variable with a text of its own can
+access moved_read_param | 3:1: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param,access view_escapes | 3:1: this text cannot change; only a `str` variable with a text of its own can
+access moved_read_param | 2:23: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 2:30: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 3:5: a `str` variable cannot take the text of another one; write `.clone()` behind it
+check trait_impl | 2:27: a string can only show a str, u64, u8 or bool, found [u8]
+access live_view | 5:24: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 6:24: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 4:12: a text cannot be appended to itself; write `.clone()` behind it
+access use_after_move | 5:9: a `str` variable cannot take the text of another one; write `.clone()` behind it
+check type_mismatch | 4:12: expected str, found [u8]
+check contract_violation_static | 4:17: `push_byte` takes an ASCII byte
+load syntax_error | 3:17: expected an expression
+load syntax_error | 3:15: `true` is a keyword or an unsupported construct
+load syntax_error | 3:15: `if` is a keyword or an unsupported construct
+check untyped_literal | 3:16: give the number a type, for example 5u64
+access moved_read_param | 3:5: a `str` variable cannot take the text of another one; write `.clone()` behind it
+access moved_read_param | 3:5: a `str` variable cannot take the text of another one; write `.clone()` behind it
+access use_after_move | 5:9: a `str` variable cannot take the text of another one; write `.clone()` behind it
+access use_after_move | 5:25: a `str` variable cannot take the text of another one; write `.clone()` behind it
+access moved_read_param | 3:1: this text cannot change; only a `str` variable with a text of its own can
+access moved_read_param | 3:1: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access view_escapes | 3:24: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+lower ownership | 2:24: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+check contract_violation_static | 4:17: `push_byte` takes an ASCII byte
+check contract_violation_static | 4:28: `push_byte` takes an ASCII byte
+check type_mismatch | 4:16: expected u64, found u8
+check invalid_inout_argument | 3:5: this text cannot change; only a `str` variable with a text of its own can
+check type_mismatch | 4:12: expected str, found [u8]
+check type_mismatch | 4:12: expected str, found an array of bytes
+access live_view | 6:5: `b` cannot change or move while `v` shows its text
+access live_view | 4:13: a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let u: [u8] = ...`
+access live_view | 5:5: `t` cannot change or move while `u` shows its text
+check type_mismatch | 5:13: give the text a type: `let w: [u8] = ...`
+access live_view | 5:12: a text cannot be appended to itself; write `.clone()` behind it
+access live_view | 5:40: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 5:38: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+check type_mismatch | 5:44: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check type_mismatch | 5:46: only ranges like `a..b`, `[u8]` values and lists can be iterated
+access moved_read_param | 2:23: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 3:1: this text cannot change; only a `str` variable with a text of its own can
+access live_view | 6:60: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 5:42: `t` cannot change or move while `v` shows its text
+access live_view | 6:12: `t` cannot change or move while `v` shows its text
+access live_view | 5:67: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 5:13: `t` cannot change or move while `k` shows its text
+access live_view | 6:12: `t` cannot change or move while `v` shows its text
+access live_view | 6:12: `t` cannot change or move while `v` shows its text
+access live_view | 6:12: `t` cannot change or move while `v` shows its text
+access live_view | 6:12: `t` cannot change or move while `v` shows its text
+access moved_read_param | 3:1: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access live_view | 6:5: `t` cannot change or move while `v` shows its text
+access live_view | 7:5: `t` cannot change or move while `u` shows its text
+access live_view | 7:5: `t` cannot change or move while `v` shows its text
+check type_mismatch | 6:9: expected [u8], found str; give the text to a new variable
+check type_mismatch | 6:9: expected [u8], found str; give the text to a new variable
+check type_mismatch | 7:9: expected [u8], found str; give the text to a new variable
+check type_mismatch | 7:9: expected [u8], found str; give the text to a new variable
+check type_mismatch | 8:9: expected [u8], found str; give the text to a new variable
+check dot_call | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check type_mismatch | 6:9: expected [u8], found str; give the text to a new variable
+access view_escapes | 3:1: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+lower ownership | 3:1: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+access live_view | 5:19: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 6:20: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+check type_mismatch | 5:20: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check type_mismatch | 6:20: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check type_mismatch | 3:13: give the text a type: `let u: [u8] = ...`
+check dot_call | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 6:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 6:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check type_mismatch | 5:26: operands differ: str and [u8]
+check dot_call | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 6:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 6:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check dot_call | 4:1: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+access moved_read_param | 3:1: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 2:31: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 2:31: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 2:38: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 3:8: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 4:1: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 3:1: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 3:1: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 2:31: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 3:1: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 2:62: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 3:21: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+load unterminated_string | 6:20: unknown prefix of a string or a raw name
+load unterminated_string | 3:13: unknown prefix of a string or a raw name
+load syntax_error | 3:15: a hole of a string cannot have a comment
+load syntax_error | 3:15: expected `}`
+load syntax_error | 3:14: expected `}`
+load unterminated_string | 7:20: unknown prefix of a string or a raw name
+load unbound_name | 3:11: unknown name `x`
+check closure | 3:11: unknown name `main`
+load syntax_error | 3:12: expected an expression
+check trait_impl | 3:11: a string can only show a str, u64, u8 or bool, found [u8]
+check trait_impl | 3:12: a string can only show a str, u64, u8 or bool, found an array of bytes
+check untyped_literal | 3:12: give the number a type, for example 5u64
+check untyped_literal | 3:12: give the number a type, for example 5u64
+check invalid_operator | 4:3: a `str` has no operators besides `==` and `!=`; use `push`
+check dot_call | 4:3: unsupported method `.append()` of str
+check argument_arity_mismatch | 4:8: expected an expression
+check argument_arity_mismatch | 4:13: expected `)`
+check type_mismatch | 4:8: expected str, found an untyped number
+check type_mismatch | 4:12: expected u64, found str
+check type_mismatch | 4:13: expected u8, found str
+check type_mismatch | 4:13: expected u8, found u64
+check literal_out_of_range | 4:13: the number 300 does not fit in u8
+check argument_arity_mismatch | 4:9: expected `)`
+check invalid_inout_argument | 3:1: this text cannot change; only a `str` variable with a text of its own can
+check dot_call | 4:3: unsupported method `.push()` of [u8]
+check dot_call | 3:3: unsupported method `.clear()` of [u8]
+check type_mismatch | 4:5: expected str, found u64
+check type_mismatch | 4:5: expected str, found [u8]
+check dot_call | 4:13: unsupported method `.len()` of ()
+check type_mismatch | 3:14: expected u64, found str
+check type_mismatch | 3:14: expected str, found [u8]
+check type_mismatch | 3:1: expected u64, found str
+check type_mismatch | 3:4: a condition must be a bool, found str
+check type_mismatch | 3:8: expected str, found an untyped number
+check type_mismatch | 4:2: a `str` has no index; pass it on as a `[u8]`
+access use_after_move | 4:9: a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let t: [u8] = ...`
+access use_after_move | 4:25: a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let t: [u8] = ...`
+lower ownership | 3:1: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+lower ownership | 4:1: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+lower ownership | 4:1: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+lower ownership | 4:1: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+check type_mismatch | 3:1: expected str, found [u8]
+check type_mismatch | 4:1: expected str, found [u8]
+check type_mismatch | 3:1: expected str, found u64
+check type_mismatch | 3:8: an `if` with a value needs an `else`
+check type_mismatch | 4:1: expected str, found ()
+check unhandled_failure | 3:10: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check type_mismatch | 3:1: expected str, found an array of bytes
+load syntax_error | 3:4: expected an expression
+load syntax_error | 3:6: expected `}`
+load syntax_error | 3:8: expected `}`
+load syntax_error | 3:9: expected `}`
+load syntax_error | 3:6: expected an expression
+access live_view | 6:18: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 6:18: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 6:18: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 6:18: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+load unterminated_string | 3:9: unterminated string
+load syntax_error | 3:9: unknown name `r`
+load syntax_error | 3:15: unsupported character
+load unterminated_string | 3:9: unterminated string
+load unbound_name | 3:9: unknown prefix of a string or a raw name
+load syntax_error | 3:9: unknown prefix of a string or a raw name
+load unbound_name | 3:9: unknown prefix of a string or a raw name
+load syntax_error | 3:9: unknown prefix of a string or a raw name
+load unbound_name | 3:9: unknown prefix of a string or a raw name
+load syntax_error | 3:9: the text of a multi-line string starts on the next line
+load syntax_error | 3:9: the text of a multi-line string starts on the next line
+load syntax_error | 5:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 4:6: the closing quotes of a multi-line string need a line of their own
+load syntax_error | 4:9: the closing quotes of a multi-line string need a line of their own
+load syntax_error | 3:9: the text of a multi-line string starts on the next line
+load syntax_error | 4:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 4:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 4:6: the closing quotes of a multi-line string need a line of their own
+load syntax_error | 4:6: unsupported escape in a string
+load syntax_error | 3:9: a multi-line string cannot have a prefix
+load syntax_error | 3:9: a multi-line string cannot have a prefix
+load syntax_error | 5:5: a multi-line string ends with three quotes
+load unterminated_string | 3:9: unterminated string
+load syntax_error | 4:5: unsupported escape in a string
+load syntax_error | 4:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 3:11: unsupported escape in a string
+load syntax_error | 3:11: byte strings hold ASCII only
+load syntax_error | 3:14: a hole of a string cannot have a comment
+load syntax_error | 4:1: expected `}`
+load syntax_error | 4:9: a hole of a string cannot have a comment
+load syntax_error | 4:7: the closing quotes of a multi-line string need a line of their own
+load syntax_error | 4:9: the closing quotes of a multi-line string need a line of their own
+load syntax_error | 4:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 4:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 5:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 5:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 4:6: unsupported escape in a string
+load syntax_error | 4:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 4:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 5:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 5:1: this line has to start with the indentation of the closing quotes
+load syntax_error | 4:7: the closing quotes of a multi-line string need a line of their own
+load syntax_error | 4:5: a multi-line string ends with three quotes
+load syntax_error | 4:5: a multi-line string ends with three quotes
+load syntax_error | 4:7: the closing quotes of a multi-line string need a line of their own
+load syntax_error | 4:5: unsupported escape in a string
+load syntax_error | 4:5: `\x` needs two hexadecimal digits up to 7F
+load syntax_error | 3:11: unsupported escape in a string
+load syntax_error | 7:9: this belongs on the line above
+load syntax_error | 6:5: expected `{`
+load syntax_error | 6:5: this belongs on the line above
+load syntax_error | 5:27: unknown error `std`; declare a struct for it
+load syntax_error | 5:27: unknown error `std`; declare a struct for it
+check missing_struct_field | 5:22: this `P` misses the field `b`
+check extra_struct_field | 5:32: `P` has no field `c`
+load syntax_error | 5:23: `a` appears twice
+check type_mismatch | 5:20: expected u64, found bool
+check type_mismatch | 5:26: expected bool, found an untyped number
+load unbound_name | 3:13: unknown name `Q`
+check unknown_field | 6:7: `P` has no field `c`
+check unknown_field | 3:7: u64 has no field `a`
+load syntax_error | 5:8: a struct needs parentheses here, because the `{` starts the code behind the condition
+load unbound_name | 5:17: unknown name `a`
+load syntax_error | 6:22: expected `}`
+check type_mismatch | 7:25: expected `P`, found `O`
+load syntax_error | 6:22: expected `}`
+check cannot_mutate_immutable_borrow | 5:5: `p` cannot be assigned
+access use_after_move | 7:20: this struct belongs to a variable; write `.clone()` behind it or `@derive(Copy)` in front of the struct
+access use_after_move | 8:11: this struct belongs to a variable; write `.clone()` behind it or `@derive(Copy)` in front of the struct
+access use_after_move | 7:13: a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let t: [u8] = ...`
+access use_after_move | 7:44: this text belongs to a variable; write `.clone()` behind it
+access moved_read_param | 6:44: this text belongs to a variable; write `.clone()` behind it
+access use_after_move | 11:12: `r` is passed `mut` and gets the struct of another variable, which Blood would move; write `.clone()` behind that one
+access use_after_move | 12:5: `r` is passed `mut` and gets the struct of another variable, which Blood would move; write `.clone()` behind that one
+access moved_read_param | 10:12: `r` is passed `mut` and gets the struct of another variable, which Blood would move; write `.clone()` behind that one
+access live_view | 6:13: a branch of this operand moves the struct of a variable, while the other operand reads one; compute it in a statement of its own
+access live_view | 7:13: a branch of this operand moves the struct of a variable, while the other operand reads one; compute it in a statement of its own
+access aliased_call_arguments | 7:21: a variable that is passed `mut` cannot be passed a second time
+check convention_mismatch | 10:8: write `mut` and the name of a variable
+check convention_mismatch | 7:8: this parameter is not `mut`, so write the argument without it
+check cannot_mutate_immutable_borrow | 9:12: `p` cannot be changed
+check cannot_mutate_immutable_borrow | 9:5: only a variable or its field can change here
+check invalid_inout_argument | 9:6: only a variable or its field can change here
+check invalid_inout_argument | 10:9: only a variable or its field can change here
+check type_mismatch | 5:13: expected u64, found u8
+check cannot_mutate_immutable_borrow | 5:13: `LIMIT` is a constant, which cannot change
+check dot_call | 5:7: `P` has no method `missing`
+check dot_call | 11:7: `O` has no method `grow`
+check dot_call | 6:7: `P` has no method `rd`
+load unbound_name | 10:5: unknown function `grow`
+check argument_arity_mismatch | 6:12: an argument is missing here
+access live_view | 8:5: `o` cannot change or move while `v` shows its text
+access live_view | 12:22: `o` cannot change or move while `v` shows its text
+access live_view | 8:13: `o` is passed `mut` while its text is in use
+check unhandled_failure | 6:13: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check invalid_operator | 6:8: cannot compare `P` here
+check type_mismatch | 7:15: operands differ: `P` and u64
+check trait_impl | 7:8: `==` needs `@derive(Eq)` in front of the struct `O`
+check trait_impl | 5:7: a string can only show a str, u64, u8 or bool, found `P`
+check type_mismatch | 5:8: a condition must be a bool, found `P`
+check type_mismatch | 5:9: expected `P`, found an untyped number
+check type_mismatch | 6:23: expected `O`, found `P`
+check unknown_field | 5:16: `P` has no field `c`
+load duplicate_definition | 5:16: `a` appears twice
+access view_escapes | 7:23: the text of a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
+check type_mismatch | 5:6: unsupported expression
+check dot_call | 5:7: `P` has no method `len`
+check trait_impl | 6:16: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check type_mismatch | 6:9: expected `P`, found u64
+check type_mismatch | 6:11: expected bool, found u64
+check invalid_operator | 6:7: a struct has no operators besides `==` and `!=`
+check type_mismatch | 5:26: expected Option<u64>, found `P`
+check type_mismatch | 5:5: expected u64, found `P`
+access use_after_move | 7:13: a variable cannot take the texts of another one; write `.clone()` behind it
+check cannot_mutate_immutable_borrow | 6:13: `p` cannot be changed
+check cannot_mutate_immutable_borrow | 4:13: `n` cannot be changed
+check cannot_mutate_immutable_borrow | 5:5: `p` cannot be assigned
+check type_mismatch | 5:13: expected Option<u64>, found Option<u8>
+check type_mismatch | 5:13: expected u64, found Option<u64>
+check cannot_mutate_immutable_borrow | 6:13: `t` cannot be changed
+check cannot_mutate_immutable_borrow | 5:13: `NAME` is a constant, which cannot change
+load old_syntax | 3:9: `mut` is a keyword or an unsupported construct
+check unsupported_type | 5:13: unknown name `P`
+check unsupported_type | 5:13: unknown function `P`
+check unknown_field | 5:7: `P` has no field `more`
+check dot_call | 5:7: `P` has no method `a`
+load syntax_error | 6:17: expected `}`
+check refutable_let | 6:16: expected a name
+load syntax_error | 6:9: expected a name
+check unknown_field | 5:9: u64 has no field `b`
+check unknown_field | 7:9: unknown name `b`
+check invalid_place | 8:15: separate statements with a new line or `;`
+check invalid_place | 6:13: separate statements with a new line or `;`
+access use_after_move | 9:43: this text belongs to a variable; write `.clone()` behind it
+access aliased_call_arguments | 11:20: a variable that is passed `mut` cannot be passed a second time
+access aliased_call_arguments | 11:20: a variable that is passed `mut` cannot be passed a second time
+access aliased_call_arguments | 10:18: a variable that is passed `mut` cannot be passed a second time
+load syntax_error | 2:20: `x` is declared twice
+load unbound_name | 2:15: unsupported type `Missing`; use u64, u8, bool, [u8], str, an `Option`, a `Vec` or a struct of this file
+check type_mismatch | 2:21: expected u64, found a literal of another type
+check literal_out_of_range | 2:20: the number 256 does not fit in u8
+load unbound_name | 2:21: a constant or a default needs a literal value
+load syntax_error | 2:19: expected `,`, a new line or `}`
+load syntax_error | 2:14: expected `:`
+load syntax_error | 2:12: `mut` is a keyword or an unsupported construct
+load duplicate_definition | 3:8: this struct is declared twice
+load unbound_name | 3:9: only `Copy` and `Eq` can be derived
+contract invalid_copy | 3:8: a struct with a `str` cannot have `@derive(Copy)`
+contract invalid_copy | 5:8: a struct with `@derive(Copy)` needs it in front of the struct of its field `x` as well
+expand derive_attr | 3:8: a struct with `@derive(Eq)` needs it in front of the struct of its field `x` as well
+load derive_attr | 2:9: only `Copy` and `Eq` can be derived
+load derive_attr | 3:1: only a struct can derive something
+load duplicate_definition | 2:13: this trait is listed twice
+expand derive_attr | 3:1: only a struct can derive something
+load syntax_error | 2:9: expected `(`
+load unbound_name | 2:2: expected `derive`
+contract unsupported_type | 2:8: this struct belongs to itself or to more than 16 others inside of each other
+contract unsupported_type | 2:8: this struct belongs to itself or to more than 16 others inside of each other
+load reserved_copy | 3:6: a method cannot be called `clone`
+load reserved_copy | 3:6: a method cannot be called `copy`
+load duplicate_definition | 4:4: this function is declared twice
+check cannot_mutate_immutable_borrow | 4:5: `a` cannot be assigned
+access moved_read_param | 3:19: a function cannot give away the texts of this struct; write `.clone()` behind it
+access moved_read_param | 3:21: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access view_escapes | 5:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+access view_escapes | 2:27: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access mut_place_empty | 3:13: a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let t: [u8] = ...`
+check type_mismatch | 3:9: expected u64, found bool
+load syntax_error | 2:10: `mut` is a keyword or an unsupported construct
+load syntax_error | 2:9: `mut` is a keyword or an unsupported construct
+load syntax_error | 3:1: this belongs on the line above
+load syntax_error | 2:8: expected a name
+load unclosed_delimiter | 3:1: `fn` is a keyword or an unsupported construct
+load syntax_error | 2:8: a name has at most 128 bytes
+load syntax_error | 2:12: a name has at most 128 bytes
+load syntax_error | 3:6: a name has at most 128 bytes
+load syntax_error | 2:6: a name has at most 128 bytes
+load syntax_error | 2:7: a name has at most 128 bytes
+lower ownership | 7:15: an `Option<u8>` cannot change behind a call that takes one and returns a `[u8]`, because Blood treats the result as a part of it
+lower ownership | 7:5: an `Option<u8>` cannot change behind a call that takes one and returns a `[u8]`, because Blood treats the result as a part of it
+lower ownership | 8:5: an `Option<u8>` cannot change behind a call that takes one and returns a `[u8]`, because Blood treats the result as a part of it
+access view_escapes | 8:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+access view_escapes | 8:12: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+access view_escapes | 9:5: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+check invalid_inout_argument | 9:5: this text cannot change; only a `str` variable with a text of its own can
+check invalid_inout_argument | 9:5: this text cannot change; only a `str` variable with a text of its own can
+check invalid_inout_argument | 9:13: only a variable or its field can change here
+check invalid_inout_argument | 9:5: this text cannot change; only a `str` variable with a text of its own can
+check invalid_inout_argument | 9:6: this text cannot change; only a `str` variable with a text of its own can
+check invalid_inout_argument | 9:6: this text cannot change; only a `str` variable with a text of its own can
+check invalid_inout_argument | 9:8: this text cannot change; only a `str` variable with a text of its own can
+check invalid_inout_argument | 9:16: only a variable or its field can change here
+check invalid_inout_argument | 9:5: this text cannot change; only a `str` variable with a text of its own can
+check invalid_inout_argument | 9:13: only a variable or its field can change here
+check invalid_place | 9:17: separate statements with a new line or `;`
+load syntax_error | 9:17: separate statements with a new line or `;`

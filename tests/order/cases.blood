@@ -144,3 +144,20 @@ pub fn across_lines(a: u64, b: u64) -> u64 {
 }
 
 pub fn ends_with_semicolon(a: u64) -> u64 { a * 3; }
+
+priv fn squared(text: [u8], a: u8) -> u8 { a * a + text.len().to_u8() }
+
+/// An element of a text waits for an operand that does not cut or keep the same text.
+pub fn reads_elements_last(ctx: [u8], i: u64, a: u8, form: u64) -> u64 {
+    let part: [u8] = ctx[1..]
+    let x = if form == 0 {
+        ctx[i] ^ squared(ctx, a)
+    } else if form == 1 {
+        part[i] ^ squared(ctx[1..], a)
+    } else if form == 2 {
+        ctx[i] ^ squared(part.trim_ascii(), a)
+    } else {
+        ctx[i] ^ (if ctx.len() > 2 && ctx != part { ctx[0] ^ squared(part[1..], a) } else { 1 })
+    }
+    x.to_u64()
+}

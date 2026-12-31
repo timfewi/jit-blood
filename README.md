@@ -129,32 +129,32 @@ declares `ffi: Ffi {}` and `Dep { name: "jit_blood", allow_ffi: true }`, as in
 
 ## Supported language
 
-The JIT accepts a subset of Blood and refuses everything else with line, column and
-reason. A refused program never runs. Limits keep hostile sources from exhausting the
-host: 1 MiB of source, 128 levels of nesting, where a parenthesis counts twice, a depth of
-1000 for lowered expressions, where one `u8` operator can add three, 64 parameters, 1024
-variables in scope, where a `for` loop takes up to three more than its own, 16 parts in a
-name, 16 fields of a struct, 16 errors of a
-function, 16 MiB for the errors of all host functions and about two million nodes of the
-lowered program. A function counts again for each
-parameter that takes the whole context instead of another text. In functions that return a
-`[u8]`, the JIT follows where the texts come from. The places where a variable can change
-and the ways between them have a limit of the same size each. Every loop takes up to one
-place and two ways for each `[u8]` variable in scope that can change, and a `break`,
-`continue` or branch after a change takes more. A call that returns a text, also one of
-the host, takes up to one place and two ways for each of its text arguments. The largest
-sources measured so far needed about one second and less than 300 MB to compile. A
-host with less memory should accept shorter sources. The thread that compiles needs 1 MiB of
-native stack.
+The JIT accepts a subset of Blood and refuses everything else with line, column and reason.
+A refused program never runs. Limits keep hostile sources from exhausting the host: 1 MiB of
+source, 128 levels of nesting, where a parenthesis counts twice, a depth of 1000 for lowered
+expressions, where one `u8` operator can add three, 64 parameters, 1024 variables in scope,
+where a `for` loop takes up to three more than its own, 16 parts in a name, 16 fields and 16
+words of a struct, 16 structs inside of each other, 128 words of all parameters, 16 words
+that a function hands over in one way out as described below, 128 bytes of a name, 16 errors
+of a function, 16 MiB for the errors of all host functions and about two million nodes of
+the lowered program. A function counts again for each parameter that takes the whole context
+instead of another text. In functions that return a `[u8]`, the JIT follows where the texts
+come from. The places where a variable can change and the ways between them have a limit of
+the same size each. Every loop takes up to one place and two ways for each `[u8]` variable
+in scope that can change, and a `break`, `continue` or branch after a change takes more. A
+call that returns a text, also one of the host, takes up to one place and two ways for each
+of its text arguments. The largest sources measured so far needed about one second and less
+than 300 MB to compile. A host with less memory should accept shorter sources. The thread
+that compiles needs 1 MiB of native stack.
 
 Running needs memory of its own. Every nested call takes a frame, so a small recursive
 program can fill `8 * (arity + frame * (depth + 1))` bytes of stack, where `frame` is the
 largest one of all functions in the file, also of unused ones. `load` refuses a depth that
 needs more than the host allows. `run` allows 256 MiB unless `--stack` says otherwise.
 
-- Types `u64`, `u8`, `bool`, `[u8]`, `str` and `Option` or `Vec` of `u64`, `u8` or `bool`. The
-  context fills the one text parameter of the entry function. All other functions of a
-  program can take several
+- Types `u64`, `u8`, `bool`, `[u8]`, `str`, `Option` or `Vec` of `u64`, `u8` or `bool` and
+  structs of the program. The context fills the one text parameter of the entry function.
+  All other functions of a program can take several
 - Calls of host functions that take `u64`, `u8`, `bool`, `[u8]` and `str` and return a
   `u64`, `u8`, `bool`, `[u8]`, `str` or nothing, or fail
 - Functions with recursion, literal constants, `let`, assignments, `if` as statement and
@@ -184,6 +184,18 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
   A function that takes a `Vec<u8>` cannot return a `[u8]`, which Blood would treat as a part
   of that list.
   Entry functions and functions of the host cannot take or return one
+- Structs with fields of the types `u64`, `u8`, `bool`, `str`, `Option` and other structs,
+  also with defaults like `b: u64 = 1` or `.None`. `P { a: 1, b }`, `P { a: 1, ..p }`,
+  `p.a`, `p.a = x`, `p.a += 1`, `let P { a, b: c, .. } = p`, `p.clone()`, `@derive(Copy)`
+  and `@derive(Eq)` for `==` and `!=`. A literal needs parentheses in the head of an `if`,
+  `while`, `for` or `match`. Methods like `fn P.area(p: P)` are called as `p.area()`. A
+  function that returns a `[u8]` cannot take a struct with a `u8` or an `Option<u8>` but no
+  text, which Blood would treat like such a list. Entry functions and functions of the host
+  cannot take or return a struct, and no program can call the methods of a host file
+- `mut` parameters of all types but `[u8]`. `fn f(mut n: u64)` changes the variable or field
+  of the caller in `f(mut n)` or `f(mut p.a)`, and a method in front of the dot needs no
+  `mut`. Those of the types `u8` and `Option<u8>` are refused if the function returns a
+  `[u8]`, for the same reason. Entry functions cannot have any `mut` parameters
 - On a `[u8]` slices like `s[a..b]`, `s[i]`, `len`, `is_empty`, `==`, `!=` and from
   `std.bytes`, as functions or methods, `eq`, `starts_with`, `ends_with`, `find_byte`,
   `find`, `rfind_byte`, `rfind`, `count_byte`, `next_line`, `trim_ascii`,
@@ -198,36 +210,52 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
   `[u8]` where Blood allows that. A function can return a new text as a `str`
 
 There are no arrays, maps, enums, signed or floating-point numbers, effects or imports yet,
-no `Option` or `Vec` of anything but `u64`, `u8` and `bool` and no structs besides errors. A
-file with `test` blocks is refused, because the JIT could not check them. A carriage return
-is accepted only in front of a line feed, because Blood ends a line, and with it a comment,
-at any other one as well.
+no `Option` or `Vec` of anything but `u64`, `u8` and `bool`, no fields of the types `[u8]`
+and `Vec` and no errors with other fields than `u64`, `u8` and `bool`. A file with `test`
+blocks is refused, because the JIT could not check them. A carriage return is accepted only
+in front of a line feed, because Blood ends a line, and with it a comment, at any other one
+as well.
 
 The JIT refuses some programs with texts that Blood accepts. It asks for a declared type in
 `let s: [u8] = b"ab"`. Blood moves the text of a variable in `let t = s` or `t = s`, which
 the JIT refuses, so write `s.clone()`, which copies nothing here, or `let t: [u8] = s` to
-only look at it. A parameter of the type `str` cannot be `mut`. While a `[u8]` variable or a
-loop shows the text of a `str` variable, that one cannot change, even if nothing uses the
-other one afterwards. One operand or argument of an expression cannot change a `str`
-variable whose text another one still uses. An argument such as `view(s)[0]` has read its
-byte before the next argument starts, but the left operand of an operator reads it only
-behind the right one. The statements in a block of the expression can change it and then
-read it. A variable that is the value of an `if`, `match`, `catch` or `??` counts as moved
-if the whole goes to a `str`. So `g("a", c.to_str() ?? t) + v.len()` is refused while `v`
-shows the text of `t`, and `t.clone()` avoids that. The text of a `str` variable cannot
-leave its block or function as a `[u8]`, which Blood allows in a few cases. After an
-argument that is a `[u8]` or `Option` variable, the later arguments of the call cannot
-change any variable of these types, and neither can the index behind a `[u8]` variable or
-the right side of a comparison behind an `Option` variable. The right side of `??` can,
-because it only runs after the variable was read. An `Option` in a branch needs a declared
-type, as in `let x: Option<u64> = if c { .Some(1) } else { y }`, even if the other branch
-has one.
+only look at it. While a `[u8]` variable or a loop shows the text of a `str` variable, that
+one cannot change, even if nothing uses the other one afterwards. One operand or argument of
+an expression cannot change a `str` variable whose text another one still uses. An argument
+such as `view(s)[0]` has read its byte before the next argument starts, but the left operand
+of an operator reads it only behind the right one. The statements in a block of the
+expression can change it and then read it. A variable that is the value of an `if`, `match`,
+`catch` or `??` counts as moved if the whole goes to a `str`. So
+`g("a", c.to_str() ?? t) + v.len()` is refused while `v` shows the text of `t`, and
+`t.clone()` avoids that. The text of a `str` variable cannot leave its block or function as
+a `[u8]`, which Blood allows in a few cases. After an argument that is a `[u8]`, `Option` or
+struct variable, the later arguments of the call cannot assign any variable of these types or
+a field of one, or pass one as `mut`, and neither can the index behind a `[u8]` variable or
+the right side of a comparison behind an `Option` or struct variable. So
+`f(p, change(mut q))` needs a statement of its own for the change, while a method like
+`q.s.clear()` for a text of another struct works there. The right side of `??` can do all of
+this, because it only runs after the variable was read. An `Option` in a branch needs a
+declared type, as in
+`let x: Option<u64> = if c { .Some(1) } else { y }`, even if the other branch has one.
+
+Blood moves the texts of a struct as well, so `let q = p` needs `p.clone()` if `p` holds
+one, and so do `P { name: s }` with a variable `s` and `let t = p.name`. Only a parameter
+`p` without `mut` lets `let t = p.name` show its text, which can then not change or leave
+the function. Without a text the struct is copied. But Blood moves even that one, unless it
+has `@derive(Copy)`, if the program passes `q` or a field of it as `mut` anywhere, which the
+JIT refuses. An `if`, `match`, `catch` or `??` cannot give the texts of a struct variable,
+and none of them can give a struct variable without `@derive(Copy)` behind `==` if the value
+in front of it is another one without it, also one inside of a third struct. While a call
+takes `mut p.a`, no argument without `mut` can be a text of `p`, no struct or `Option` that
+overlaps with `p.a` can be another argument, and no call in an argument behind it can change
+`p`. A number or `bool` of `p` is copied, so `f(mut p, p.a)` works, and so does a change in
+an argument in front of it. A variable of a `for` loop cannot be passed as `mut`.
 
 A list belongs to one variable. Blood moves it in `let w = v` or `w = v`, which the JIT
-refuses, so write `v.clone()`. A function returns the list of a variable only with `return v` or
-in its last line. A list has no slices and does not pass as a `[u8]` or a `[u64]`, and
-`[1, 2]` without a declared type is refused. Only a `Vec` can be a `mut` parameter. While a
-loop runs over a list, nothing can change it.
+refuses, so write `v.clone()`. A function returns the list of a variable only with
+`return v` or in its last line. A list has no slices and does not pass as a `[u8]` or a
+`[u64]`, and `[1, 2]` without a declared type is refused. While a loop runs over a list,
+nothing can change it.
 
 Blood reads `v[i]` in front of an arithmetic operator or a comparison first but checks its
 bounds after computing the other operand. In front of `&&` and `||` it checks them at once.
@@ -237,6 +265,11 @@ computed behind an element whose index is itself an element of a `Vec<u64>`, as 
 `v[w[0]] + f(x)` but not in `v[w[0]] + x`, and a value with effects behind a plain `v[i]` or
 `text[i]` in a list or an error, as in `[v[0], f(x)]`. A statement of its own for the element
 helps.
+
+An element `d[i]` of a `[u8]` waits for the other operand as well. But if `d` is a variable,
+Blood checks its bounds first if this operand cuts `d`, gives or stores its whole text, loops
+over it or puts one of its bytes straight into a list, as in `d[i] == f(d[1..])`. The JIT
+refuses these few cases, while `d[i] == f(d)` works. A constant always waits.
 
 The runtime keeps the elements of the lists, eight bytes for each, and releases the lists that
 a pass of a loop created when the next pass starts. The lists that exist at one time can take
@@ -285,15 +318,20 @@ compiled into the programs that use them.
 Fuel bounds work, not time. Each call costs one unit, also that of a host function, and so
 does each start of a loop pass, before its condition is checked. A `while` or `for`
 therefore pays once more for the check that ends it, and `while false { }` needs one unit.
-The host's call of the entry function is free. The functions of `std.bytes` and `==`
-between texts cost one to three units for each byte that they look at. Reading a byte of a
-string costs one unit, and so does a byte of an answer, which the runtime delivers like a
-host function. A function returns one machine word. The content of an `Option` result, the
-result of a function that can fail and each field of an error go through the runtime
-instead. Handing one over takes a request, and so does fetching it, which cost one unit
-each. The caller of an error fetches only the fields that an arm names, and `?` passes an
-error on without requests. The host hands over a result or an error with its answer, so
-only the fetching costs fuel.
+The host's call of the entry function is free. The functions of `std.bytes` and `==` between
+texts cost one to three units for each byte that they look at. Reading a byte of a string
+costs one unit, and so does a byte of an answer, which the runtime delivers like a host
+function. A function returns one machine word. The content of an `Option` result, each word
+of a struct behind the first one, the result of a function that can fail, each field of an
+error and each word of a `mut` parameter that is no list go through the runtime instead. A
+struct has two words for an `Option`, one for any other plain field and at least one. One
+way out of a function has at most 16 such words: those of the `mut` parameters together with
+either the fields of the error or the words of the result, whose first one only counts if
+the function can fail. Handing one over takes a request, and so does fetching it, which cost
+one unit each. The caller of an error fetches only the fields that an arm names, and `?`
+passes an error on without requests. The words of a `mut` parameter cost the same whether
+the function changes them or not, also behind an error. The host hands over a result or an
+error with its answer, so only the fetching costs fuel.
 
 The runtime also answers everything about a list. Creating one, `push`, `len`, `clear` and
 `truncate` cost one unit, `v[i]` and `v[i] = x` two, one of them for the length, and
@@ -387,11 +425,11 @@ requests, not how the run ended. A text appears there as the machine word. So th
 certificate vouches for the position and the length of a returned string, not for its bytes.
 Every byte of an answer that the program reads is a request to a further function, behind
 those of the host. Two more functions keep the words that pass from a function to its caller
-besides its result and return them, nine serve lists and three build texts. An `Option`
-argument needs none. The checker takes the answers to these requests as recorded. The
-command line records at most 4096 requests of all kinds. The replay takes far longer than
-the run itself, so choose a small `--fuel` for unknown programs. A replay whose calls nest
-too deeply is rejected. `run` does not call the checker.
+besides its result and return them, nine serve lists and three build texts. An `Option` or a
+struct as an argument needs none. The checker takes the answers to these requests as
+recorded. The command line records at most 4096 requests of all kinds. The replay takes far
+longer than the run itself, so choose a small `--fuel` for unknown programs. A replay whose
+calls nest too deeply is rejected. `run` does not call the checker.
 
 ## What is not proven
 
@@ -429,16 +467,17 @@ too deeply is rejected. `run` does not call the checker.
   `endbr64` and jump to the proven code, which has no indirect branches.
 
 The order of evaluation is tested as well. Random programs contain operands that trap,
-assign variables, return or leave a loop, and [fixed cases](tests/order/cases.blood) let
-two operands compete. Others cover [texts](tests/texts/cases.blood),
+assign variables, return or leave a loop, and [fixed cases](tests/order/cases.blood) let two
+operands compete. Others cover [texts](tests/texts/cases.blood),
 [numbers](tests/numbers/cases.blood), [options](tests/options/cases.blood),
 [errors](tests/errors/cases.blood), [literals](tests/literals/cases.blood),
-[lists](tests/lists/cases.blood), [failing hosts](tests/hosts/cases.blood) and
-[built texts](tests/builds/cases.blood). All of them also call functions of a host file, which
-the official compiler compiles as a part of the program. A second official build
-traces these calls, and their order and arguments have to match the requests of the JIT.
-The JIT has matched the official compiler in all of them. For example, Blood reads a left
-operand `ctx[i]` after the right operand, which the lowering reproduces.
+[lists](tests/lists/cases.blood), [failing hosts](tests/hosts/cases.blood), [built
+texts](tests/builds/cases.blood) and [structs](tests/structs/cases.blood). All of them also
+call functions of a host file, which the official compiler compiles as a part of the
+program. A second official build traces these calls, and their order and arguments have to
+match the requests of the JIT. The JIT has matched the official compiler in all of them. For
+example, Blood reads a left operand `ctx[i]` after the right operand, which the lowering
+reproduces.
 
 ## Layout
 

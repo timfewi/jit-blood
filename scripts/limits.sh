@@ -330,6 +330,18 @@ sed -nE 's/^ask [0-9]+ /ask /p; /^answer /p' "$work/reads.cert" >"$work/reads.ca
   printf 'ask 0 300\nanswer %u\n' $(((2147483648 << 32) + 300))
   for ((i = 2147483648; i < 2147483948; i++)); do printf 'ask 1 %d\nanswer 120\n' "$i"; done
 } | cmp - "$work/reads.calls"
+{
+  printf 'struct Wide { x0: u64'
+  printf ', x%d: u64' {1..15}
+  printf ' }\nfn main(n: u64) -> u64 {\n'
+  for i in {1..104}; do
+    printf 'let w%d = Wide { x0: n' "$i"
+    printf ', x%d: n' {1..15}
+    printf ' }\n'
+  done
+  printf 'w104.x15\n}\n'
+} >"$work/wide_structs.blood"
+certify wide_structs 1 14769 0 7 0 accepted 7
 echo 'fn main(n: u64) -> u64 { std.bytes.find_byte("abc", n, 3, 99) }' >"$work/contract.blood"
 certify contract 3 108 7 0 1 accepted 4
 traps contract_run requires_violation jit run "$work/contract.blood" 4
@@ -453,9 +465,14 @@ for count in 1701 1702 13000; do
 done
 awk 'BEGIN {
   name = "f"
-  while (length(name) < 524288) name = name name
-  printf "struct E { %s: u64 }\n", name
-  for (i = 0; i < 16000; i++) printf "fn a%d()fails{E}{}\n", i
+  while (length(name) < 64) name = name name
+  name = name substr(name, 1, 62)
+  for (e = 0; e < 16; e++) {
+    printf "struct E%d { ", e
+    for (f = 10; f < 26; f++) printf "%s%d: u64%s", name, f, f < 25 ? ", " : " }\n"
+    list = list (e ? "," : "") "E" e
+  }
+  for (i = 0; i < 13000; i++) printf "fn a%d()fails{%s}{}\n", i, list
 }' >"$work/long_errors.blood"
 printf 'fn main() -> u64 {\n    a7() ?? return 5\n    1\n}\n' >"$work/calls_host.blood"
 returns wide_errors_1701 1 in_megabytes 384 jit run "$work/calls_host.blood" --host "$work/wide_errors_1701.blood"
