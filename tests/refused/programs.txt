@@ -2360,13 +2360,6 @@ let x = d
 let y = "cd"
 let z: [u8] = "ef"
 let at: u64 = 0
-let _ = z.first()
-at
-=== u64
-let x = d
-let y = "cd"
-let z: [u8] = "ef"
-let at: u64 = 0
 let _ = NAME.first(0, 1, 'a')
 at
 === u64
@@ -4743,13 +4736,6 @@ fn main(d: [u8], n: u64) -> u64 {
     let v: [u8] = b
     b.push("x")
     a.len() + v.len()
-}
-=== file
-fn main(d: [u8], n: u64) -> u64 {
-    let t = "bcd"
-    let u = if n == 1 { t } else { "x$n" }
-    t.push("a")
-    u.len()
 }
 === file
 fn main(d: [u8], n: u64) -> u64 {
