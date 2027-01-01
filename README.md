@@ -13,7 +13,7 @@ earlier one accepted and change the library, the certificates and the command li
 
 ## Use
 
-`nix develop` provides Blood 0.0.26, Clang and Lean 4.37.1. The machine code needs
+`nix develop` provides Blood 0.0.30, Clang and Lean 4.37.1. The machine code needs
 Linux on x86-64.
 
 ```sh
@@ -119,7 +119,7 @@ be a `.Git` dependency. Add this repository to your own, for example with
 ```blood
 Workspace {
     members: ["app", "jit-blood/jit"]
-    toolchain: "0.0.26"
+    toolchain: "0.0.30"
 }
 ```
 

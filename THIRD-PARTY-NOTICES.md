@@ -4,7 +4,7 @@
 
 Copyright (c) 2026 Anomaly
 
-jit-blood uses [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26)
+jit-blood uses [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30)
 as its compiler and standard library. The JIT implements a subset of Blood's
 `std.bytes` functions in [text.blood](jit/src/frontend/text.blood).
 
