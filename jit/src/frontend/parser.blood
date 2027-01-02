@@ -93,6 +93,10 @@ priv struct Value {
     fixed: bool = false
     /// The first slot of the variable or field that this value is read from.
     place: Option<u64> = .None
+    /// The value of a variable, a field or an element, which nothing computes.
+    is_stored: bool = false
+    /// Where the index of an element with a text starts if the index is `is_stored`.
+    index: Option<u32> = .None
     source: Source = .Computed
     /// Where a text comes from, see `Parser.links`. Other values come from `NOWHERE`.
     origin: u32 = NOWHERE
@@ -1104,9 +1108,11 @@ priv fn Parser.add(mut p: Parser, node: Node, ty: Type) -> Value {
     Value { node: p.program.add(node), ty, from: p.tokens[if p.at == 0 { 0 } else { p.at - 1 }].from }
 }
 
-/// Makes the expression or statement at `from` the place of the nodes that follow and returns the
-/// place before. Code of the library has none.
-priv fn Parser.begin(mut p: Parser, from: u64) -> u32 { std.mem.replace(mut p.program.place, if p.in_library { 0 } else { from.to_u32() + 1 }) }
+/// The place of an expression or statement at `from`. Code of the library has none.
+priv fn Parser.place_at(p: Parser, from: u64) -> u32 { if p.in_library { 0 } else { from.to_u32() + 1 } }
+
+/// Makes `from` the place of the nodes that follow and returns the place before.
+priv fn Parser.begin(mut p: Parser, from: u64) -> u32 { std.mem.replace(mut p.program.place, p.place_at(from)) }
 
 /// Lets the nodes from here on compute the value of the expression.
 priv fn Parser.end_operands(mut p: Parser) { p.outermost = Outermost { from: p.program.nodes.len(), place: p.program.place } }
@@ -1121,12 +1127,15 @@ priv fn Parser.move_outermost(mut p: Parser, place: u32) {
     for i in p.outermost.from..std.num.min(p.outermost.to, p.program.nodes.len()) { p.program.places[i] = place }
 }
 
-/// Places the bounds check of an element that a call gets as a `str`. Blood makes it a part of
-/// the call if no argument follows, and otherwise ignores parentheses around the element.
-priv fn Parser.place_element(mut p: Parser, argument: Value, is_last: bool) {
-    if argument.ty != .Text || argument.is_new || argument.late is .None { return }
-    p.move_outermost(if is_last { p.program.place } else { p.outermost.place })
-    if is_last { p.last_check = .Some(Outermost { from: p.outermost.from, to: std.num.min(p.outermost.to, p.program.nodes.len()), place: p.program.place }) }
+/// Places the bounds check of an element that a call or a string gets as a `str`. Blood makes it
+/// a part of the call if no argument follows. Otherwise it belongs to an index that is stored,
+/// and to the element with its parentheses if something computes the index.
+priv fn Parser.place_element(mut p: Parser, element: Value, is_last: bool) {
+    if element.ty != .Text || element.is_new || element.late is .None { return }
+    if is_last {
+        p.move_outermost(p.program.place)
+        p.last_check = .Some(Outermost { from: p.outermost.from, to: std.num.min(p.outermost.to, p.program.nodes.len()), place: p.program.place })
+    } else if element.index is .Some(place) { p.move_outermost(place) }
 }
 
 /// An error about a value.
@@ -1511,7 +1520,7 @@ priv fn Parser.check_lent_option(p: Parser, ty: Type, from: u64) fails { SourceE
 /// The value of a variable or field.
 priv fn Parser.read(mut p: Parser, spot: Spot, from: u64) -> Value {
     let is_struct = spot.ty.is_struct()
-    let v = Value { node: p.loaded(spot.slot, spot.ty), ty: spot.ty, from, place: .Some(spot.slot), bare: is_struct || spot.ty == .Text, borrows: spot.ty == .Text }
+    let v = Value { node: p.loaded(spot.slot, spot.ty), ty: spot.ty, from, place: .Some(spot.slot), is_stored: true, bare: is_struct || spot.ty == .Text, borrows: spot.ty == .Text }
     if is_struct || spot.ty.is_option() { v.source = .Variable }
     if p.has_text(spot.ty) {
         v.fixed = true
@@ -1865,6 +1874,7 @@ priv fn Parser.named(mut p: Parser) -> Value fails { SourceError } {
         p.lender = p.lender.joined(p.bindings[b].lender)
         p.bindings[b].kept += 1
         let v = p.add(node, p.bindings[b].ty)
+        v.is_stored = true
         v.origin = p.bindings[b].origin
         v.bare = v.ty.is_list() || v.ty == .Text
         let is_parameter = p.bindings[b].slot is .Some(slot) && slot < p.arity
@@ -1908,17 +1918,18 @@ priv fn Parser.named(mut p: Parser) -> Value fails { SourceError } {
 
 /// A position in a text.
 priv fn Parser.position(mut p: Parser) -> u64 fails { SourceError } {
-    let (node, _) = p.waiting_position()?
+    let (node, _, _) = p.waiting_position()?
     node
 }
 
-/// A position and the element in it, if it is one whose bounds Blood checks later.
-priv fn Parser.waiting_position(mut p: Parser) -> (u64, Option<Late>) fails { SourceError } {
+/// A position, the element in it, if it is one whose bounds Blood checks later, and whether the
+/// position is stored.
+priv fn Parser.waiting_position(mut p: Parser) -> (u64, Option<Late>, bool) fails { SourceError } {
     let v = p.expression_for(.U64)?
     if v.ty == .Never { fail p.error_in(v, "an index must have a value") }
     p.check_typed(v)?
     let waits: Option<Late> = if v.ty == .U64 { v.late } else { .None }
-    (if v.ty == .U8 { v.node } else { p.unify(v, .U64)?.node }, waits)
+    (if v.ty == .U8 { v.node } else { p.unify(v, .U64)?.node }, waits, v.ty == .U64 && v.is_stored)
 }
 
 priv fn Parser.is_atom(p: Parser, node: u64) -> bool { atom_size(p.program.nodes[node]) is .Some(_) }
@@ -2026,7 +2037,7 @@ priv fn Parser.element(mut p: Parser, text: Value) -> Value fails { SourceError 
     let from: Option<u64> = if p.sees("..") || p.sees("..=") {
         .None
     } else {
-        let (index, later) = p.waiting_position()?
+        let (index, later, _) = p.waiting_position()?
         inner = later
         .Some(index)
     }
@@ -2235,7 +2246,8 @@ priv fn Parser.list_element(mut p: Parser, list: Value) -> Value fails { SourceE
     if p.sees("..") || p.sees("..=") { fail p.error("a list has no slices; use a loop") }
     let lent = if p.has_text(list.ty) { p.lender } else { Lender { } }
     let earlier = p.watch()
-    let (index, inner) = p.waiting_position()?
+    let from = p.token().from
+    let (index, inner, is_stored) = p.waiting_position()?
     p.check_lent(lent, earlier)?
     if !p.take("]") { fail p.error("expected `]`; a list has no slices") }
     p.end_operands()
@@ -2244,7 +2256,9 @@ priv fn Parser.list_element(mut p: Parser, list: Value) -> Value fails { SourceE
     let place = p.hold(index, mut steps)
     let item = p.list_item(base, place)
     let v = p.waiting(p.late(steps, base, place, item, .List, inner), item, list.ty.element() ?? .Unit)
+    v.is_stored = true
     if v.ty == .Text {
+        if is_stored { v.index = .Some(p.place_at(from)) }
         v.bare = true
         v.borrows = true
         v.fixed = true
@@ -2277,7 +2291,7 @@ priv fn Parser.element_assignment(mut p: Parser) -> Option<Value> fails { Source
     if !p.bindings[b].mutable { fail error_at(p.source, t.from, "`${p.text(t)}` cannot be changed") }
     if element == .Text && op is .Some(_) { fail error_at(p.source, p.tokens[end].from, "a `str` has no operators besides `==` and `!=`") }
     p.at += 2
-    let (index, _) = p.waiting_position()?
+    let (index, _, _) = p.waiting_position()?
     p.expect("]")?
     p.at += 1
     let slot = p.hidden_slot()
@@ -2508,6 +2522,7 @@ priv fn Parser.interpolated(mut p: Parser, start: Option<u64>) -> Value fails { 
         p.check_typed(v)?
         if v.ty != .Text && v.ty != .U64 && v.ty != .U8 && v.ty != .Bool { fail p.error_in(v, "a string can only show a str, u64, u8 or bool, found ${p.shown(v.ty)}") }
         p.move_text(v)?
+        p.place_element(v, false)
         let shown = if v.ty == .Bool { p.shown_bool(v) } else { v.node }
         whole = .Some(p.appended(slot, whole, shown, if v.ty == .Bool { .Text } else { v.ty }, mut steps))
         p.lender = lender
@@ -2848,7 +2863,10 @@ priv fn Parser.text_method(mut p: Parser, text: Value) -> Value fails { SourceEr
     p.only_read(text)
     p.move_text(text)?
     if changes { return p.text_change(text, method)? }
-    if !copies && !reads { return p.library_call(method, .Some(text))? }
+    if !copies && !reads {
+        p.place_element(text, false)
+        return p.library_call(method, .Some(text))?
+    }
     p.expect("(")?
     p.expect(")")?
     if copies {
@@ -3663,7 +3681,7 @@ priv fn Parser.struct_member(mut p: Parser, v: Value, index: u64) -> Value fails
         node = p.program.add(.Seq(v.node, word))
     }
     let owns = ty == .Text || ty.is_struct()
-    Value { node, ty, from: v.from, bare: v.bare && owns, borrows: v.bare && ty == .Text, fixed: v.fixed && p.has_text(ty), is_new: v.is_new && owns, origin: if p.has_text(ty) { v.origin } else { NOWHERE } }
+    Value { node, ty, from: v.from, is_stored: true, bare: v.bare && owns, borrows: v.bare && ty == .Text, fixed: v.fixed && p.has_text(ty), is_new: v.is_new && owns, origin: if p.has_text(ty) { v.origin } else { NOWHERE } }
 }
 
 /// Refuses a value that Blood would move out of a variable into a field or a variable.

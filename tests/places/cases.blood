@@ -546,3 +546,50 @@ pub fn inner_copy_compared(i: u64) -> u64 {
     ) ==
         name_of(i) { 1 } else { 0 }
 }
+
+pub fn first_with_a_computed_index(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    sizes(
+        (
+            v[i + 0]
+        ),
+        "a")
+}
+
+pub fn first_with_an_index_below(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    sizes(
+        v[
+            i],
+        "a")
+}
+
+pub fn searched_in_parentheses(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        v[i]
+    ).starts_with("a") { 1 } else { 0 }
+}
+
+pub fn searched_with_a_computed_index(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        v[i + 0]
+    ).starts_with("a") { 1 } else { 0 }
+}
+
+pub fn shown_in_parentheses(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let t = "a${(
+        v[i]
+    )}"
+    t.len()
+}
+
+pub fn shown_with_a_computed_index(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let t = "a${(
+        v[i + 0]
+    )}"
+    t.len()
+}

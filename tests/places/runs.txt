@@ -279,3 +279,15 @@ copy_compared 0
 copy_compared 1
 inner_copy_compared 0
 inner_copy_compared 1
+first_with_a_computed_index 0
+first_with_a_computed_index 1
+first_with_an_index_below 0
+first_with_an_index_below 1
+searched_in_parentheses 0
+searched_in_parentheses 1
+searched_with_a_computed_index 0
+searched_with_a_computed_index 1
+shown_in_parentheses 0
+shown_in_parentheses 1
+shown_with_a_computed_index 0
+shown_with_a_computed_index 1

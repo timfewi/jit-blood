@@ -285,4 +285,16 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 278 { std.sys.Stdio.write_out("${copy_compared(1)}\n")? }
     if run == 279 { std.sys.Stdio.write_out("${inner_copy_compared(0)}\n")? }
     if run == 280 { std.sys.Stdio.write_out("${inner_copy_compared(1)}\n")? }
+    if run == 281 { std.sys.Stdio.write_out("${first_with_a_computed_index(0)}\n")? }
+    if run == 282 { std.sys.Stdio.write_out("${first_with_a_computed_index(1)}\n")? }
+    if run == 283 { std.sys.Stdio.write_out("${first_with_an_index_below(0)}\n")? }
+    if run == 284 { std.sys.Stdio.write_out("${first_with_an_index_below(1)}\n")? }
+    if run == 285 { std.sys.Stdio.write_out("${searched_in_parentheses(0)}\n")? }
+    if run == 286 { std.sys.Stdio.write_out("${searched_in_parentheses(1)}\n")? }
+    if run == 287 { std.sys.Stdio.write_out("${searched_with_a_computed_index(0)}\n")? }
+    if run == 288 { std.sys.Stdio.write_out("${searched_with_a_computed_index(1)}\n")? }
+    if run == 289 { std.sys.Stdio.write_out("${shown_in_parentheses(0)}\n")? }
+    if run == 290 { std.sys.Stdio.write_out("${shown_in_parentheses(1)}\n")? }
+    if run == 291 { std.sys.Stdio.write_out("${shown_with_a_computed_index(0)}\n")? }
+    if run == 292 { std.sys.Stdio.write_out("${shown_with_a_computed_index(1)}\n")? }
 }
