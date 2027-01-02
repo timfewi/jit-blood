@@ -397,6 +397,8 @@ priv struct Parser {
     struct_moves: u64
     /// Whether the source has lists.
     uses_lists: bool
+    /// What `joins_texts` says about the source.
+    joins_texts: bool
     /// Number of lists created and, if the source has lists, of calls of its functions so far.
     creations: u64
     /// The slot for the number of lists in front of the loop that was read last. Each pass
@@ -1286,7 +1288,7 @@ priv fn Parser.call(mut p: Parser, written: str, at: Token) -> Value fails { Sou
     }
     if written == "std.num.parse_u64" { return p.library_call("parse_u64", .None)? }
     if written == "std.text.join" {
-        if !p.has_answers { fail p.value_error("a program with a variable or a field named `std` cannot call `std.text.join`; rename it") }
+        if !p.joins_texts { fail p.value_error("a program with a variable or a field named `std` cannot call `std.text.join`; rename it") }
         return p.library_call("text_join", .None)?
     }
     if written == "std.text.from_utf8_slice" { return p.library_call("to_str", .None)? }
@@ -2090,10 +2092,11 @@ priv fn Parser.range(mut p: Parser, text: u64, from: Option<u64>, to: Option<u64
 }
 
 /// Whether the source names the type `Vec`, has a list literal or calls `std.text.join`, whose
-/// argument can have a literal at any place.
+/// argument can have a literal at any other place.
 priv fn Parser.has_lists(p: Parser) -> bool {
+    if p.joins_texts { return true }
     for i in 1..p.tokens.len() {
-        if p.is_text(p.tokens[i], "Vec") || follows(p.source, p.tokens, i, ["std", ".", "text", ".", "join"]) { return true }
+        if p.is_text(p.tokens[i], "Vec") { return true }
         if !p.is_text(p.tokens[i], "[") { continue }
         for opener in ["=", "in", "return", "(", ","] {
             if p.is_text(p.tokens[i - 1], opener) { return true }
@@ -4975,24 +4978,29 @@ priv fn follows(source: str, tokens: [Token], at: u64, words: [str]) -> bool {
     true
 }
 
-/// Whether a source may append to a `str` variable or call `std.text.join`. With a variable or
-/// a field named `std` the tokens do not tell whether `join` is a method of the program.
+/// Whether a source may append to a `str` variable or call `std.text.join`.
 priv fn may_append(source: str, tokens: [Token]) -> bool {
-    let appends = false
-    let joins = false
-    let has_own_std = false
+    let appends = joins_texts(source, tokens)
     let has_text = false
-    for i in 0..tokens.len() {
-        let t = tokens[i]
+    for t in tokens {
         if t.kind == .Text { has_text = true }
         if t.kind != .Name { continue }
         let name = source[t.from..t.to]
         if name == "push" || name == "push_byte" || name == "push_u64" { appends = true }
-        if name == "join" && follows(source, tokens, i, ["std", ".", "text", "."]) && !follows(source, tokens, i - 4, ["."]) && follows(source, tokens, i + 2, ["("]) { joins = true }
-        if name == "std" && !follows(source, tokens, i, ["."]) && !follows(source, tokens, i + 2, ["."]) { has_own_std = true }
         if name == "str" || name == "to_str" || name == "from_utf8_slice" { has_text = true }
     }
-    (appends || joins && !has_own_std) && has_text
+    appends && has_text
+}
+
+/// Whether a source calls `std.text.join`. With a variable or a field named `std` the same words
+/// can call a method of the program, so such a source cannot use the one of `std`.
+priv fn joins_texts(source: str, tokens: [Token]) -> bool {
+    let joins = false
+    for i in 0..tokens.len() {
+        if follows(source, tokens, i + 2, ["std", ".", "text", ".", "join", "("]) && !follows(source, tokens, i - 4, ["."]) { joins = true }
+        if follows(source, tokens, i + 1, ["std"]) && !follows(source, tokens, i, ["."]) && !follows(source, tokens, i + 2, ["."]) { return false }
+    }
+    joins
 }
 
 /// Lowers a source file that may call `hosts` like its own functions.
@@ -5065,6 +5073,7 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         list_writes: 0
         struct_moves: 0
         uses_lists: false
+        joins_texts: false
         creations: 0
         mark: .None
         arity: 0
@@ -5086,6 +5095,7 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         nesting: 0
         places: []
     }
+    p.joins_texts = joins_texts(p.source, p.tokens)
     p.uses_lists = p.has_lists()
     p.collect()?
     p.own = p.signatures.len()

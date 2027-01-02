@@ -2306,6 +2306,11 @@ test "only the function `join` of `std.text` builds a text" {
     }
     let source = "struct Leaf { a: u64 }\nfn Leaf.join(leaf: Leaf) -> u64 { leaf.a }\nstruct Root { text: Leaf }\nfn f(NAME: Root, tag: str, d: [u8]) -> u8 { d[NAME.text.join() + tag.len()] }\nfn main(d: [u8]) -> u64 { f(Root { text: Leaf { a: 1 } }, \"ab\", d).to_u64() }"
     assert lower(source.replace("NAME", "std"))?.image("main")?.bytes.view_of() == lower(source.replace("NAME", "other"))?.image("main")?.bytes.view_of()
+    for leaf in ["root.NAME.text.join()", "NAME.text.join()"] {
+        let given = if leaf.starts_with("root") { "root: Top" } else { "NAME: Root" }
+        let loops = "struct Leaf { a: u64 }\nfn Leaf.join(leaf: Leaf) -> u64 { leaf.a }\nstruct Root { text: Leaf }\nstruct Top { NAME: Root }\nfn f($given, n: u64) -> u64 {\nlet sum: u64 = 0\nfor i in 0..n { sum += $leaf }\nsum\n}\nfn main(n: u64) -> u64 { f(${if leaf.starts_with("root") { "Top { NAME: Root { text: Leaf { a: 1 } } }" } else { "Root { text: Leaf { a: 1 } }" }}, n) }"
+        assert lower(loops.replace("NAME", "std"))?.image("main")?.bytes.view_of() == lower(loops.replace("NAME", "other"))?.image("main")?.bytes.view_of()
+    }
     assert refusal("fn size(std: u64) -> u64 { std }\nfn main() -> u64 { let w: Vec<str> = [\"a\"]; std.text.join(w, \"\").len() + size(1) }").contains("rename it")
 }
 
