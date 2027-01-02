@@ -185,7 +185,8 @@ pub fn Report.fields(report: Report) -> [u64] { report.fields.view_of() }
 /// Where the expression starts that ended the run with a trap or needed too much memory. A
 /// function of the library stands for its call in the source. There is none in any other case
 /// and if only the end of the program showed that there is not enough fuel for the text that it
-/// returns or for what the runtime did with texts before.
+/// returns or for what the runtime did with texts before, or that the text is longer than
+/// `Loaded.limit_result` allows.
 pub fn Report.position(report: Report) -> Option<Position> { report.position }
 
 /// The result of an entry function that returns a `[u8]` or `str`. It is empty in every other case.
@@ -466,10 +467,16 @@ priv fn Loaded.stopped(loaded: Loaded, outcome: Outcome) -> Report needs { std.U
 
 /// The report of a run that ends at the request which the program waits for.
 priv fn Loaded.refused(loaded: Loaded, outcome: Outcome) -> Report needs { std.Unsafe } {
-    let waiting = std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(13)
     let report = loaded.stopped(outcome)
-    report.position = if loaded.call_at(std.ffi.MutPtr.from_raw<u64>(waiting).read()) is .Some(place) { loaded.position_at(place) } else { .None }
+    let back = loaded.stack_word(std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(13)) ?? 0
+    report.position = if loaded.call_at(back) is .Some(place) { loaded.position_at(place) } else { .None }
     report
+}
+
+/// The word at an address of the stack, without the page below it that nothing can read.
+priv fn Loaded.stack_word(loaded: Loaded, address: u64) -> Option<u64> needs { std.Unsafe } {
+    if address % 8 != 0 || address < loaded.stack + PAGE || address > loaded.block - 8 { return .None }
+    .Some(std.ffi.MutPtr.from_raw<u64>(address).read())
 }
 
 /// The place of the call that returns to this address.
@@ -490,12 +497,12 @@ priv fn Loaded.position_at(loaded: Loaded, place: u32) -> Option<Position> needs
     let found = place
     let frame = std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(14)
     while found == 0 {
-        if frame < loaded.stack || frame > loaded.block - 16 { return .None }
-        let words = std.ffi.MutPtr.from_raw<u64>(frame)
-        let .Some(call) = loaded.call_at(words.read_at(1)) else { return .None }
-        if words.read() <= frame { return .None }
+        let .Some(older) = loaded.stack_word(frame) else { return .None }
+        let .Some(back) = loaded.stack_word(frame + 8) else { return .None }
+        let .Some(call) = loaded.call_at(back) else { return .None }
+        if older <= frame { return .None }
         found = call
-        frame = words.read()
+        frame = older
     }
     position_in(loaded.lines, found)
 }
@@ -753,6 +760,24 @@ priv fn Loaded.mark_region(loaded: Loaded, word: u64, mut used: Vec<bool>) {
     if address < ANSWERS || address >= TEXTS { return }
     let i = loaded.region_at(address)
     if i < used.len() { used[i] = true }
+}
+
+test "only words of the stack tell where a run ended" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower("fn main() -> u64 { 1 }")?.image("main")?, 5, 1_048_576)?
+            defer release(move loaded)?
+            let first = loaded.stack + PAGE
+            assert loaded.stack_word(first) == .Some(0) && loaded.stack_word(loaded.block - 8) is .Some(_)
+            for address in [0u64, loaded.stack, first - 8, first + 4, loaded.block, std.u64.MAX - 7] { assert loaded.stack_word(address) is .None }
+            let block = std.ffi.MutPtr.from_raw<u64>(loaded.block)
+            for address in [0u64, loaded.stack, first - 8, first, loaded.block - 8, loaded.block] {
+                block.write_at(13, address)
+                block.write_at(14, address)
+                assert loaded.position_at(0) is .None && loaded.refused(.OutOfMemory).position is .None
+            }
+        }
+    }
 }
 
 test "a search keeps the texts of both ends of the stack and of the registers" {

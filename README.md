@@ -76,7 +76,8 @@ position of the error in `Image.error_types`. `report.text()` has the bytes of a
 `str` result and `report.fields()` the fields of the error. After a trap or
 `.OutOfMemory`, `report.position()` is `.Some` with the line and column where the expression
 starts, both counted from 1. It is `.None` if only the end of the program showed that there
-is not enough fuel for the text that it returns or for what the runtime did with texts before.
+is not enough fuel for the text that it returns or for what the runtime did with texts before,
+or that the text is longer than `loaded.limit_result(bytes)` allows.
 
 A program can also call functions that only its host has. `lower_with` gets their names and
 types, and `run_with` a closure that answers each call:
