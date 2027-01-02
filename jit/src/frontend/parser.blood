@@ -101,6 +101,12 @@ priv struct Value {
     late: Option<Late> = .None
 }
 
+/// The nodes of the last operator or index, which computes the value of an expression, and the
+/// place of the expression without parentheses around it. With them Blood lets these nodes start
+/// at the parenthesis, but not the operands.
+@derive(Copy)
+priv struct Outermost { from: u64, to: u64 = std.u64.MAX, place: u32 }
+
 /// An element of a text or a list whose bounds check can wait: what to compute first, then the
 /// text or the list and the index as operands without effects. `before` is what Blood computes
 /// ahead of every bounds check in the expression, and `rest` has the checks and the value.
@@ -324,9 +330,9 @@ priv struct Parser {
     lines: Vec<u32>
     /// See `Module.keeps_texts`.
     keeps_texts: bool
-    /// The nodes of the last operator or index, which computes the value of an expression. In
-    /// parentheses Blood lets it start at the parenthesis, but not the operands.
-    outermost: u64
+    outermost: Outermost
+    /// What the next call becomes the `outermost` of, if it checks its last argument itself.
+    last_check: Option<Outermost> = .None
     tokens: Vec<Token>
     texts: std.bytes.Bytes
     at: u64
@@ -1088,6 +1094,27 @@ priv fn Parser.add(mut p: Parser, node: Node, ty: Type) -> Value {
 /// place before. Code of the library has none.
 priv fn Parser.begin(mut p: Parser, from: u64) -> u32 { std.mem.replace(mut p.program.place, if p.in_library { 0 } else { from.to_u32() + 1 }) }
 
+/// Lets the nodes from here on compute the value of the expression.
+priv fn Parser.end_operands(mut p: Parser) { p.outermost = Outermost { from: p.program.nodes.len(), place: p.program.place } }
+
+/// The same behind a name, a call or a method.
+priv fn Parser.end_member(mut p: Parser) {
+    p.end_operands()
+    if std.mem.take(mut p.last_check) is .Some(check) { p.outermost = check }
+}
+
+priv fn Parser.move_outermost(mut p: Parser, place: u32) {
+    for i in p.outermost.from..std.num.min(p.outermost.to, p.program.nodes.len()) { p.program.places[i] = place }
+}
+
+/// Places the bounds check of an element that a call gets as a `str`. Blood makes it a part of
+/// the call if no argument follows, and otherwise ignores parentheses around the element.
+priv fn Parser.place_element(mut p: Parser, argument: Value, is_last: bool) {
+    if argument.ty != .Text || argument.is_new || argument.late is .None { return }
+    p.move_outermost(if is_last { p.program.place } else { p.outermost.place })
+    if is_last { p.last_check = .Some(Outermost { from: p.outermost.from, to: std.num.min(p.outermost.to, p.program.nodes.len()), place: p.program.place }) }
+}
+
 /// An error about a value.
 priv fn Parser.error_in(p: Parser, v: Value, message: str) -> SourceError { error_at(p.source, v.from, message) }
 
@@ -1340,7 +1367,10 @@ priv fn Parser.arguments(mut p: Parser, params: [Type], receiver: Option<Value>,
             let lent = p.lender
             let earlier = p.watch()
             let argument = p.expression_for(params[i])?
-            if params[i] == .Text { p.move_text(argument)? }
+            if params[i] == .Text {
+                p.move_text(argument)?
+                p.place_element(argument, i + 1 == count)
+            }
             p.check_lent(lent, earlier)?
             if argument.ty == .Never { fail p.error_in(argument, "an argument must have a value") }
             p.check_list(argument)?
@@ -1988,7 +2018,7 @@ priv fn Parser.element(mut p: Parser, text: Value) -> Value fails { SourceError 
         p.check_lent(lent, earlier)?
         if p.is_text_variable(text) { p.check_text_writes(writes)? }
         p.late_lender = lent
-        p.outermost = p.program.nodes.len()
+        p.end_operands()
         if p.program.nodes[text.node] is .CtxLen {
             let v = p.add(.CtxAt(index), .U8)
             if inner is .Some(other) {
@@ -2010,7 +2040,7 @@ priv fn Parser.element(mut p: Parser, text: Value) -> Value fails { SourceError 
     p.expect("]")?
     p.check_lent(lent, earlier)?
     if p.is_text_variable(text) { p.check_text_writes(writes)? }
-    p.outermost = p.program.nodes.len()
+    p.end_operands()
     Value { node: p.range(text.node, from, to, inclusive), ty: .Bytes, from: text.from, origin: text.origin }
 }
 
@@ -2189,7 +2219,7 @@ priv fn Parser.list_element(mut p: Parser, list: Value) -> Value fails { SourceE
     let (index, inner) = p.waiting_position()?
     p.check_lent(lent, earlier)?
     if !p.take("]") { fail p.error("expected `]`; a list has no slices") }
-    p.outermost = p.program.nodes.len()
+    p.end_operands()
     let steps: Vec<u64> = []
     let base = p.hold(list.node, mut steps)
     let place = p.hold(index, mut steps)
@@ -2414,7 +2444,7 @@ priv fn Parser.primary(mut p: Parser) -> Value fails { SourceError } {
         p.in_head = false
         let v = p.expression(0)?
         p.expect(")")?
-        for i in p.outermost..p.program.nodes.len() { p.program.places[i] = p.program.place }
+        p.move_outermost(p.program.place)
         p.angles = outer
         p.in_head = in_head
         return v
@@ -2559,19 +2589,20 @@ priv fn Parser.postfix(mut p: Parser) -> Value fails { SourceError } {
     let failures = p.failures
     let is_group = p.sees("(")
     let first = p.primary()?
-    if !is_group { p.outermost = p.program.nodes.len() }
+    if !is_group { p.end_member() }
     if first.is_new { p.lender = lender.with_constant() }
     let v = p.handled(first)?
     if !p.has_text(v.ty) { p.lender = lender }
     while !p.token().first_on_line && (p.sees(".") || p.sees("[") && (v.ty == .Bytes || v.ty.is_list())) {
         let is_element = p.take("[")
+        let is_copy = !is_element && v.ty == .Text && !v.is_new && v.late is .Some(_) && p.is_text(p.after(1), "clone")
         v = if is_element {
             if v.ty.is_list() { p.list_element(v)? } else { p.element(v)? }
         } else {
             p.at += 1
             if v.ty is .Struct(index) { p.struct_member(v, index)? } else if v.ty.is_option() { p.option_method(v)? } else if v.ty.is_list() { p.list_method(v)? } else if v.ty.is_text() { p.text_method(v)? } else { p.number_method(v)? }
         }
-        if !is_element { p.outermost = p.program.nodes.len() }
+        if !is_element && !is_copy { p.end_member() }
         if v.is_new { p.lender = lender.with_constant() }
         if p.raised is .Some(call) { p.raised = .Some(Raised { callee: call.callee, is_host: call.is_host, clean: p.failures == failures }) }
         v = p.handled(v)?
@@ -2851,7 +2882,7 @@ priv fn Parser.unary(mut p: Parser) -> Value fails { SourceError } {
         p.postfix()?
     }
     if is_operand && p.raised is .Some(_) { fail p.unhandled(v) }
-    if is_operand { p.outermost = p.program.nodes.len() }
+    if is_operand { p.end_operands() }
     p.nesting -= 1
     v
 }
@@ -2973,7 +3004,7 @@ priv fn Parser.hidden_slots(mut p: Parser, count: u64) -> u64 {
 priv fn Parser.apply(mut p: Parser, op: BinOp, left: Value, right: Value) -> Value fails { SourceError } {
     if left.ty == .Never || right.ty == .Never { fail p.error_in(if left.ty == .Never { left } else { right }, "an operand must have a value") }
     if left.ty.is_list() {
-        p.outermost = p.program.nodes.len()
+        p.end_operands()
         return p.compare_lists(op, left, right)?
     }
     p.only_read(left)
@@ -3006,13 +3037,13 @@ priv fn Parser.apply(mut p: Parser, op: BinOp, left: Value, right: Value) -> Val
         if late.setup is .Some(before) { setup = p.program.add(.Seq(before.to_u64(), setup)) }
         let at = p.program.add(.Var(place))
         let read = if late.container == .Text { p.checked_byte(text, at) } else { p.list_item(text, at) }
-        p.outermost = p.program.nodes.len()
+        p.end_operands()
         let v = p.combine(op, Value { node: read, ty: x.ty, from: x.from }, Value { node: operand, ty: y.ty, from: y.from })?
         let delayed = p.add(.Seq(setup, v.node), v.ty)
         delayed.loose = loose
         return delayed
     }
-    p.outermost = p.program.nodes.len()
+    p.end_operands()
     let v = p.combine(op, x, y)?
     v.loose = loose
     v
@@ -3738,14 +3769,14 @@ priv fn Parser.expression(mut p: Parser, minimum: u64) -> Value fails { SourceEr
         if minimum > 0 { fail p.unhandled(left) }
         is_rescued = true
         left = p.rescued(call, left)?
-        p.outermost = p.program.nodes.len()
+        p.end_operands()
         p.check_depth(left)?
     }
     while !is_rescued {
         if minimum <= 3 && !compared && (left.ty.is_option() || p.is_enum(left.ty)) && !p.token().first_on_line && p.take("is") {
             compared = true
             left = if left.ty is .Struct(index) { p.is_variant(left, index, binds)? } else { p.is_pattern(left, binds)? }
-            p.outermost = p.program.nodes.len()
+            p.end_operands()
             left.from = start
             p.check_depth(left)?
         }
@@ -3788,7 +3819,7 @@ priv fn Parser.expression(mut p: Parser, minimum: u64) -> Value fails { SourceEr
                 let fixed = p.program.add(.Lit(if o.is_and { 0 } else { 1 }))
                 left = if o.is_and { p.add(.Ite(c, right.node, fixed), .Bool) } else { p.add(.Ite(c, fixed, right.node), .Bool) }
                 if p.text_writes != writes { p.merge(before) }
-                p.outermost = p.program.nodes.len()
+                p.end_operands()
             }
         }
         left.from = start
@@ -3796,7 +3827,7 @@ priv fn Parser.expression(mut p: Parser, minimum: u64) -> Value fails { SourceEr
     }
     if minimum == 0 && !p.token().first_on_line && p.take("??") {
         left = p.fallback(left)?
-        p.outermost = p.program.nodes.len()
+        p.end_operands()
         p.check_depth(left)?
     }
     p.nesting -= 1
@@ -4985,7 +5016,7 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         source: source.clone()
         lines: line_starts(source)
         keeps_texts: false
-        outermost: 0
+        outermost: Outermost { from: 0, place: 0 }
         tokens: move list
         texts: move texts
         at: 0

@@ -2280,6 +2280,7 @@ test "only the function `join` of `std.text` builds a text" {
     let cases = [
         ("fn main(join: str) -> u64 { join.len() }", false), ("fn join(s: str) -> u64 { s.len() }\nfn main(s: str) -> u64 { join(s) }", false), ("struct S { join: u64 }\nfn main(s: str) -> u64 { let text = S { join: s.len() }; text.join }", false)
         ("struct Leaf { join: u64 }\nstruct Middle { text: Leaf }\nstruct Root { std: Middle }\nfn f(root: Root, tag: str, d: [u8]) -> u8 { d[root.std.text.join + tag.len()] }", false), ("fn main(s: str) -> u64 { std.text.join", false)
+        ("struct Leaf { a: u64 }\nfn Leaf.join(leaf: Leaf) -> u64 { leaf.a }\nstruct Root { text: Leaf }\nfn f(std: Root, tag: str, d: [u8]) -> u8 { d[std.text.join() + tag.len()] }", true)
         ("fn main(v: str) -> u64 { let w: Vec<str> = []; std.text.join(w, v).len() }", true)
     ]
     for case in cases {
