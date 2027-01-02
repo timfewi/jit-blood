@@ -23,7 +23,7 @@ def audited : List Name :=
     ``BloodJit.CrossCheck.cond_agrees,
     ``BloodJit.encodeAll_loop, ``BloodJit.zeros_loop, ``BloodJit.fnsCode_loop,
     ``BloodJit.stubsCode_loop,
-    ``Certificate.parse, ``Certificate.check, ``main]
+    ``Certificate.parse, ``Certificate.check, ``Certificate.check_sound, ``Certificate.code_unique, ``main]
 
 /-- Every declaration of the modules `BloodJit.*` and `Certify`. -/
 def projectDeclarations (env : Environment) : Array Name := Id.run do

@@ -273,6 +273,22 @@ def check (c : Certificate) : Except String String := do
   c.runs.forM (checkRun p entry)
   return s!"{found.length} bytes, {c.runs.size} runs"
 
+/-- A successful check supplies the program, code and signature premises of `jit_reports_exactly`. -/
+theorem check_sound {c : Certificate} {summary : String} (ok : c.check = .ok summary) :
+    let p : Prog := c.fns.toList
+    ∃ entry code, c.entry = some entry ∧ c.code = some code ∧ p.wf = true ∧
+      assemble p entry = some code ∧ p.obeys (fun f => c.hosts[f.toNat]?) = true := by
+  simp only [check, bind, Except.bind, accepts, wfFast_eq, assembleFast_eq, Bool.and_eq_true,
+    beq_iff_eq] at ok
+  grind
+
+/-- Two accepted certificates for the same program and entry agree on every byte. -/
+theorem code_unique {a b : Certificate} {sa sb : String} (ha : a.check = .ok sa) (hb : b.check = .ok sb)
+    (program : a.fns = b.fns) (entry : a.entry = b.entry) : a.code = b.code := by
+  obtain ⟨i, x, hi, hx, _, ax, _⟩ := check_sound ha
+  obtain ⟨j, y, hj, hy, _, ay, _⟩ := check_sound hb
+  grind
+
 end Certificate
 
 section Tests

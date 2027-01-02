@@ -42,6 +42,11 @@ certify file *args: build prove
         build/jit-blood certificate "$1" --observe "${@:2}" >"$certificate"; \
         proof/.lake/build/bin/certify "$certificate"
 
+# Check that the Lean executable rejects changed bytes and inconsistent runs.
+[group('Development')]
+certificates: build prove
+    @python3 scripts/certificates.py
+
 # Compare random programs with the official compiler and the Lean interpreter.
 [group('Development')]
 differential first='1' groups='16': build prove
@@ -66,9 +71,19 @@ check:
     @blood --frozen lint
     @blood --frozen test
 
-# Include release tests, builds, proof, differential, limit and acceptance tests.
+# Audit the axioms and replay the proof in the Lean kernel even on a cache hit.
 [group('Checks')]
-verify: check
+verify-lean: prove
+    @cd proof && lake env lean -DautoImplicit=false Audit.lean
+    @cd proof && lake env leanchecker --verbose --fresh Certify
+
+# Test both builds, the certificate checker, limits and agreement with Blood.
+[group('Checks')]
+verify-tests: check
     @blood --frozen test --release
-    @just limits acceptance differential
+    @just certificates limits acceptance differential
     @nix flake check --no-write-lock-file .
+
+# Run both stages of CI.
+[group('Checks')]
+verify: verify-lean verify-tests
