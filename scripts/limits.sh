@@ -293,7 +293,7 @@ breaks_off full_host 'cannot run `give`: the lists or texts of the program need 
 echo 'fn main(n: u64) -> u64 { give(n) }' >"$work/gives_once.blood"
 stops_early full_first 1 'ask 999 1 23' "$work/gives_once.blood" 23 --host "$work/full.blood" --fuel 1000
 stops_early full_host 2 'ask 998 1 23' "$work/gives.blood" 23 --host "$work/full.blood" --fuel 1000
-stops_early longest_text 23 'ask 121212073 12 9319449974297067520 9319449974297067520' "$work/dropped.blood" 23 0
+stops_early longest_text 23 'ask 223214237 12 9319449974297067520 9319449974297067520' "$work/dropped.blood" 23 0
 echo 'fn main(d: [u8]) -> [u8] { d }' >"$work/returned.blood"
 head -c 65536 /dev/zero >"$work/zeros.bin"
 expect returned_text 0 jit run "$work/returned.blood" --fuel 256 --context "$work/zeros.bin"
@@ -305,9 +305,9 @@ echo 'fn ask(i: u64) { while true { } }' >"$work/endless.blood"
 traps host_fuel fuel_exhausted jit run "$work/requests.blood" 9 --host "$work/endless.blood" --fuel 1000
 for name in first second; do printf 'fn %s(n: u64) -> u64 { let i: u64 = 0; while i < n { i += 1 }; i }\n' "$name"; done >"$work/counts.blood"
 echo 'fn main(n: u64, m: u64) -> u64 { first(n) + second(m) }' >"$work/shares.blood"
-returns first_share 400000000 jit run "$work/shares.blood" 400000000 0 --host "$work/counts.blood"
-returns second_share 400000000 jit run "$work/shares.blood" 0 400000000 --host "$work/counts.blood"
-traps shared_fuel fuel_exhausted jit run "$work/shares.blood" 400000000 400000000 --host "$work/counts.blood"
+returns first_share 600000000 jit run "$work/shares.blood" 600000000 0 --host "$work/counts.blood"
+returns second_share 600000000 jit run "$work/shares.blood" 0 600000000 --host "$work/counts.blood"
+traps shared_fuel fuel_exhausted jit run "$work/shares.blood" 600000000 600000000 --host "$work/counts.blood"
 
 echo 'fn main(text: str) -> u64 { text.len() }' >"$work/valid.blood"
 printf '\303\251' >"$work/valid.txt"
@@ -378,7 +378,7 @@ awk 'BEGIN {
 }' >"$work/doubling_enums.blood"
 refuses doubling_enums "$work/doubling_enums.blood:32:40: the program is too large from here on" in_megabytes 384 timeout 20 "$root/build/jit-blood" run "$work/doubling_enums.blood"
 echo 'fn main(n: u64) -> u64 { std.bytes.find_byte("abc", n, 3, 99) }' >"$work/contract.blood"
-certify contract 3 418 7 0 1 accepted 4
+certify contract 3 225 7 0 1 accepted 4
 traps contract_run requires_violation jit run "$work/contract.blood" 4
 
 output_to() {
@@ -429,7 +429,7 @@ repeat body '0123456789abcde ' 65000
 printf 'const TEXT: [u8] = "%s"\n\nfn main(ctx: [u8]) -> u64 { if ctx == TEXT { TEXT.find(0, TEXT.len(), "e 1") } else { 1 } }\n' "$body" >"$work/long_text.blood"
 printf '%s' "$body" >"$work/long_text.txt"
 returns long_text_memory 1040000 in_megabytes 384 jit run "$work/long_text.blood" --context "$work/long_text.txt"
-certify long_text 5 520665 0 1 1 accepted
+certify long_text 5 520507 0 1 1 accepted
 truncate -s 1G "$work/gigabyte.bin"
 echo 'fn main(ctx: [u8]) -> u64 { echo(ctx).len() + echo(ctx).len() }' >"$work/answers.blood"
 cat >"$work/not_copied.blood" <<'EOF'

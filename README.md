@@ -396,22 +396,22 @@ Fuel bounds work, not time. Each call costs one unit, also that of a host functi
 each start of a loop pass, before its condition is checked. A `while` or `for` therefore pays
 once more for the check that ends it, and `while false { }` needs one unit. The host's call of
 the entry function is free. The functions of `std.bytes` and `==` between texts cost one to
-three units for each byte that they look at. But `count_byte`, `find_byte`, `find` and
-`next_line` look at eight bytes for one unit, apart from up to seven at the end and a place
-where `find` compares the whole text. All this is the price for bytes of the context. Reading a
-byte of a string costs one more unit, and so does a byte of an answer, which the runtime
-delivers like a host function. A function returns one machine word. The content of an `Option`
-result, each word of a struct behind the first one, the result of a function that can fail,
-each field of an error and each word of a `mut` parameter that is no list go through the
-runtime instead. A struct has two words for an `Option`, one for any other plain field and at
-least one. An enum has one for its variant and those of its largest one. One way out of a
-function has at most 16 such words: those of the `mut` parameters together with either the
-fields of the error or the words of the result, whose first one only counts if the function can
-fail. Handing one over takes a request, and so does fetching it, which cost one unit each. The
-caller of an error fetches only the fields that an arm names, and `?` passes an error on
-without requests. The words of a `mut` parameter cost the same whether the function changes
-them or not, also behind an error. The host hands over a result or an error with its answer, so
-only the fetching costs fuel.
+three units for each byte that they look at. But for one unit `count_byte` looks at three bytes
+and `find_byte`, `find` and `next_line` at four, apart from up to three in front of a hit or
+the end and a place where `find` compares the whole text. All this is the price for bytes of
+the context. Reading a byte of a string costs one more unit, also if a search reads up to four
+bytes at a hit twice, and so does a byte of an answer, which the runtime delivers like a host
+function. A function returns one machine word. The content of an `Option` result, each word of
+a struct behind the first one, the result of a function that can fail, each field of an error
+and each word of a `mut` parameter that is no list go through the runtime instead. A struct has
+two words for an `Option`, one for any other plain field and at least one. An enum has one for
+its variant and those of its largest one. One way out of a function has at most 16 such words:
+those of the `mut` parameters together with either the fields of the error or the words of the
+result, whose first one only counts if the function can fail. Handing one over takes a request,
+and so does fetching it, which cost one unit each. The caller of an error fetches only the
+fields that an arm names, and `?` passes an error on without requests. The words of a `mut`
+parameter cost the same whether the function changes them or not, also behind an error. The
+host hands over a result or an error with its answer, so only the fetching costs fuel.
 
 The runtime also answers everything about a list. Creating one, `push`, `len`, `clear` and
 `truncate` cost one unit, `v[i]` and `v[i] = x` two, one of them for the length, and `v[i] +=
@@ -453,8 +453,9 @@ the runtime.
 
 `Image.fuel_for(code_bytes)` returns fuel that keeps every run within a budget of executed
 code bytes, without the work of the host. It is a conservative estimate and returns
-nothing if the budget may not cover the start of a run. `run` derives its default from a
-budget of 10^11 bytes.
+nothing if the budget may not cover the start of a run. One unit has to pay for the longest way
+through a function or one pass of a loop, so a single long one lowers the fuel of the whole
+program. `run` derives its default from a budget of 10^11 bytes.
 
 ## What is proven
 
@@ -559,9 +560,9 @@ deeply is rejected. `run` does not call the checker.
   model has no signals: a handler that interrupts the code writes below the stack pointer,
   where the generated code keeps no live data. Below the proven stack region lie 64 KiB
   for such handlers and a guard page.
-- **Time.** The work per fuel unit is bounded by the longest way through a function.
-  `fuel_for` relies on this argument, which has no machine-checked proof. Random programs
-  test it. Side channels are not covered.
+- **Time.** The work per fuel unit is bounded by the longest way through a function or one pass
+  of a loop, without the passes of inner loops. `fuel_for` relies on this argument, which has no
+  machine-checked proof. Random programs test it for each unit. Side channels are not covered.
 - **Shadow stacks.** The runtime refuses threads with user-mode shadow stacks, because a
   trap or a request leaves nested calls without returning from them. Indirect branch
   tracking needs no refusal: the runtime enters through small stubs that start with

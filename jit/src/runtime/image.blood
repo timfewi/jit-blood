@@ -24,8 +24,8 @@ pub struct Image {
     priv arity: u64
     /// Largest frame of any function in words.
     priv frame: u64
-    /// Code bytes that one unit of fuel pays for: the longest way through a function and, if
-    /// there is a host, the way to it and back.
+    /// Code bytes that one unit of fuel pays for: the longest way through a function or a pass of
+    /// a loop and, if there is a host, the way to it and back.
     priv unit: u64
     /// See `Assembly` and `Module.lines`.
     priv places: Vec<u32>

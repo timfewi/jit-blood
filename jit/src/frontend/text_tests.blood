@@ -145,7 +145,7 @@ priv fn spent(mut loaded: Loaded, text: [u8], from: u64, to: u64) -> u64 needs {
     FUEL - loaded.run([from, to], text, FUEL)?.fuel_left
 }
 
-test "searches look at eight bytes for one unit of fuel" {
+test "searches look at several bytes for one unit of fuel" {
     provide { std.Unsafe } {
         provide { Memory, Code } {
             let find_byte = loaded_search("d.find_byte(from, to, 'b')")?
@@ -163,9 +163,9 @@ test "searches look at eight bytes for one unit of fuel" {
                         assert searched(mut find_byte, text, from, length)? == .Returned(std.bytes.find_byte(text, from, length, 'b'))
                         assert searched(mut find, text, from, length)? == .Returned(std.bytes.find(text, from, length, "bc"))
                         assert searched(mut count, text, from, length)? == .Returned(std.bytes.count_byte(text[from..length], 'b'))
-                        let most = bytes / 8 + bytes % 8 + 3
-                        assert spent(mut find_byte, text, from, length)? <= std.num.min(most, bytes + 2)
-                        assert spent(mut count, text, from, length)? <= std.num.min(most, bytes + 2)
+                        let before = hit - from
+                        assert spent(mut find_byte, text, from, length)? == before / 4 + before % 4 + 3
+                        assert spent(mut count, text, from, length)? == if bytes < 3 { bytes + 2 } else { bytes / 3 + bytes % 3 + 3 }
                     }
                 }
             }
@@ -173,10 +173,10 @@ test "searches look at eight bytes for one unit of fuel" {
     }
 }
 
-test "searches read each byte of a string once and a second time to compare" {
+test "searches read each byte of a string once and some of them again at a hit" {
     provide { std.Unsafe } {
         provide { Memory, Code } {
-            for (call, reads) in [("count_byte('b')", 1u64), ("find_byte(0, d.len(), 'b')", 1), ("find(0, d.len(), \"b\")", 1), ("find(0, d.len(), \"ab\")", 3)] {
+            for (call, reads) in [("count_byte('b')", 1u64), ("find_byte(0, d.len(), 'b')", 1), ("find(0, d.len(), \"b\")", 1), ("find(0, d.len(), \"ab\")", 4)] {
                 for length in [1u64, 7, 8, 9, 16, 31, 64] {
                     let text = ""
                     for _ in 0..length { text.push("a") }
@@ -184,8 +184,8 @@ test "searches read each byte of a string once and a second time to compare" {
                     defer release(move of_context)?
                     let of_string = loaded_search("let d: [u8] = \"$text\"; d.$call")?
                     defer release(move of_string)?
-                    let places = if reads == 3 { length - 1 } else { length }
-                    assert spent(mut of_string, text, 0, 0)? - spent(mut of_context, text, 0, 0)? == places * reads
+                    let expected = if reads == 1 { length } else { reads * (length - 1) - std.num.min(length - 1, 3) }
+                    assert spent(mut of_string, text, 0, 0)? - spent(mut of_context, text, 0, 0)? == expected
                 }
             }
         }

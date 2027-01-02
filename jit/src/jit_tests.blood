@@ -1006,6 +1006,13 @@ test "a long string does not reduce the fuel" {
     assert long.code_size() > 400_000 && long.unit < 2 * short.unit
 }
 
+test "searches leave most of the fuel to the loops of a program" {
+    for (call, bytes) in [("0", 150u64), ("d.find_byte(0, d.len(), 10)", 350), ("d.count_byte(10)", 400), ("d.find(0, d.len(), d[..1])", 550), ("d.find(0, d.len(), \"ab\")", 550)] {
+        let image = lower("fn main(d: [u8]) -> u64 {\n    let n: u64 = 0\n    while n < 9 { n += 1 }\n    n + $call\n}")?.image("main")?
+        assert image.unit < bytes
+    }
+}
+
 test "fuel follows the size of the code" {
     let small = lower("fn main() {\n    while true { }\n}")?.image("main")?
     let source = repeated("fn main(x: u64) {\n    let y = x\n    while true {\n", "        y ^= 1\n", "", "", "    }\n}", 50_000)

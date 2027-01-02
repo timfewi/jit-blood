@@ -583,29 +583,44 @@ pub fn translate(p: Program, main: u64) -> Assembly fails { Unsupported } {
     out
 }
 
-/// Code bytes on the longest way through any function without a second pass over a loop. Of
-/// two branches only one runs, so this is far less than the size of a function with strings.
+/// Code bytes of a loop that each pass runs through besides its condition and its body.
+const PASS_BYTES: u64 = 28
+/// Code bytes behind a loop.
+const LOOP_END_BYTES: u64 = 17
+
+/// Most code bytes that run for one unit of fuel. Each call pays for the longest way through its
+/// function without the passes of loops, and each pass for the longest way through its loop
+/// without those of inner loops. Of two branches only one runs, so this is far less than the
+/// size of a function with strings. Without fuel the check of a loop runs instead of its end.
 pub fn Program.longest_pass(p: Program) -> u64 {
+    let ways: Vec<u64> = Vec.with_capacity(p.nodes.len())
     let passes: Vec<u64> = Vec.with_capacity(p.nodes.len())
     for i in 0..p.nodes.len() {
-        passes.push(if p.nodes[i] is .Ite(c, x, y) {
-            passes[c].saturating_add(larger(passes[x].saturating_add(5), passes[y]))
-        } else {
-            let own = p.sizes[i]
-            let below: u64 = 0
-            for child in children(p.nodes[i]) {
-                if child is .Some(index) {
-                    own = own.saturating_sub(p.sizes[index])
-                    below = below.saturating_add(passes[index])
-                }
+        let own = p.sizes[i]
+        let below: u64 = 0
+        let pass: u64 = 0
+        for child in children(p.nodes[i]) {
+            if child is .Some(index) {
+                own = own.saturating_sub(p.sizes[index])
+                below = below.saturating_add(ways[index])
+                pass = larger(pass, passes[index])
             }
-            own.saturating_add(below)
-        })
+        }
+        let way = match p.nodes[i] {
+            .Ite(c, x, y) => ways[c].saturating_add(larger(ways[x].saturating_add(5), ways[y]))
+            .Loop(_, _) => {
+                pass = larger(pass, below.saturating_add(PASS_BYTES))
+                LOOP_END_BYTES
+            }
+            _ => own.saturating_add(below)
+        }
+        ways.push(way)
+        passes.push(pass)
     }
     let longest: u64 = 0
     for i in 0..p.functions.len() {
         let body = p.functions[i].body
-        longest = larger(longest, p.function_size(i).saturating_sub(p.sizes[body]).saturating_add(passes[body]))
+        longest = larger(longest, larger(passes[body], p.function_size(i).saturating_sub(p.sizes[body]).saturating_add(ways[body])))
     }
     longest
 }

@@ -193,7 +193,16 @@ priv struct Reference {
     fuel: u64
     depth: u64
     bytes: u64
+    /// Those that the current call or pass of a loop has to pay for, and the most of any.
+    unit: u64
+    most: u64
     log: Vec<str>
+}
+
+priv fn Reference.execute(mut r: Reference, bytes: u64) {
+    r.bytes += bytes
+    r.unit += bytes
+    r.most = larger(r.most, r.unit)
 }
 
 /// Code behind the first branch of a condition and behind the body of a loop.
@@ -256,7 +265,7 @@ priv fn Reference.pass(mut r: Reference, node: u64) {
     for child in children(r.program.nodes[node]) {
         if child is .Some(c) { own -= r.program.sizes[c] }
     }
-    r.bytes += own
+    r.execute(own)
 }
 
 priv fn Reference.pay(mut r: Reference) fails { Exit } {
@@ -291,7 +300,7 @@ priv fn Reference.term(mut r: Reference, node: u64) -> u64 fails { Exit } {
         }
         .Ite(c, x, y) => if r.holds(c)? {
             let v = r.term(x)?
-            r.bytes += JUMP
+            r.execute(JUMP)
             v
         } else { r.term(y)? }
         .Loop(c, body) => r.repeat(c, body)?
@@ -329,13 +338,15 @@ priv fn Reference.term(mut r: Reference, node: u64) -> u64 fails { Exit } {
 
 priv fn Reference.repeat(mut r: Reference, c: u64, body: u64) -> u64 fails { Exit } {
     loop {
-        r.bytes += LOOP_CHECK
+        if r.fuel == 0 { r.execute(LOOP_CHECK) }
         r.pay()?
-        r.bytes += LOOP_START - LOOP_CHECK
+        let outer = r.unit
+        r.unit = 0
+        r.execute(LOOP_START)
         let goes_on = try {
             if r.holds(c)? {
                 let _ = r.term(body)?
-                r.bytes += JUMP
+                r.execute(JUMP)
                 true
             } else { false }
         } catch {
@@ -343,8 +354,9 @@ priv fn Reference.repeat(mut r: Reference, c: u64, body: u64) -> u64 fails { Exi
             Exit.Continue => true
             _ => ?
         }
+        r.unit = outer
         if !goes_on {
-            r.bytes += LOOP_END
+            r.execute(LOOP_END)
             return 0
         }
     }
@@ -382,13 +394,17 @@ priv fn Reference.arguments(mut r: Reference, node: u64) -> Vec<u64> fails { Exi
 /// Runs a function in the slots of its own. Only a trap leaves it early.
 priv fn Reference.enter(mut r: Reference, function: u64, arguments: [u64]) -> u64 fails { Exit } {
     let body = r.program.functions[function].body
-    r.bytes += r.program.function_size(function) - r.program.sizes[body]
+    let outer = r.unit
+    r.unit = 0
+    r.execute(r.program.function_size(function) - r.program.sizes[body])
     r.slots = [if i < arguments.len() { arguments[i] } else { 0 } for i in 0..r.program.functions[function].locals]
-    r.term(body) catch {
+    let value = r.term(body) catch {
         Exit.Return(value) => value
         Exit.Break | Exit.Continue => 0
         _ => ?
     }
+    r.unit = outer
+    value
 }
 
 /// Deterministic choices for random programs.
@@ -482,7 +498,7 @@ priv fn Chooser.program(mut c: Chooser) -> Program {
 }
 
 priv fn run_reference(p: Program, arguments: [u64], context: [u8], fuel: u64, depth: u64) -> (Reference, Outcome) {
-    let r = Reference { program: p.clone(), context: [b for b in context], slots: [], fuel, depth, bytes: 0, log: [] }
+    let r = Reference { program: p.clone(), context: [b for b in context], slots: [], fuel, depth, bytes: 0, unit: 0, most: 0, log: [] }
     let end = try { Outcome.Returned(r.enter(0, arguments)?) } catch {
         Exit.Halt(trap) => Outcome.Trapped(trap)
         Exit.Return(_) | Exit.Break | Exit.Continue => Outcome.Trapped(.Contract)
@@ -521,6 +537,7 @@ test "machine code behaves like the reference for random core programs" (seed: u
                     assert end.fuel_left == reference.fuel
                     assert log == reference.log
                     assert reference.bytes <= image.unit * (1 + fuel - end.fuel_left)
+                    assert reference.most <= p.longest_pass()
                     if end.outcome is .Returned(_) { returned += 1 } else { trapped += 1 }
                     asked += log.len()
                 }
@@ -528,6 +545,29 @@ test "machine code behaves like the reference for random core programs" (seed: u
             assert returned > 50 && trapped > 50 && asked > 50
         }
     }
+}
+
+test "no call and no pass of a loop runs more code than the longest pass" (seed: u64) {
+    let choice = Chooser { state: 500 + 104_729 * seed }
+    let exact: u64 = 0
+    for _ in 0..100 {
+        let p = choice.program()
+        let ends = [f.body for f in p.functions]
+        for _ in 0..40 {
+            let first: u64 = 0
+            for i in 0..ends.len() {
+                let body = first + draw(mut choice, ends[i] + 1 - first)
+                while p.nodes[body] is .ArgNil | .ArgCons(_, _) | .CndTerm(_) | .CndCompare(_, _, _) | .CndAnd(_, _) { body += 1 }
+                p.functions[i].body = body
+                first = ends[i] + 1
+            }
+            let fuel = draw(mut choice, 40)
+            let (reference, _) = run_reference(p, [draw(mut choice, 9), draw(mut choice, 9)], [1, 2, 3], fuel, draw(mut choice, 4))
+            assert reference.most <= p.longest_pass()
+            if reference.most == p.longest_pass() { exact += 1 }
+        }
+    }
+    assert exact > 100
 }
 
 test "operators behave like the reference around their limits" {
