@@ -109,4 +109,52 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 102 { std.sys.Stdio.write_out("${group_choices(2, 2)}\n")? }
     if run == 103 { std.sys.Stdio.write_out("${group_choices(1, 1)}\n")? }
     if run == 104 { std.sys.Stdio.write_out("${group_choices(2, 9)}\n")? }
+    if run == 105 { std.sys.Stdio.write_out("${join_elements(ctx, 0, 0)}\n")? }
+    if run == 106 { std.sys.Stdio.write_out("${join_elements(ctx, 0, 1)}\n")? }
+    if run == 107 { std.sys.Stdio.write_out("${join_elements(ctx, 1, 0)}\n")? }
+    if run == 108 { std.sys.Stdio.write_out("${join_elements(ctx, 0, 2)}\n")? }
+    if run == 109 { std.sys.Stdio.write_out("${join_elements(ctx, 2, 0)}\n")? }
+    if run == 110 { std.sys.Stdio.write_out("${join_elements(ctx, 2, 2)}\n")? }
+    if run == 111 { std.sys.Stdio.write_out("${join_elements(ctx, 1, 1)}\n")? }
+    if run == 112 { std.sys.Stdio.write_out("${join_elements(ctx, 1, 2)}\n")? }
+    if run == 113 { std.sys.Stdio.write_out("${join_elements(ctx, 3, 3)}\n")? }
+    if run == 114 { std.sys.Stdio.write_out("${join_elements(ctx, 0, 3)}\n")? }
+    if run == 115 { std.sys.Stdio.write_out("${join_elements(ctx, 3, 0)}\n")? }
+    if run == 116 { std.sys.Stdio.write_out("${join_elements(ctx, 7, 7)}\n")? }
+    if run == 117 { std.sys.Stdio.write_out("${join_elements(ctx, 0, 7)}\n")? }
+    if run == 118 { std.sys.Stdio.write_out("${join_elements(ctx, 7, 0)}\n")? }
+    if run == 119 { std.sys.Stdio.write_out("${join_elements(ctx, 18446744073709551615, 7)}\n")? }
+    if run == 120 { std.sys.Stdio.write_out("${join_elements(ctx, 7, 18446744073709551615)}\n")? }
+    if run == 121 { std.sys.Stdio.write_out("${compare_elements(ctx, 0, 0)}\n")? }
+    if run == 122 { std.sys.Stdio.write_out("${compare_elements(ctx, 0, 1)}\n")? }
+    if run == 123 { std.sys.Stdio.write_out("${compare_elements(ctx, 1, 0)}\n")? }
+    if run == 124 { std.sys.Stdio.write_out("${compare_elements(ctx, 0, 2)}\n")? }
+    if run == 125 { std.sys.Stdio.write_out("${compare_elements(ctx, 2, 0)}\n")? }
+    if run == 126 { std.sys.Stdio.write_out("${compare_elements(ctx, 2, 2)}\n")? }
+    if run == 127 { std.sys.Stdio.write_out("${compare_elements(ctx, 1, 1)}\n")? }
+    if run == 128 { std.sys.Stdio.write_out("${compare_elements(ctx, 1, 2)}\n")? }
+    if run == 129 { std.sys.Stdio.write_out("${compare_elements(ctx, 3, 3)}\n")? }
+    if run == 130 { std.sys.Stdio.write_out("${compare_elements(ctx, 0, 3)}\n")? }
+    if run == 131 { std.sys.Stdio.write_out("${compare_elements(ctx, 3, 0)}\n")? }
+    if run == 132 { std.sys.Stdio.write_out("${compare_elements(ctx, 7, 7)}\n")? }
+    if run == 133 { std.sys.Stdio.write_out("${compare_elements(ctx, 0, 7)}\n")? }
+    if run == 134 { std.sys.Stdio.write_out("${compare_elements(ctx, 7, 0)}\n")? }
+    if run == 135 { std.sys.Stdio.write_out("${compare_elements(ctx, 18446744073709551615, 7)}\n")? }
+    if run == 136 { std.sys.Stdio.write_out("${compare_elements(ctx, 7, 18446744073709551615)}\n")? }
+    if run == 137 { std.sys.Stdio.write_out("${change_elements(0, 0)}\n")? }
+    if run == 138 { std.sys.Stdio.write_out("${change_elements(0, 1)}\n")? }
+    if run == 139 { std.sys.Stdio.write_out("${change_elements(1, 0)}\n")? }
+    if run == 140 { std.sys.Stdio.write_out("${change_elements(0, 2)}\n")? }
+    if run == 141 { std.sys.Stdio.write_out("${change_elements(2, 0)}\n")? }
+    if run == 142 { std.sys.Stdio.write_out("${change_elements(2, 2)}\n")? }
+    if run == 143 { std.sys.Stdio.write_out("${change_elements(1, 1)}\n")? }
+    if run == 144 { std.sys.Stdio.write_out("${change_elements(1, 2)}\n")? }
+    if run == 145 { std.sys.Stdio.write_out("${change_elements(3, 3)}\n")? }
+    if run == 146 { std.sys.Stdio.write_out("${change_elements(0, 3)}\n")? }
+    if run == 147 { std.sys.Stdio.write_out("${change_elements(3, 0)}\n")? }
+    if run == 148 { std.sys.Stdio.write_out("${change_elements(7, 7)}\n")? }
+    if run == 149 { std.sys.Stdio.write_out("${change_elements(0, 7)}\n")? }
+    if run == 150 { std.sys.Stdio.write_out("${change_elements(7, 0)}\n")? }
+    if run == 151 { std.sys.Stdio.write_out("${change_elements(18446744073709551615, 7)}\n")? }
+    if run == 152 { std.sys.Stdio.write_out("${change_elements(7, 18446744073709551615)}\n")? }
 }

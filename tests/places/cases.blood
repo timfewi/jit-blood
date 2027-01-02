@@ -252,3 +252,45 @@ pub fn group_choices(a: u64, n: u64) -> u64 {
         a - n
             == 1) { x } else { x + y }
 }
+
+pub fn join_elements(d: [u8], a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 1]
+    let t: [u8] = d[1..]
+    let x = l[a + 1] *
+        l[b + 1]
+    let y = l[a] +
+        l[l[b]]
+    let z = (
+        t[a]) ^ (
+        d[b + 1])
+    let w = d[a] &
+        t[l[
+            b + 0]]
+    x + y +
+        z.to_u64() + w.to_u64()
+}
+
+pub fn compare_elements(d: [u8], a: u64, b: u64) -> u64 {
+    let l: Vec<u8> = [1, 0, 2]
+    let t: [u8] = d[1..]
+    if t[a + 1] ==
+        d[b + 1] { return 1 }
+    if l[a] <
+        l[l[b].to_u64()] { return 2 }
+    if d[
+        a] > l[
+        b] { return 3 }
+    4
+}
+
+pub fn change_elements(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 1]
+    l[a] +=
+        l[b + 1]
+    l[
+        b] *=
+        l[l[a] % 4]
+    l[a] =
+        l[b]
+    l[0] * 100 + l[1] * 10 + l[2]
+}
