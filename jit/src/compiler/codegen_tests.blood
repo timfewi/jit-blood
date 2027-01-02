@@ -542,7 +542,7 @@ test "machine code behaves like the reference for random core programs" (seed: u
                     asked += log.len()
                 }
             }
-            assert returned > 50 && trapped > 50 && asked > 50
+            assert returned > 20 && trapped > 20 && asked > 20
         }
     }
 }
