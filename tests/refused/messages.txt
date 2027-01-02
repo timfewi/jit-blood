@@ -1458,7 +1458,7 @@ access aliased_call_arguments | 11:20: a variable that is passed `mut` cannot be
 access aliased_call_arguments | 11:20: a variable that is passed `mut` cannot be passed a second time
 access aliased_call_arguments | 10:18: a variable that is passed `mut` cannot be passed a second time
 load syntax_error | 2:20: `x` is declared twice
-load unbound_name | 2:15: unsupported type `Missing`; use u64, u8, bool, [u8], str, an `Option`, a `Vec` or a struct or enum of this file
+load unbound_name | 2:15: unsupported type `Missing`; use u64, u8, bool, [u8], str, an `Option`, a `Vec`, a `Map` or a struct or enum of this file
 check type_mismatch | 2:21: expected u64, found a literal of another type
 check literal_out_of_range | 2:20: the number 256 does not fit in u8
 load unbound_name | 2:21: a constant or a default needs a literal value
@@ -1552,10 +1552,10 @@ load syntax_error | 6:17: a `///` comment needs a line of its own
 load syntax_error | 2:13: `A` is declared twice
 load syntax_error | 2:22: `A.x` is declared twice
 load syntax_error | 2:12: expected a type
-load syntax_error | 2:12: unsupported type `x`; use u64, u8, bool, [u8], str, an `Option`, a `Vec` or a struct or enum of this file
+load syntax_error | 2:12: unsupported type `x`; use u64, u8, bool, [u8], str, an `Option`, a `Vec`, a `Map` or a struct or enum of this file
 load syntax_error | 2:18: expected `:`
 load syntax_error | 2:16: expected `)`
-load unbound_name | 2:12: unsupported type `Missing`; use u64, u8, bool, [u8], str, an `Option`, a `Vec` or a struct or enum of this file
+load unbound_name | 2:12: unsupported type `Missing`; use u64, u8, bool, [u8], str, an `Option`, a `Vec`, a `Map` or a struct or enum of this file
 load duplicate_definition | 3:6: this type is declared twice
 load duplicate_definition | 3:4: a function and a type have the same name
 load duplicate_definition | 3:7: a constant and a type have the same name
@@ -1812,3 +1812,54 @@ check unsupported_type | 2:4: `Option` has a meaning of its own
 access live_view | 5:13: a list cannot move to another place; write `.clone()` behind it
 access live_view | 5:13: a list cannot move to another place; write `.clone()` behind it
 access live_view | 5:13: a list cannot move to another place; write `.clone()` behind it
+check type_mismatch | 5:5: a map has no index; use `get`, `lookup` or `insert`
+check type_mismatch | 4:5: a map has no index; use `get`, `lookup` or `insert`
+check type_mismatch | 4:5: a map has no index; use `get`, `lookup` or `insert`
+check convention_mismatch | 4:14: `insert` needs a text of its own; write `.clone()` behind this one
+check convention_mismatch | 5:14: `insert` needs a text of its own; write `.clone()` behind this one
+check trait_impl | 6:19: a loop with two names needs the `.entries()` of a map variable behind `in`
+check type_mismatch | 5:11: expected str, found [u8]
+check untyped_literal | 3:13: this map has no type here; write for example `Map.new<str, u64>()`
+access live_view | 5:30: this map cannot be changed
+access live_view | 5:32: this map cannot be changed
+access use_after_move | 5:14: `insert` needs a text of its own; write `.clone()` behind this one
+check convention_mismatch | 5:14: `insert` needs a text of its own; write `.clone()` behind this one
+check argument_arity_mismatch | 4:17: expected `,`
+check unhandled_failure | 4:5: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+check type_mismatch | 6:34: expected [u8], found str; give the text to a new variable
+check type_mismatch | 6:29: expected [u8], found str; give the text to a new variable
+check type_mismatch | 6:37: expected [u8], found str; give the text to a new variable
+access view_escapes | 2:61: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+access view_escapes | 2:69: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+access view_escapes | 2:68: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access moved_read_param | 2:43: only `return name` and the last line of a function can give away the map of a variable, which it has to own; write `.clone()` here
+access aliased_call_arguments | 6:18: a map that is passed `mut` cannot be passed a second time
+access aliased_call_arguments | 6:14: a map that is passed `mut` cannot be passed a second time
+check untyped_literal | 3:29: only an empty list `[]` can become a map; add the entries with `insert`
+check type_mismatch | 3:29: only an empty list `[]` can become a map; add the entries with `insert`
+check type_mismatch | 3:28: this list has no type here; write for example `Vec.new<u64>()`
+check type_mismatch | 3:23: this map has no type here; write for example `Map.new<str, u64>()`
+check type_mismatch | 3:36: the keys of a `Map` can only be str values
+check type_argument | 3:39: expected `,`
+check type_argument | 3:19: expected `,`
+check type_argument | 3:16: expected `<`
+check type_mismatch | 5:8: a condition must be a bool, found Map<str, u64>
+check invalid_operator | 5:8: a map has no operators besides `==` and `!=`
+check type_mismatch | 4:8: this list has no type here; declare one, for example `let x: Vec<u64> = [1, 2]`
+access live_view | 5:30: this map cannot be changed
+access live_view | 5:32: `m` cannot be assigned
+access live_view | 6:38: `m` cannot be changed
+load duplicate_definition | 4:16: `k` is declared twice
+check type_mismatch | 4:19: a loop with two names needs the `.entries()` of a map variable behind `in`
+check trait_impl | 4:19: a loop with two names needs the `.entries()` of a map variable behind `in`
+check trait_impl | 4:14: a map has no elements for a loop; use its `.keys()`, `.values()` or `.entries()`
+check cannot_mutate_immutable_borrow | 5:33: `k` cannot be assigned
+check cannot_mutate_immutable_borrow | 5:33: `v` cannot be assigned
+check cannot_mutate_immutable_borrow | 5:33: this text cannot change; only a `str` variable with a text of its own can
+check convention_mismatch | 6:40: `push` needs a text of its own; write `.clone()` behind this one
+check convention_mismatch | 6:37: `push` needs a text of its own; write `.clone()` behind this one
+check unsupported_type | 2:7: `Map` has a meaning of its own
+check unsupported_type | 2:4: `Map` has a meaning of its own
+access view_escapes | 5:16: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+access view_escapes | 7:16: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+access live_view | 8:16: this text comes from a `str` variable or constant; declare it as `[u8]`

@@ -1,0 +1,4 @@
+Package {
+    name: "cases"
+    entry: "cases.main"
+}

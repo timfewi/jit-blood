@@ -22,6 +22,7 @@ priv enum Kind {
     ListU8
     ListBool
     ListText
+    Map
     /// A struct whose values Blood copies out of variables, but moves into fields.
     Pair
     /// A struct that Blood always copies.
@@ -98,7 +99,8 @@ priv fn element(k: Kind) -> Kind {
     }
 }
 
-priv fn is_list(k: Kind) -> bool { element(k) != k }
+/// Whether the runtime keeps the values.
+priv fn is_list(k: Kind) -> bool { k == .Map || element(k) != k }
 
 /// The kind inside of an `Option`, or the kind itself.
 priv fn inner(k: Kind) -> Kind {
@@ -217,6 +219,7 @@ priv fn Generator.chance(mut g: Generator, percent: u64) -> bool { g.pick(100) <
 /// A kind that can also be an `Option` or, outside of the host, a list.
 priv fn Generator.any_kind(mut g: Generator) -> Kind {
     if g.chance(18) { return g.option_kind() }
+    if !g.apart && g.chance(8) { return .Map }
     if !g.apart && g.chance(20) { return VALUE_KINDS[g.pick(VALUE_KINDS.len())] }
     if !g.apart && g.chance(18) { g.list_kind() } else { g.kind() }
 }
@@ -259,6 +262,7 @@ priv fn kind_name(k: Kind) -> str {
         .ListU8 => "Vec<u8>"
         .ListBool => "Vec<bool>"
         .ListText => "Vec<str>"
+        .Map => "Map<str, u64>"
         .Pair => "Pair"
         .Spot => "Spot"
         .Owner => "Owner"
@@ -280,6 +284,7 @@ priv fn Generator.literal(mut g: Generator, k: Kind) -> str {
         .Text | .Name | .Grown => g.string()
         .MaybeU64 | .MaybeU8 | .MaybeBool => if g.chance(30) { ".None" } else { ".Some(${g.literal(inner(k))})" }
         .ListU64 | .ListU8 | .ListBool | .ListText => "[${std.text.join([g.literal(element(k)) for _ in 0..g.pick(4)], ", ")}]"
+        .Map => "[]"
         .Pair | .Spot | .Owner => "(${kind_name(k)} { ${std.text.join(["$name: ${g.literal(inside)}" for (name, inside) in fields(k)], ", ")} })"
         .Step | .Tint | .Shape | .Mode => {
             let all = cases(k)
@@ -339,6 +344,9 @@ priv fn Generator.option(mut g: Generator, k: Kind, depth: u64) -> str {
         if g.chance(50) { return "$v.rfind_byte(${if g.chance(50) { "','" } else { g.expression(.U8, less) }})" }
         return "$v.rfind(${g.read(less)})"
     }
+    if k == .MaybeU64 && g.chance(30) {
+        if g.found(less) is .Some(x) { return x }
+    }
     let name = match k {
         .MaybeU64 => "maybe_u64"
         .MaybeU8 => "maybe_u8"
@@ -355,14 +363,18 @@ priv fn Generator.made(mut g: Generator, k: Kind, depth: u64) -> str {
     if g.chance(60) {
         if g.variable(k, false) is .Some(id) { return "$id.clone()" }
     }
+    if (k == .ListText || k == .ListU64) && g.chance(30) {
+        if g.variable(.Map, false) is .Some(id) { return "$id.${if k == .ListText { "keys" } else { "values" }}()" }
+    }
     let less = if depth == 0 { 0 } else { depth - 1 }
     g.still += 1
     defer g.still -= 1
-    let first = g.other(element(k), less)
-    if k == .ListText { g.calm += 1 }
+    let has_texts = k == .ListText || k == .Map
+    let first = g.other(if k == .Map { .Text } else { element(k) }, less)
+    if has_texts { g.calm += 1 }
     let second = g.expression(.U64, less)
-    if k == .ListText { g.calm -= 1 }
-    "made_${kind_name(element(k))}($first, $second)"
+    if has_texts { g.calm -= 1 }
+    "made_${if k == .Map { "map" } else { kind_name(element(k)) }}($first, $second)"
 }
 
 /// A struct in parentheses where it could end a condition. A text cannot leave its variable.
@@ -739,8 +751,44 @@ priv fn Generator.handled(mut g: Generator, call: str, k: Kind, depth: u64) -> s
     "($call catch { ${g.arms(raises, k, depth)} })"
 }
 
+/// A key for a search in a map, sometimes one that it has.
+priv fn Generator.key(mut g: Generator, map: str, depth: u64) -> str {
+    g.still += 1
+    defer g.still -= 1
+    if g.chance(40) { return "key_at($map.keys(), ${g.pick(3)})" }
+    g.name(depth)
+}
+
+/// A call of `get`, whose errors the code around it handles. So its key raises none.
+priv fn Generator.entry(mut g: Generator, map: str, depth: u64) -> str {
+    g.guarded += 1
+    defer g.guarded -= 1
+    "$map.get(${g.key(map, depth)})"
+}
+
+/// The `Option` that a map has for a key. It can also lose the entry.
+priv fn Generator.found(mut g: Generator, depth: u64) -> Option<str> {
+    let named = g.variable(.Map, true)
+    if named is .Some(id) && g.still == 0 && g.chance(30) { return .Some("$id.remove(${g.key(id, depth)})") }
+    let .Some(id) = g.variable(.Map, false) else { return .None }
+    .Some("$id.${if g.chance(50) { "lookup" } else { "get_cloned" }}(${g.key(id, depth)})")
+}
+
+/// A question about maps.
+priv fn Generator.keyed(mut g: Generator, depth: u64) -> str {
+    let m = g.list(.Map, depth - 1)
+    g.still += 1
+    defer g.still -= 1
+    match g.pick(4) {
+        0 => "$m.is_empty()"
+        1 | 2 => "$m.contains(${if m.contains("(") { g.literal(.Text) } else { g.key(m, depth - 1) }})"
+        _ => "($m ${if g.chance(60) { "==" } else { "!=" }} ${if g.chance(80) { g.list(.Map, depth - 1) } else { g.literal(.Map) }})"
+    }
+}
+
 /// A question about lists.
 priv fn Generator.membership(mut g: Generator, depth: u64) -> str {
+    if g.chance(25) { return g.keyed(depth) }
     let k = g.list_kind()
     let v = g.list(k, depth - 1)
     g.still += 1
@@ -823,6 +871,7 @@ priv fn index_of(x: str) -> str {
 
 /// A statement that changes a list.
 priv fn Generator.change(mut g: Generator) {
+    if g.chance(30) { return g.change_map() }
     let k = g.list_kind()
     let .Some(id) = g.variable(k, true) else { return }
     let item = element(k)
@@ -853,6 +902,27 @@ priv fn Generator.change(mut g: Generator) {
     }
     if k == .ListText { g.line(shortened(id)) }
 }
+
+/// A statement that changes the entries of a map.
+priv fn Generator.change_map(mut g: Generator) {
+    let .Some(id) = g.variable(.Map, true) else { return }
+    match g.pick(8) {
+        0 => g.line("$id.clear()")
+        1 | 2 => g.line("let _ = $id.remove(${g.key(id, 1)})")
+        3 => g.line("$id.insert(${g.key(id, 1)}.clone(), (${g.entry(id, 1)} ?? 0) / 2 + 1)")
+        _ => {
+            g.still += 1
+            let key = if g.chance(50) { g.apart_text(2) } else { "\"k$${${g.variable(.U64, false) ?? "WORD"}}\"" }
+            let value = g.expression(.U64, 2)
+            g.still -= 1
+            g.line("$id.insert(${if key.contains("NAME") { g.literal(.Text) } else { key }}, $value)")
+        }
+    }
+    g.line(shortened_map(id))
+}
+
+/// Keeps a map from growing without a limit in a loop.
+priv fn shortened_map(id: str) -> str { "if $id.len() > 9 || std.text.join($id.keys(), \"\").len() > 90 { $id.clear() }" }
 
 /// Keeps a list of texts from growing without a limit in a loop, also one of empty texts.
 priv fn shortened(id: str) -> str { "if $id.len() > 9 || std.text.join($id, \"\").len() > 90 { $id.clear() }" }
@@ -939,7 +1009,7 @@ priv fn Generator.leaf(mut g: Generator, k: Kind) -> str {
         if g.variable(k, false) is .Some(id) { return "$id" }
     }
     if k == .U64 && g.chance(10) {
-        if g.variable(g.list_kind(), false) is .Some(id) { return "$id.len()" }
+        if g.variable(if g.chance(20) { .Map } else { g.list_kind() }, false) is .Some(id) { return "$id.len()" }
     }
     if k == .U64 && g.chance(20) {
         if g.variable(.Bytes, false) is .Some(id) { return "$id.len()" }
@@ -1155,6 +1225,7 @@ priv fn Generator.declared(mut g: Generator, k: Kind, depth: u64) -> str {
             let c = g.expression(.Bool, depth - 1)
             return "if $c { ${g.declared(k, depth - 1)} } else { ${g.declared(k, depth - 1)} }"
         }
+        if k == .Map { return if g.chance(50) { "[]" } else { "Map.new${if g.chance(50) { "<str, u64>" } else { "" }}()" } }
         return if g.chance(10) { "Vec.new${if g.chance(50) { "<${kind_name(element(k))}>" } else { "" }}()" } else { g.listing(k, depth) }
     }
     if is_option(k) && g.chance(60) {
@@ -1285,7 +1356,7 @@ priv fn Generator.arguments(mut g: Generator, index: u64, passed: Vec<str>, dept
 priv fn Generator.changes_words(g: Generator, index: u64) -> bool {
     for i in g.callables[index].changes {
         let k = g.callables[index].params[i]
-        if !is_list(k) || k == .ListText { return true }
+        if !is_list(k) || k == .ListText || k == .Map { return true }
     }
     false
 }
@@ -1505,7 +1576,7 @@ priv fn Generator.effect(mut g: Generator, k: Kind, depth: u64) -> str {
     let copies = g.copies
     let value = if is_option(other) || is_list(other) { g.declared(other, depth - 1) } else { g.expression(other, depth - 1) }
     g.copies = copies
-    let bounded = if other == .Owner { "if $id.s.len() > 60 { $id.s.clear() }; " } else if other == .ListText { "${shortened(id)}; " } else { "" }
+    let bounded = if other == .Owner { "if $id.s.len() > 60 { $id.s.clear() }; " } else if other == .ListText { "${shortened(id)}; " } else if other == .Map { "${shortened_map(id)}; " } else { "" }
     "(if $c { $id = $value; $bounded$y } else { ${g.expression(k, depth - 1)} })"
 }
 
@@ -1571,6 +1642,9 @@ priv fn Generator.form(mut g: Generator, k: Kind, depth: u64) -> str {
     if !g.apart && k == .Bool && g.chance(8) { return g.membership(depth) }
     if !g.apart && k == .Bool && g.chance(8) { return g.sameness(depth) }
     if !g.apart && (k == .U64 || k == .Bool) && g.chance(4) { return "${g.value(if k == .Bool { .Pair } else { .Owner }, depth - 1)}.${if k == .Bool { "b" } else { "n" }}" }
+    if !g.apart && k == .U64 && g.chance(8) {
+        if g.variable(.Map, false) is .Some(id) { return g.handled(g.entry(id, depth - 1), .U64, depth - 1) }
+    }
     if !g.apart && k == .U64 && g.chance(5) {
         let kind = g.list_kind()
         return "${g.list(kind, depth - 1)}.len()"
@@ -1616,7 +1690,7 @@ priv fn Generator.form(mut g: Generator, k: Kind, depth: u64) -> str {
         .Bytes | .Shown => g.bytes(depth)
         .Text | .Name | .Grown => g.leaf(k)
         .MaybeU64 | .MaybeU8 | .MaybeBool => g.option(k, depth)
-        .ListU64 | .ListU8 | .ListBool | .ListText => g.made(k, depth)
+        .ListU64 | .ListU8 | .ListBool | .ListText | .Map => g.made(k, depth)
         .Pair | .Spot | .Owner | .Step | .Tint | .Shape | .Mode => g.value(k, depth)
     }
 }
@@ -1632,8 +1706,10 @@ priv fn Generator.name_variable(mut g: Generator) -> str {
     "v${g.fresh - 1}"
 }
 
+/// The comparison finds the `get` of a map by the name of its variable.
 priv fn Generator.bind(mut g: Generator, kind: Kind, mutable: bool) -> str {
     let id = g.name_variable()
+    if kind == .Map { id = "map$id" }
     g.variables.push(Variable { id: id.clone(), kind, mutable, own: mutable && (is_list(kind) || kind == .Grown) })
     g.bind_fields(id, kind, mutable)
     id
@@ -1669,6 +1745,7 @@ priv fn Generator.assign(mut g: Generator) {
         g.owned = true
         g.line("$id = ${g.declared(k, 2)}")
         if k == .ListText { g.line(shortened(id)) }
+        if k == .Map { g.line(shortened_map(id)) }
         if k == .Owner { g.line("if $id.s.len() > ${40 + g.pick(60)} { $id.s.clear() }") }
         g.owned = false
         return
@@ -1703,8 +1780,32 @@ priv fn Generator.assign(mut g: Generator) {
 /// comparison reports such a run as a failure.
 priv fn Generator.first(g: Generator, text: str) -> str { if g.depth > 1 { "$text.len() - $text.len() % 3" } else { "0" } }
 
+/// A loop over the entries of a map, which keeps them during the loop.
+priv fn Generator.each_entry(mut g: Generator, map: str) {
+    for v in mut g.variables {
+        if v.id == map { v.mutable = false }
+    }
+    g.depth += 1
+    let form = g.pick(4)
+    let key = if form == 1 { "_" } else { g.bind(.Name, false) }
+    let value = if form == 0 || form == 2 { "_" } else { g.bind(.U64, false) }
+    g.line(if form == 0 { "for $key in $map.keys_view() {" } else if form == 1 && g.chance(50) { "for $value in $map.values_view() {" } else { "for ($key, $value) in $map.entries() {" })
+    g.body(1 + g.pick(3))
+    g.line("}")
+    g.depth -= 1
+}
+
 /// A loop over a list, which keeps its elements during the loop.
 priv fn Generator.each(mut g: Generator) {
+    if g.chance(60) {
+        if g.variable(.Map, false) is .Some(id) {
+            let kept = g.changeable()
+            g.each_entry(id)
+            g.variables.truncate(kept.len())
+            g.unlock(kept)
+            return
+        }
+    }
     let k = g.list_kind()
     let v = g.list(k, 1)
     let locked = g.variables.len()
@@ -1950,7 +2051,7 @@ priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) 
         if !g.apart && params[i] == .Text && g.chance(30) { params[i] = .Grown }
     }
     g.result = if g.apart || runs { g.kind() } else { g.any_kind() }
-    if params.contains(.ListU8) || params.contains(.ListText) {
+    if params.contains(.ListU8) || params.contains(.ListText) || params.contains(.Map) {
         while g.result == .Bytes { g.result = g.any_kind() }
     }
     g.raises.clear()
@@ -2114,6 +2215,8 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     for name in ["u64", "u8", "bool"] { g.line("fn maybe_$name(x: $name, c: bool) -> Option<$name> { if c { .Some(x) } else { .None } }\n") }
     for name in ["u64", "u8", "bool"] { g.line("fn made_$name(x: $name, n: u64) -> Vec<$name> {\n    let v: Vec<$name> = [x]\n    for _ in 0..n % 3 { v.push(x) }\n    if n % 16 == 3 { v.clear() }\n    v\n}\n") }
     g.line("fn made_str(x: str, n: u64) -> Vec<str> {\n    let v: Vec<str> = [x.clone()]\n    for i in 0..n % 3 { v.push(\"${"$"}i\") }\n    if n % 16 == 3 { v.clear() }\n    v\n}\n")
+    g.line("fn key_at(keys: Vec<str>, i: u64) -> str { if i < keys.len() { keys[i].clone() } else { \"k0\" } }\n")
+    g.line("fn made_map(x: str, n: u64) -> Map<str, u64> {\n    let m: Map<str, u64> = Map.new()\n    m.insert(x.clone(), n)\n    for i in 0..n % 4 { m.insert(\"k${"$"}i\", i * 3) }\n    if n % 5 == 3 { let _ = m.remove(\"k0\") }\n    m\n}\n")
     for error in 0..STRUCTS.len() {
         if !shared[error] { g.line(STRUCTS[error]) }
     }

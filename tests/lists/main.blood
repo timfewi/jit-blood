@@ -304,4 +304,5 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 292 { std.sys.Stdio.write_out("${sieve(3)}\n")? }
     if run == 293 { std.sys.Stdio.write_out("${sieve(30)}\n")? }
     if run == 294 { std.sys.Stdio.write_out("${sieve(50)}\n")? }
+    if run == 295 { std.sys.Stdio.write_out("${entries_after_length(ctx)}\n")? }
 }

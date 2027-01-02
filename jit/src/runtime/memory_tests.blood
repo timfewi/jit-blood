@@ -286,6 +286,349 @@ test "a list keeps the answers of the host through every search" {
     }
 }
 
+/// Changes a map as the bytes of `d` tell and shows what it answered and has in the end.
+const MAPPER: str = """
+    fn main(d: [u8], keys: u64) -> str {
+        let m: Map<str, u64> = Map.new()
+        let out = ""
+        for i in 0..d.len() / 2 {
+            let key = "k$${d[2 * i + 1].to_u64() % keys}"
+            let kind = d[2 * i] % 16
+            if kind < 7 {
+                m.insert(key.clone(), i)
+            } else if kind < 11 {
+                out.push("-$${m.remove(key) ?? 999}")
+            } else if kind < 13 {
+                out.push("?$${m.get(key) ?? 777}")
+            } else if kind < 15 {
+                out.push("#$${m.contains(key)}")
+            } else if d[2 * i] > 200 {
+                m.clear()
+            } else {
+                let other = m.clone()
+                other.insert("other", i)
+                out.push("=$${other.remove("other") ?? 888}$${m == other}")
+                m = other.clone()
+            }
+        }
+        for (k, v) in m.entries() { out.push(" $$k=$$v") }
+        out
+    }
+
+    """
+
+/// What `MAPPER` returns, built without the JIT.
+priv fn mapped(d: [u8], keys: u64) -> str {
+    let m: Map<str, u64> = Map.new()
+    let out = ""
+    for i in 0..d.len() / 2 {
+        let key = "k${d[2 * i + 1].to_u64() % keys}"
+        let kind = d[2 * i] % 16
+        if kind < 7 {
+            m.insert(key.clone(), i)
+        } else if kind < 11 {
+            out.push("-${m.remove(key) ?? 999}")
+        } else if kind < 13 {
+            out.push("?${m.get(key) ?? 777}")
+        } else if kind < 15 {
+            out.push("#${m.contains(key)}")
+        } else if d[2 * i] > 200 {
+            m.clear()
+        } else {
+            out.push("=${i}true")
+        }
+    }
+    for (k, v) in m.entries() { out.push(" $k=$v") }
+    out
+}
+
+test "maps behave like `std.Map` and count their index" (seed: u64) {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let choice = Chooser { state: 71 + seed }
+            let loaded = load(lower(MAPPER)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            for pause in [REGION_PAUSE, 0, 700] {
+                loaded.region_pause = pause
+                for keys in [1u64, 5, 40, 256] {
+                    let d: Vec<u8> = [draw(mut choice, 256).to_u8() for _ in 0..draw(mut choice, 900)]
+                    let end = loaded.run([keys], d, 10_000_000)?
+                    assert end.text() == std.bytes.of_str(mapped(d, keys))
+                    assert adds_up(mut loaded, d)?
+                }
+            }
+        }
+    }
+}
+
+/// Two keys whose hashes have the same upper 32 bits, which are those in an index.
+const TWINS: str = """
+    fn main(a: bool) -> str {
+        let m: Map<str, u64> = []
+        m.insert("k17534", 1)
+        let before = m.contains("k69827")
+        m.insert("k69827", 2)
+        m.insert("k", 3)
+        let gone = m.remove(if a { "k17534" } else { "k69827" }) ?? 9
+        "$$before $$gone $${m.get("k17534") ?? 7} $${m.get("k69827") ?? 7} $${m.get("k") ?? 7}"
+    }
+
+    """
+
+test "keys with the same hash are different keys" {
+    assert std.hash.xxh64(b"k17534", 0) >> 32 == std.hash.xxh64(b"k69827", 0) >> 32
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(TWINS)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([1], "", FUEL)?.text() == b"false 1 7 2 3"
+            assert adds_up(mut loaded, "")?
+            assert loaded.run([0], "", FUEL)?.text() == b"false 2 1 7 3"
+            assert adds_up(mut loaded, "")?
+        }
+    }
+}
+
+const MAP_MAKER: str = """
+    fn made(n: u64) -> Map<str, u64> {
+        let m: Map<str, u64> = Map.new()
+        for i in 0..n { m.insert("$$i", i) }
+        m
+    }
+
+    fn size(n: u64) -> u64 {
+        let m = made(n)
+        m = made(n + 1)
+        m.len()
+    }
+
+    fn main(n: u64, rounds: u64) -> u64 {
+        let sum: u64 = 0
+        for _ in 0..rounds { sum += size(n) }
+        sum
+    }
+
+    fn endless() -> u64 {
+        let m: Map<str, u64> = []
+        while true { m.insert("$${m.len()}", 1) }
+        0
+    }
+
+    """
+
+test "a map that ends gives its index back" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(MAP_MAKER)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([300, 50], "", 10_000_000)?.outcome == .Returned(15_050)
+            assert loaded.lists.len() == 4 && adds_up(mut loaded, "")?
+            let once = loaded.list_bytes()
+            assert loaded.run([300, 2], "", 10_000_000)?.outcome == .Returned(602)
+            assert loaded.list_bytes() == once && once >= 8 * 2 * (300 + 301 + 1024)
+        }
+    }
+}
+
+test "a map that grows without an end runs out of memory or fuel" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(MAP_MAKER)?.image("endless")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([], "", 1_000_000_000)?.outcome == .OutOfMemory && loaded.list_bytes() <= 64 << 20
+            assert loaded.run([], "", 100_000)?.outcome == .Trapped(.Fuel) && loaded.list_bytes() < 8 << 20
+        }
+    }
+}
+
+/// Looks up keys of six digits with a comma behind each of them.
+const LOOKER: str = """
+    fn main(d: [u8]) -> u64 {
+        let m: Map<str, u64> = []
+        let sum: u64 = 0
+        for _ in 0..40 {
+            for i in 0..d.len() / 7 {
+                let key = d[7 * i..7 * i + 6].to_str() ?? ""
+                m.insert(key.clone(), i)
+            }
+            sum += m.len()
+        }
+        sum
+    }
+
+    """
+
+test "looking at many slots of an index costs fuel" {
+    let keys = ""
+    let others = ""
+    let count: u64 = 0
+    let i: u64 = 100_000
+    while count < 250 {
+        let digits: [u8] = "$i"
+        if (std.hash.xxh64(digits, 0) >> 32) & 511 == 5 {
+            keys.push("$i,")
+            others.push("${100_000 + count},")
+            count += 1
+        }
+        i += 1
+    }
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(LOOKER)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let spent: Vec<u64> = []
+            for context in [others, keys] {
+                assert loaded.run([], context, 10_000_000)?.outcome == .Returned(10_000)
+                spent.push(loaded.moved_units)
+            }
+            assert spent[1] > spent[0] + 40 * 250 * 100 * SLOT_BYTES / BYTES_PER_FUEL
+        }
+    }
+}
+
+/// A program that enters each six bytes of its context into a map.
+const GROWER: str = """
+    fn main(d: [u8]) -> u64 {
+        let m: Map<str, u64> = []
+        for i in 0..d.len() / 6 { m.insert((d[6 * i..6 * i + 6].to_str() ?? "").clone(), i) }
+        m.len()
+    }
+    """
+
+test "an index costs fuel for each slot that the runtime looks at" {
+    let count: u64 = 300
+    let keys = ""
+    let i: u64 = 100_000
+    while keys.len() < 6 * count {
+        let digits: [u8] = "$i"
+        if (std.hash.xxh64(digits, 0) >> 32) & 1023 == 1000 { keys.push(digits.to_str()?) }
+        i += 1
+    }
+    let bytes: u64 = 0
+    let looks: u64 = 0
+    let size: u64 = 0
+    for known in 1..count {
+        if 2 * known > size {
+            let larger = std.num.max(FEWEST_SLOTS, 2 * size)
+            looks += size + larger + known * (known - 1) / 2
+            size = larger
+        }
+        looks += known + known + 1
+        bytes += 6 + 6
+    }
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(GROWER)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([], keys, 10_000_000)?.outcome == .Returned(count)
+            assert loaded.moved_units * BYTES_PER_FUEL + loaded.moved_bytes == bytes + SLOT_BYTES * looks
+        }
+    }
+}
+
+/// Programs that change the map `m`, which has the keys `a` and `c` and both in its index, and
+/// the cost of the change: bytes of keys and slots looked at.
+const CHANGES: [(str, u64, u64); 6] = [("", 0, 0), ("let _ = m.contains(\"j\")", 1, 1), ("m.insert(\"c\", 3)", 2, 1), ("let _ = m.remove(\"c\")", 3, 3), ("m.clear()", 0, 0), ("let _ = m.remove(\"c\")\nlet _ = m.remove(\"a\")", 3 + 2, 3 + 1)]
+
+test "entering, finding and removing a key costs its slots" {
+    for key in ["a", "c", "j"] {
+        let home = (std.hash.xxh64(key, 0) >> 32) & 7
+        for other in ["a", "c", "j"] {
+            let distance = ((std.hash.xxh64(other, 0) >> 32) & 7).wrapping_sub(home) & 7
+            assert key == other || distance > 1
+        }
+    }
+    let spent: Vec<u64> = []
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for change in CHANGES {
+                let (line, bytes, looks) = change
+                let source = "fn main() {\nlet m: Map<str, u64> = []\nm.insert(\"a\", 1)\nm.insert(\"c\", 2)\nlet _ = m.contains(\"j\")\n$line\n}"
+                let loaded = load(lower(source)?.image("main")?, 5, STACK_LIMIT)?
+                defer release(move loaded)?
+                assert loaded.run([], "", 1_000)?.outcome == .Returned(0)
+                spent.push(loaded.moved_units * BYTES_PER_FUEL + loaded.moved_bytes)
+                assert spent[spent.len() - 1] == spent[0] + bytes + SLOT_BYTES * looks
+            }
+        }
+    }
+    assert spent[0] == 2 * (1 + 1) + SLOT_BYTES * (8 + 2 * (1 + 1))
+}
+
+/// A program that looks ten times for a long key, which the map may have.
+const LONG_KEY: str = """
+    fn main(ctx: [u8], known: u64) -> u64 {
+        let m: Map<str, u64> = Map.new()
+        m.insert("short", 1)
+        let key = ctx.to_str() ?? ""
+        if known == 1 { m.insert(key.clone(), 1) }
+        let found: u64 = 0
+        for _ in 0..10 { found += if m.contains(key) { 1 } else { 0 } }
+        m.clear()
+        found
+    }
+    """
+
+test "a long key costs fuel for its hash and for each comparison" {
+    let key: str = "k"
+    while key.len() < 1000 * BYTES_PER_FUEL { key.push("0123456789abcdef") }
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(LONG_KEY)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([0], key, 10_000_000)?.outcome == .Returned(0)
+            assert loaded.moved_units / 1000 == 10
+            assert loaded.run([1], key, 10_000_000)?.outcome == .Returned(10)
+            assert loaded.moved_units / 1000 == 22
+        }
+    }
+}
+
+/// A program that puts a long key behind a short one and may remove the short one.
+const LONG_LAST: str = """
+    fn main(ctx: [u8], removes: u64) -> u64 {
+        let m: Map<str, u64> = Map.new()
+        m.insert("a", 1)
+        m.insert((ctx.to_str() ?? "").clone(), 2)
+        let _ = m.contains("j")
+        if removes == 1 { let _ = m.remove("a") }
+        m.len()
+    }
+    """
+
+test "removing a key pays twice for the hash of the last one" {
+    let key: str = "k"
+    while key.len() < 1000 * BYTES_PER_FUEL { key.push("0123456789abcdef") }
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(LONG_LAST)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([0], key, 10_000_000)?.outcome == .Returned(2)
+            let before = loaded.moved_units * BYTES_PER_FUEL + loaded.moved_bytes
+            assert loaded.run([1], key, 10_000_000)?.outcome == .Returned(1)
+            let after = loaded.moved_units * BYTES_PER_FUEL + loaded.moved_bytes
+            assert before / key.len() == 2 && after - before > 2 * key.len() && after - before < 2 * key.len() + 200
+        }
+    }
+}
+
+test "the words of lists add up wherever a run ends" {
+    let keys = ""
+    for i in 0..40 { keys.push("${100_000 + i}") }
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(GROWER)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let fuel: u64 = 0
+            while loaded.run([], keys, fuel)?.outcome != .Returned(40) {
+                assert counts_lists(loaded)
+                fuel += 1
+            }
+            assert counts_lists(loaded) && loaded.lists[0].slots.len() == 128
+        }
+    }
+}
+
 /// A program that drops the texts of its list once it has more than `keep`.
 const DROPPER: str = """
     fn main(n: u64, keep: u64) -> u64 {

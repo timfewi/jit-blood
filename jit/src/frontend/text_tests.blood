@@ -26,7 +26,9 @@ test "the library has the names of its functions" {
         assert LIBRARY.contains("fn $name(")
     }
     for name in ["", "contains", "require", "len", "find_", "trim", "is_empty", "std", "Eq", "parse_u64", "list_eq", "list_contains", "list_clone", "list_get", "list_pop"] { assert !is_library_name(name) }
-    for name in ["texts_eq", "texts_contains", "texts_clone", "text_join"] { assert LIBRARY.contains("fn $name(") && !is_library_name(name) }
+    for name in ["texts_eq", "texts_contains", "texts_clone", "text_join", "map_new", "map_insert", "map_get", "map_lookup", "map_contains", "map_remove", "map_clone", "map_eq"] {
+        assert LIBRARY.contains("fn $name(") && !is_library_name(name)
+    }
     for name in ["starts_with", "ends_with", "contains", "eq"] { assert is_string_method(name) }
     for name in ["", "find", "find_byte", "trim_ascii", "len", "next_line", "Contains"] { assert !is_string_method(name) }
 }

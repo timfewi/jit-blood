@@ -6,7 +6,7 @@ namespace jit_blood
 /// type makes it a `[u8]`. `Struct` has the position of a struct or an enum in `Parser.errors`.
 /// `Never` marks code that does not continue.
 @derive(Copy, Eq)
-pub enum Type { U64, U8, Bool, Bytes, Text, Unit, Literal, Choice, Array, Mixed, Never, MaybeU64, MaybeU8, MaybeBool, ListU64, ListU8, ListBool, ListText, Struct(u64) }
+pub enum Type { U64, U8, Bool, Bytes, Text, Unit, Literal, Choice, Array, Mixed, Never, MaybeU64, MaybeU8, MaybeBool, ListU64, ListU8, ListBool, ListText, Map, Struct(u64) }
 
 /// The type inside of an `Option`, or none for any other type.
 pub fn Type.payload(t: Type) -> Option<Type> {
@@ -18,7 +18,7 @@ pub fn Type.payload(t: Type) -> Option<Type> {
     }
 }
 
-/// The type of the elements of a list, or none for any other type.
+/// The type of the elements of a list, or none for any other type, also for a map.
 pub fn Type.element(t: Type) -> Option<Type> {
     match t {
         .ListU64 => .Some(.U64)
@@ -29,7 +29,12 @@ pub fn Type.element(t: Type) -> Option<Type> {
     }
 }
 
-pub fn Type.is_list(t: Type) -> bool { t.element() is .Some(_) }
+/// Whether the runtime keeps the values, which are the numbers of lists. A map consists of a list
+/// with its keys and the next one with their values, and its number is the one of the first.
+pub fn Type.is_list(t: Type) -> bool { t == .Map || t.element() is .Some(_) }
+
+/// Whether the values are lists of texts or have one.
+priv fn Type.keeps_texts(t: Type) -> bool { t == .ListText || t == .Map }
 
 pub fn Type.is_option(t: Type) -> bool { t.payload() is .Some(_) }
 
@@ -61,6 +66,7 @@ pub fn Type.name(t: Type) -> str {
         .ListU8 => "Vec<u8>"
         .ListBool => "Vec<bool>"
         .ListText => "Vec<str>"
+        .Map => "Map<str, u64>"
         .Struct(_) => "a struct or an enum"
     }
 }
@@ -401,8 +407,9 @@ priv struct Parser {
     struct_moves: u64
     /// Whether the source has lists.
     uses_lists: bool
-    /// What `joins_texts` says about the source.
+    /// What `calls_library` says about `std.text.join` and `Map.new` in the source.
     joins_texts: bool
+    makes_maps: bool
     /// Number of lists created and, if the source has lists, of calls of its functions so far.
     creations: u64
     /// The slot for the number of lists in front of the loop that was read last. Each pass
@@ -446,9 +453,9 @@ priv struct Parser {
 }
 
 /// Number of arguments of the requests that the runtime answers itself: one reads a byte of an
-/// answer, one gives a word away and one takes it. The others serve lists, see `LIST_NEW`, and
-/// texts, see `TEXT_JOIN`.
-pub const INTERNAL_REQUESTS: [u64; 15] = [1, 2, 1, 0, 2, 2, 1, 3, 2, 0, 1, 2, 2, 2, 2]
+/// answer, one gives a word away and one takes it. The others serve lists, see `LIST_NEW`, texts,
+/// see `TEXT_JOIN`, and maps, see `TEXT_FIND`.
+pub const INTERNAL_REQUESTS: [u64; 16] = [1, 2, 1, 0, 2, 2, 1, 3, 2, 0, 1, 2, 2, 2, 2, 2]
 const GIVE: u64 = 1
 const TAKE: u64 = 2
 /// Returns the number of a new empty list. The runtime keeps the elements.
@@ -474,10 +481,15 @@ pub const TEXT_JOIN: u64 = 12
 pub const TEXT_NUMBER: u64 = 13
 /// Returns a text with the bytes of another one and one more byte.
 pub const TEXT_BYTE: u64 = 14
+/// Returns the index of a text in a list of texts, or `std.u64.MAX`.
+pub const TEXT_FIND: u64 = 15
 /// Words that a function can return this way.
 pub const REGISTERS: u64 = 16
 /// Longest accepted source in bytes.
 pub const SOURCE_LIMIT: u64 = 1_048_576
+/// Methods of maps, and those that only the head of a `for` can use.
+const MAP_METHODS: [str; 12] = ["insert", "get", "lookup", "get_cloned", "contains", "remove", "len", "is_empty", "clear", "clone", "keys", "values"]
+const MAP_VIEWS: [str; 3] = ["keys_view", "values_view", "entries"]
 const PARAMETER_LIMIT: u64 = 64
 /// Words of all parameters of a function.
 const ARGUMENT_LIMIT: u64 = 128
@@ -589,10 +601,11 @@ priv fn Parser.type_name(mut p: Parser) -> Type fails { SourceError } {
         return option
     }
     if p.take("Vec") { return p.list_type()? }
+    if p.take("Map") { return p.map_type()? }
     if p.token().kind == .Name {
         let name = p.qualified_name()?
         if p.error_names.find(p.local_name(name)) is .Some(index) { return .Struct(p.given_errors + index) }
-        fail p.value_error("unsupported type `$name`; use u64, u8, bool, [u8], str, an `Option`, a `Vec` or a struct or enum of this file")
+        fail p.value_error("unsupported type `$name`; use u64, u8, bool, [u8], str, an `Option`, a `Vec`, a `Map` or a struct or enum of this file")
     }
     fail p.error("expected a type")
 }
@@ -610,7 +623,7 @@ priv fn Parser.width(p: Parser, ty: Type) -> u64 {
 priv fn Parser.is_enum(p: Parser, ty: Type) -> bool { if ty is .Struct(index) { !p.layouts[index].cases.is_empty() } else { false } }
 
 /// Whether a value is or has a text.
-priv fn Parser.has_text(p: Parser, ty: Type) -> bool { if ty is .Struct(index) { p.layouts[index].has_text } else { ty == .ListText || ty.holds_text() } }
+priv fn Parser.has_text(p: Parser, ty: Type) -> bool { if ty is .Struct(index) { p.layouts[index].has_text } else { ty.keeps_texts() || ty.holds_text() } }
 
 /// The type of a list, starting behind `Vec` or `Vec.new`.
 priv fn Parser.list_type(mut p: Parser) -> Type fails { SourceError } {
@@ -618,6 +631,16 @@ priv fn Parser.list_type(mut p: Parser) -> Type fails { SourceError } {
     let list: Type = if p.take("u64") { .ListU64 } else if p.take("u8") { .ListU8 } else if p.take("bool") { .ListBool } else if p.take("str") { .ListText } else { fail p.error("a `Vec` can only hold u64, u8, bool or str values") }
     p.expect(">")?
     list
+}
+
+/// The type of a map, starting behind `Map` or `Map.new`.
+priv fn Parser.map_type(mut p: Parser) -> Type fails { SourceError } {
+    p.expect("<")?
+    if !p.take("str") { fail p.error("the keys of a `Map` can only be str values") }
+    p.expect(",")?
+    if !p.take("u64") { fail p.error("the values of a `Map` can only be u64 values") }
+    p.expect(">")?
+    .Map
 }
 
 /// Skips a `{ ... }` group. Its content is checked when the body is compiled.
@@ -740,10 +763,10 @@ priv fn Parser.continues(mut p: Parser) -> bool fails { SourceError } {
 const NO_PLACE: u64 = std.u64.MAX
 /// Bytes that the descriptions of the errors of all host functions may need.
 const ERROR_SPACE: u64 = 16_777_216
-const TYPE_NAMES: [str; 7] = ["u64", "u8", "bool", "str", "Option", "Vec", "std"]
+const TYPE_NAMES: [str; 8] = ["u64", "u8", "bool", "str", "Option", "Vec", "Map", "std"]
 
 /// The types that a constant or a function with the same name hides in Blood.
-const HIDDEN_TYPES: [str; 2] = ["Option", "Vec"]
+const HIDDEN_TYPES: [str; 3] = ["Option", "Vec", "Map"]
 
 /// Finds the names of all structs and enums, so that declarations can use them in any order.
 priv fn Parser.name_structs(mut p: Parser) {
@@ -841,7 +864,7 @@ priv fn Parser.field_type(mut p: Parser, index: u64, first: u64) -> Type fails {
     if p.errors[index].fields.len() - first == REGISTERS { fail p.error("a struct or a variant has at most $REGISTERS fields") }
     let place = p.token()
     let ty = p.type_name()?
-    if ty == .Bytes || ty.is_list() { fail error_at(p.source, place.from, "a field cannot be a `[u8]` or a `Vec`") }
+    if ty == .Bytes || ty.is_list() { fail error_at(p.source, place.from, "a field cannot be a `[u8]`, a `Vec` or a `Map`") }
     ty
 }
 
@@ -1059,6 +1082,7 @@ priv fn Parser.collect(mut p: Parser) fails { SourceError } {
             if !is_first { fail p.error("only one namespace at the start of the file is supported") }
             p.at += 1
             if p.sees("std") { fail p.error("the namespace `std` belongs to the standard library") }
+            if p.sees("Map") { fail p.error("no namespace can start with the name of the type `Map`; choose another name") }
             p.prefix = "${p.qualified_name()?}."
         } else {
             let copies = false
@@ -1137,6 +1161,9 @@ priv fn Parser.place_element(mut p: Parser, element: Value, is_last: bool) {
         p.last_check = .Some(Outermost { from: p.outermost.from, to: std.num.min(p.outermost.to, p.program.nodes.len()), place: p.program.place })
     } else if element.index is .Some(place) { p.move_outermost(place) }
 }
+
+/// What messages call a value of this type that the runtime keeps.
+priv fn list_word(ty: Type) -> str { if ty == .Map { "map" } else { "list" } }
 
 /// An error about a value.
 priv fn Parser.error_in(p: Parser, v: Value, message: str) -> SourceError { error_at(p.source, v.from, message) }
@@ -1300,6 +1327,10 @@ priv fn Parser.call(mut p: Parser, written: str, at: Token) -> Value fails { Sou
             let nothing = p.program.add(.Lit(0))
             return Value { node: p.program.guarded(c, nothing, .Contract), ty: .Unit, from: at.from }
         }
+        if written == "index_of" {
+            let values = p.arguments([.ListText, .Text], .None, [])?
+            return p.add_request(TEXT_FIND, [v.node for v in values], .U64)
+        }
         return p.library_call(written, .None)?
     }
     if written.starts_with("std.bytes.") {
@@ -1450,7 +1481,7 @@ priv fn Parser.check_overlap(p: Parser, values: Vec<Value>, changed: u64, all: V
         let other = values[j]
         if j == changed { continue }
         if first.ty.is_list() {
-            if other.ty.is_list() && p.program.nodes[first.node] is .Var(slot) && p.program.nodes[other.node] is .Var(same) && slot == same { fail p.error_in(other, "a list that is passed `mut` cannot be passed a second time") }
+            if other.ty.is_list() && p.program.nodes[first.node] is .Var(slot) && p.program.nodes[other.node] is .Var(same) && slot == same { fail p.error_in(other, "a ${list_word(other.ty)} that is passed `mut` cannot be passed a second time") }
             continue
         }
         if !all.contains(j) && !other.ty.is_option() && !other.ty.is_struct() { continue }
@@ -1610,7 +1641,7 @@ priv fn new_text(v: Value) -> Value { Value { node: v.node, ty: .Text, from: v.f
 /// The same for a list of texts. Other lists stay as they are.
 priv fn fresh_list(v: Value) -> Value {
     let list = v
-    if v.ty == .ListText {
+    if v.ty.keeps_texts() {
         list.is_new = true
         list.origin = SOMEWHERE
     }
@@ -1762,6 +1793,8 @@ priv fn Parser.request(mut p: Parser, number: u64, words: [u64]) -> u64 {
     p.program.add(.Host(p.hosts.len() + number, list))
 }
 
+priv fn Parser.add_request(mut p: Parser, number: u64, words: [u64], ty: Type) -> Value { Value { node: p.request(number, words), ty, from: p.token().from } }
+
 /// Stores a value in the slots of a variable.
 priv fn Parser.store(mut p: Parser, slot: u64, ty: Type, node: u64) -> u64 {
     let steps: Vec<u64> = [p.program.add(.Set(slot, node))]
@@ -1891,6 +1924,7 @@ priv fn Parser.named(mut p: Parser) -> Value fails { SourceError } {
         return v
     }
     if name == "Vec" && p.sees(".") { return p.new_list(start.from)? }
+    if name == "Map" && p.sees(".") { return p.new_map(start.from)? }
     if p.in_library { return p.call(name, start)? }
     let parts: u64 = 1
     loop {
@@ -2122,12 +2156,14 @@ priv fn Parser.range(mut p: Parser, text: u64, from: Option<u64>, to: Option<u64
     p.after_setup(setup, node)
 }
 
-/// Whether the source names the type `Vec`, has a list literal or calls `std.text.join`, whose
-/// argument can have a literal at any other place.
+/// Whether the source names the type `Vec`, declares something with the type `Map<str, u64>`,
+/// calls `Map.new`, has a list literal or calls `std.text.join`, whose argument can have a
+/// literal at any other place.
 priv fn Parser.has_lists(p: Parser) -> bool {
-    if p.joins_texts { return true }
+    if p.joins_texts || p.makes_maps { return true }
     for i in 1..p.tokens.len() {
         if p.is_text(p.tokens[i], "Vec") { return true }
+        if (follows(p.source, p.tokens, i, [":"]) || follows(p.source, p.tokens, i, ["->"])) && follows(p.source, p.tokens, i + 6, ["Map", "<", "str", ",", "u64", ">"]) { return true }
         if !p.is_text(p.tokens[i], "[") { continue }
         for opener in ["=", "in", "return", "(", ","] {
             if p.is_text(p.tokens[i - 1], opener) { return true }
@@ -2138,7 +2174,7 @@ priv fn Parser.has_lists(p: Parser) -> bool {
 
 /// Refuses the list of a variable where a new one is needed. Blood would move it.
 priv fn Parser.check_fresh(p: Parser, v: Value) fails { SourceError } {
-    if v.ty.is_list() && v.bare { fail p.error_in(v, "a list cannot move to another place; write `.clone()` behind it") }
+    if v.ty.is_list() && v.bare { fail p.error_in(v, "a ${list_word(v.ty)} cannot move to another place; write `.clone()` behind it") }
 }
 
 /// Refuses a list that an `if` or a `match` takes from a variable.
@@ -2182,10 +2218,36 @@ priv fn Parser.new_list(mut p: Parser, from: u64) -> Value fails { SourceError }
     if p.token().first_on_line { fail p.error("the type and `()` of `Vec.new<u64>()` belong on the line of `new`") }
     p.expect("(")?
     p.expect(")")?
-    if !ty.is_list() { fail error_at(p.source, from, "this list has no type here; write for example `Vec.new<u64>()`") }
+    if ty.element() is .None { fail error_at(p.source, from, "this list has no type here; write for example `Vec.new<u64>()`") }
     p.creations += 1
     p.keeps_texts = p.keeps_texts || ty == .ListText
     fresh_list(Value { node: p.request(LIST_NEW, []), ty, from, loose })
+}
+
+/// `Map.new()` or `Map.new<str, u64>()`, starting at the dot.
+priv fn Parser.new_map(mut p: Parser, from: u64) -> Value fails { SourceError } {
+    p.expect(".")?
+    if !p.take("new") { fail p.error("only `Map.new()` is supported here") }
+    if !p.makes_maps { fail p.value_error("a program with a variable or a field named `Map` cannot call `Map.new`; rename it") }
+    let loose = true
+    if p.token().first_on_line { fail p.error("the types and `()` of `Map.new<str, u64>()` belong on the line of `new`") }
+    if p.sees("<") {
+        let _ = p.map_type()?
+        loose = false
+    }
+    if p.token().first_on_line { fail p.error("the types and `()` of `Map.new<str, u64>()` belong on the line of `new`") }
+    p.expect("(")?
+    p.expect(")")?
+    if loose && p.wanted != .Map { fail error_at(p.source, from, "this map has no type here; write for example `Map.new<str, u64>()`") }
+    p.empty_map(from, loose)?
+}
+
+priv fn Parser.empty_map(mut p: Parser, from: u64, loose: bool) -> Value fails { SourceError } {
+    p.creations += 1
+    p.keeps_texts = true
+    let signature = p.library_signature("map_new")?
+    let v = p.invoke(signature, [])
+    fresh_list(Value { node: v.node, ty: .Map, from, loose })
 }
 
 /// Whether Blood checks the bounds of this element behind the values that follow it.
@@ -2205,6 +2267,10 @@ priv fn Parser.list_literal(mut p: Parser) -> Value fails { SourceError } {
     let start = p.token().from
     p.expect("[")?
     let ty = p.wanted
+    if ty == .Map {
+        if !p.take("]") { fail p.error("only an empty list `[]` can become a map; add the entries with `insert`") }
+        return p.empty_map(start, true)?
+    }
     let .Some(item) = ty.element() else { fail error_at(p.source, start, "this list has no type here; declare one, for example `let x: Vec<u64> = [1, 2]`") }
     let outer = p.angles
     p.angles = .Absent
@@ -2251,6 +2317,7 @@ priv fn Parser.list_item(mut p: Parser, list: u64, index: u64) -> u64 {
 /// `list[i]`, starting behind the opening bracket.
 priv fn Parser.list_element(mut p: Parser, list: Value) -> Value fails { SourceError } {
     p.check_list_type(list)?
+    if list.ty == .Map { fail p.error_in(list, "a map has no index; use `get`, `lookup` or `insert`") }
     if p.sees("..") || p.sees("..=") { fail p.error("a list has no slices; use a loop") }
     if p.has_text(list.ty) && !list.bare { fail p.error_in(list, "only a list of texts that belongs to a variable has elements; give this one to a variable first") }
     let lent = if p.has_text(list.ty) { p.lender } else { Lender { } }
@@ -2360,13 +2427,7 @@ priv fn Parser.list_method(mut p: Parser, list: Value) -> Value fails { SourceEr
     if method == "push" || method == "truncate" {
         let outer = p.angles
         p.angles = .Absent
-        let ty: Type = if method == "push" { element } else { .U64 }
-        p.lender = Lender { }
-        let v = p.expression_for(ty)?
-        if v.ty == .Never { fail p.error_in(v, "an argument must have a value") }
-        if v.ty == .Text && !v.is_new && (v.bare || v.is_constant || p.lender.level > CONSTANT) { fail p.error_in(v, "`push` needs a text of its own; write `.clone()` behind this one") }
-        p.keep_element(v)
-        let settled = p.unify(v, ty)?
+        let settled = p.kept_argument(method, if method == "push" { element } else { .U64 })?
         p.angles = outer
         let _ = p.take(",")
         p.expect(")")?
@@ -2383,6 +2444,103 @@ priv fn Parser.list_method(mut p: Parser, list: Value) -> Value fails { SourceEr
     }
     let length = p.list_length(list.node)
     if method == "len" { return Value { node: length, ty: .U64, from: list.from } }
+    p.add(.Bin(.Compare(.Equal), length, zero), .Bool)
+}
+
+/// An argument of a method that puts it into a list or a map.
+priv fn Parser.kept_argument(mut p: Parser, method: str, ty: Type) -> Value fails { SourceError } {
+    p.lender = Lender { }
+    let v = p.expression_for(ty)?
+    if v.ty == .Never { fail p.error_in(v, "an argument must have a value") }
+    if v.ty == .Text && !v.is_new && (v.bare || v.is_constant || p.lender.level > CONSTANT) { fail p.error_in(v, "`$method` needs a text of its own; write `.clone()` behind this one") }
+    p.keep_element(v)
+    p.unify(v, ty)?
+}
+
+/// The number of the list with the values of a map, whose number is an operand.
+priv fn Parser.map_values(mut p: Parser, map: u64) -> u64 {
+    let one = p.program.add(.Lit(1))
+    p.program.add(.Bin(.Add, map, one))
+}
+
+/// A call of a library function for the lists of a map and these values.
+priv fn Parser.map_call(mut p: Parser, name: str, map: u64, others: [Value]) -> Value fails { SourceError } {
+    let signature = p.library_signature("map_$name")?
+    let from = p.token().from
+    let arguments: Vec<Value> = [Value { node: map, ty: .ListText, from }, Value { node: p.map_values(map), ty: .ListU64, from }]
+    for v in others { arguments.push(v) }
+    p.invoke(signature, arguments)
+}
+
+/// A method of a map, starting behind the dot.
+priv fn Parser.map_method(mut p: Parser, map: Value) -> Value fails { SourceError } {
+    let method = p.name()?
+    if has_word(MAP_VIEWS, method) { fail p.value_error("`.$method()` is only supported behind the name of a map in the head of a `for`") }
+    if !has_word(MAP_METHODS, method) { fail p.no_member(method, map.ty) }
+    let changes = method == "insert" || method == "remove" || method == "clear"
+    p.check_list_type(map)?
+    if p.token().first_on_line { fail p.error("this belongs on the line above") }
+    let changed: Option<u64> = if changes && map.bare && p.program.nodes[map.node] is .Var(slot) { p.binding_of(slot) } else { .None }
+    if changes && changed is .None { fail p.error_in(map, "this map cannot be changed") }
+    let steps: Vec<u64> = []
+    let base = p.hold(map.node, mut steps)
+    let failures = p.failures
+    let v = if method == "insert" {
+        p.expect("(")?
+        let outer = p.angles
+        p.angles = .Absent
+        let in_head = p.in_head
+        p.in_head = false
+        let key = p.kept_argument(method, .Text)?
+        p.expect(",")?
+        if p.angles == .InThisArgument { p.angles = .InAnEarlierArgument }
+        let value = p.kept_argument(method, .U64)?
+        p.angles = outer
+        p.in_head = in_head
+        let _ = p.take(",")
+        p.expect(")")?
+        p.map_call(method, base, [key, value])?
+    } else if method == "get" || method == "lookup" || method == "get_cloned" || method == "contains" || method == "remove" {
+        let values = p.arguments([.Map, .Text], .Some(Value { node: base, ty: .Map, from: map.from, bare: map.bare, origin: map.origin }), [])?
+        p.map_call(if method == "get_cloned" { "lookup" } else { method }, base, [values[1]])?
+    } else {
+        p.expect("(")?
+        p.expect(")")?
+        if method == "clone" || method == "keys" || method == "values" { p.creations += 1 }
+        p.plain_map_method(method, base)?
+    }
+    v.from = map.from
+    v.node = p.after_setup(steps, v.node)
+    if method == "get" { p.raised = .Some(Raised { callee: p.library_signature("map_get")?, clean: p.failures == failures }) }
+    if changed is .Some(b) {
+        p.list_writes += 1
+        p.change_text(b, map.from)?
+    }
+    v
+}
+
+/// A method without arguments for the map with this number, an operand.
+priv fn Parser.plain_map_method(mut p: Parser, method: str, map: u64) -> Value fails { SourceError } {
+    let from = p.token().from
+    if method == "clone" {
+        let v = p.map_call(method, map, [])?
+        v.ty = .Map
+        return v
+    }
+    if method == "keys" { return p.invoke(p.library_signature("texts_clone")?, [Value { node: map, ty: .ListText, from }]) }
+    if method == "values" {
+        let values = p.map_values(map)
+        return p.invoke(p.library_signature("list_clone")?, [Value { node: values, ty: .ListU64, from }])
+    }
+    let zero = p.program.add(.Lit(0))
+    if method == "clear" {
+        let keys = p.request(LIST_SHRINK, [map, zero])
+        let all = p.map_values(map)
+        let values = p.request(LIST_SHRINK, [all, zero])
+        return Value { node: p.program.add(.Seq(keys, values)), ty: .Unit, from }
+    }
+    let length = p.list_length(map)
+    if method == "len" { return Value { node: length, ty: .U64, from } }
     p.add(.Bin(.Compare(.Equal), length, zero), .Bool)
 }
 
@@ -2412,18 +2570,68 @@ priv fn Parser.list_call(mut p: Parser, name: str, list: Value) -> Value fails {
 
 /// `a == b` or `a != b` for two lists.
 priv fn Parser.compare_lists(mut p: Parser, op: BinOp, left: Value, right: Value) -> Value fails { SourceError } {
-    if op != .Compare(.Equal) && op != .Compare(.NotEqual) { fail p.error_in(left, "a list has no operators besides `==` and `!=`") }
+    if op != .Compare(.Equal) && op != .Compare(.NotEqual) { fail p.error_in(left, "a ${list_word(left.ty)} has no operators besides `==` and `!=`") }
     p.check_list_type(left)?
     p.check_list(right)?
     let other = p.unify(right, left.ty)?
-    let same = p.invoke(p.list_function("eq", left.ty)?, [left, other])
+    let steps: Vec<u64> = []
+    let same = if left.ty == .Map {
+        let x = p.hold(left.node, mut steps)
+        let y = p.hold(other.node, mut steps)
+        let values = p.map_values(y)
+        p.map_call("eq", x, [Value { node: y, ty: .ListText, from: other.from }, Value { node: values, ty: .ListU64, from: other.from }])?
+    } else {
+        p.invoke(p.list_function("eq", left.ty)?, [left, other])
+    }
+    same.node = p.after_setup(steps, same.node)
     if op == .Compare(.Equal) { return same }
     let no = p.program.add(.Lit(0))
     p.add(.Bin(.Compare(.Equal), same.node, no), .Bool)
 }
 
-/// A loop over the elements of a list, which cannot change during the loop.
-priv fn Parser.each_item(mut p: Parser, name: str, list: Value) -> Value fails { SourceError } {
+/// A name of a `for` and the elements that it gets. The list with them has the number of the value
+/// behind `in` plus `offset`.
+priv struct Item { name: str, ty: Type, offset: u64 }
+
+/// The head of a loop over the lists of a map without copies, or nothing if the head is another
+/// one. It starts behind `in`.
+priv fn Parser.map_head(mut p: Parser) -> Option<(Value, str)> fails { SourceError } {
+    if p.token().kind != .Name || !p.is_text(p.after(1), ".") || !has_word(MAP_VIEWS, p.text(p.after(2))) { return .None }
+    let .Some(b) = p.find_binding(p.text(p.token())) else { return .None }
+    if p.bindings[b].ty != .Map { return .None }
+    let map = p.named()?
+    p.expect(".")?
+    let view = p.name()?
+    if p.token().first_on_line { fail p.error("this belongs on the line above") }
+    p.expect("(")?
+    p.expect(")")?
+    if !p.sees("{") { fail p.value_error("`.$view()` ends the head of a loop; use `.${if view == "values_view" { "values" } else { "keys" }}()` for a list") }
+    .Some((map, view))
+}
+
+/// `(key, value)` in front of `in m.entries()`, starting behind the parenthesis. The entries are
+/// copies in Blood, so a key ends with the loop.
+priv fn Parser.each_entry(mut p: Parser) -> Value fails { SourceError } {
+    let key = p.pattern()?
+    p.expect(",")?
+    let value = p.pattern()?
+    let _ = p.take(",")
+    p.expect(")")?
+    p.expect("in")?
+    if key == value && key != "" { fail p.value_error("`$key` is declared twice") }
+    let place = p.token().from
+    if p.map_head()? is .Some((map, view)) {
+        let copies = map
+        copies.origin = SOMEWHERE
+        p.lender = p.lender.with_constant()
+        if view == "entries" { return p.each_item([Item { name: key, ty: .Text, offset: 0 }, Item { name: value, ty: .U64, offset: 1 }], copies)? }
+    }
+    fail error_at(p.source, place, "a loop with two names needs the `.entries()` of a map variable behind `in`")
+}
+
+/// A loop over the elements of a list or over the lists of a map, which cannot change during the
+/// loop.
+priv fn Parser.each_item(mut p: Parser, items: [Item], list: Value) -> Value fails { SourceError } {
     p.check_list_type(list)?
     let scope = p.bindings.len()
     let locked: Option<u64> = if p.program.nodes[list.node] is .Var(slot) { p.binding_of(slot) } else { .None }
@@ -2434,8 +2642,11 @@ priv fn Parser.each_item(mut p: Parser, name: str, list: Value) -> Value fails {
     let base = p.hold(list.node, mut setup)
     let counter = p.hidden_slot()
     let limit = p.hidden_slot()
-    let visible = p.bind(name, list.ty.element() ?? .Unit, false)?
-    if list.ty == .ListText { p.note_part(lender, list.origin) }
+    let visible: Vec<u64> = []
+    for item in items {
+        visible.push(p.bind(item.name, item.ty, false)?)
+        if item.ty == .Text { p.note_part(lender, list.origin) }
+    }
     p.enter_loop()
     let (read, _) = p.loop_body(true)?
     let body = p.releasing(read)
@@ -2448,17 +2659,25 @@ priv fn Parser.each_item(mut p: Parser, name: str, list: Value) -> Value fails {
     }
     let zero = p.program.add(.Lit(0))
     setup.push(p.program.add(.Set(counter, zero)))
-    let length = p.list_length(base)
-    setup.push(p.program.add(.Set(limit, length)))
+    let sources: Vec<u64> = []
+    for item in items {
+        let source = if item.offset == 0 { base } else { p.map_values(base) }
+        let length = p.list_length(source)
+        setup.push(p.program.add(.Set(limit, length)))
+        sources.push(source)
+    }
     let at = p.program.add(.Var(counter))
     let stop = p.program.add(.Var(limit))
     let more = p.program.add(.CndCompare(.Less, at, stop))
-    let item = p.request(LIST_READ, [base, at])
-    let copy = p.program.add(.Set(visible, item))
+    let copies: Vec<u64> = []
+    for i in 0..items.len() {
+        let item = p.request(LIST_READ, [sources[i], at])
+        copies.push(p.program.add(.Set(visible[i], item)))
+    }
     let one = p.program.add(.Lit(1))
     let next = p.program.add(.Bin(.Add, at, one))
     let advance = p.program.add(.Set(counter, next))
-    let step = p.program.add(.Seq(copy, advance))
+    let step = p.after_setup(copies, advance)
     let whole = p.program.add(.Seq(step, body))
     let repeat = p.program.add(.Loop(more, whole))
     let node = p.after_setup(setup, repeat)
@@ -2644,7 +2863,7 @@ priv fn Parser.postfix(mut p: Parser) -> Value fails { SourceError } {
             if v.ty.is_list() { p.list_element(v)? } else { p.element(v)? }
         } else {
             p.at += 1
-            if v.ty is .Struct(index) { p.struct_member(v, index)? } else if v.ty.is_option() { p.option_method(v)? } else if v.ty.is_list() { p.list_method(v)? } else if v.ty.is_text() { p.text_method(v)? } else { p.number_method(v)? }
+            if v.ty is .Struct(index) { p.struct_member(v, index)? } else if v.ty.is_option() { p.option_method(v)? } else if v.ty == .Map { p.map_method(v)? } else if v.ty.is_list() { p.list_method(v)? } else if v.ty.is_text() { p.text_method(v)? } else { p.number_method(v)? }
         }
         if !is_element && !is_copy { p.end_member() }
         if v.is_new { p.lender = lender.with_constant() }
@@ -4326,7 +4545,7 @@ priv fn Parser.let_statement(mut p: Parser) -> Value fails { SourceError } {
     } else {
         if v.ty.is_open() { fail p.error_in(v, "give the number a type, for example `let $name: u64 = 5`") }
         if v.ty == .Array || v.ty == .Mixed { fail p.error_in(v, "give the text a type: `let $name: [u8] = ...`") }
-        if v.ty.is_list() && v.loose { fail p.error_in(v, "give the list a type: `let $name: ${v.ty.name()} = ...`") }
+        if v.ty.is_list() && v.loose { fail p.error_in(v, "give the ${list_word(v.ty)} a type: `let $name: ${v.ty.name()} = ...`") }
         v.ty
     }
     if v.ty.is_struct() && v.fixed { fail p.error_in(v, "a variable cannot take the texts of another one; write `.clone()` behind it") }
@@ -4528,11 +4747,18 @@ priv fn Parser.loop_statement(mut p: Parser) -> Value fails { SourceError } {
 /// `for` keeps its counter in a hidden slot, so `continue` still advances it.
 /// An inclusive range also records that it has reached its limit, so it can end at `std.u64.MAX`.
 priv fn Parser.for_statement(mut p: Parser) -> Value fails { SourceError } {
+    if p.take("(") { return p.each_entry()? }
     let name = p.pattern()?
     p.expect("in")?
+    let place = p.token().from
+    if p.map_head()? is .Some((map, view)) {
+        if view == "entries" { fail error_at(p.source, place, "a loop over entries needs two names, for example `for (k, v) in m.entries()`") }
+        return p.each_item([if view == "keys_view" { Item { name, ty: .Text, offset: 0 } } else { Item { name, ty: .U64, offset: 1 } }], map)?
+    }
     let from = p.head_expression()?
     if from.ty == .Bytes || from.ty == .Array { return p.each_byte(name, p.unify(from, .Bytes)?.node)? }
-    if from.ty.is_list() { return p.each_item(name, from)? }
+    if from.ty == .Map { fail p.error_in(from, "a map has no elements for a loop; use its `.keys()`, `.values()` or `.entries()`") }
+    if from.ty.element() is .Some(ty) { return p.each_item([Item { name, ty, offset: 0 }], from)? }
     let inclusive = p.sees("..=")
     if !p.take("..=") && !p.take("..") { fail p.error("only ranges like `a..b`, `[u8]` values and lists can be iterated") }
     let to = p.head_expression()?
@@ -4658,15 +4884,23 @@ priv fn Parser.assignment(mut p: Parser) -> Option<Value> fails { SourceError } 
     if ty == .Bytes || ty.is_option() || is_struct { p.text_writes += 1 }
     p.at += 1
     if ty.is_list() {
-        if op is .Some(_) { fail p.value_error("a list has no operators besides `==` and `!=`") }
+        if op is .Some(_) { fail p.value_error("a ${list_word(ty)} has no operators besides `==` and `!=`") }
         let v = p.expression_for(ty)?
         p.check_fresh(v)?
         if v.ty == .Never { fail p.error_in(v, "an assignment needs a value") }
         let elements = p.unify(v, ty)?
+        let steps: Vec<u64> = []
+        let source = if ty == .Map { p.hold(elements.node, mut steps) } else { elements.node }
         let target = p.program.add(.Var(slot))
         p.list_writes += 1
-        if ty == .ListText { p.change_text(b, t.from)? }
-        return .Some(Value { node: p.request(LIST_MOVE, [target, elements.node]), ty: .Unit, from: t.from })
+        if ty.keeps_texts() { p.change_text(b, t.from)? }
+        let moved = p.request(LIST_MOVE, [target, source])
+        if ty == .Map {
+            steps.push(moved)
+            let (to, from) = (p.map_values(target), p.map_values(source))
+            moved = p.request(LIST_MOVE, [to, from])
+        }
+        return .Some(Value { node: p.after_setup(steps, moved), ty: .Unit, from: t.from })
     }
     if ty.is_struct() {
         if op is .Some(_) { fail p.value_error("a struct has no operators besides `==` and `!=`") }
@@ -4836,7 +5070,7 @@ priv fn Parser.result_node(mut p: Parser, v: Value) -> u64 fails { SourceError }
     if p.result == .Bytes && p.lender.level > 0 { fail p.error_in(v, "a function cannot return the text of its `str` variables or constants; declare them as `[u8]`") }
     if p.traced is .Some(results) { p.link(v.origin, results) }
     if v.ty == .Text && p.result == .Text && v.bare { p.check_given(v.borrows, v.from)? }
-    if v.ty.is_list() && v.bare && !p.owns(v.node) { fail p.error_in(v, "only `return name` and the last line of a function can give away the list of a variable, which it has to own; write `.clone()` here") }
+    if v.ty.is_list() && v.bare && !p.owns(v.node) { fail p.error_in(v, "only `return name` and the last line of a function can give away the ${list_word(v.ty)} of a variable, which it has to own; write `.clone()` here") }
     if v.ty.is_struct() && v.fixed && !p.owns_struct(v) { fail p.error_in(v, "a function cannot give away the texts of this struct; write `.clone()` behind it") }
     let node = p.kept(v, p.result)?.node
     let fallible = p.raises.len() > 0
@@ -5012,6 +5246,13 @@ priv fn has_holes(tokens: [Token]) -> bool {
     false
 }
 
+priv fn has_word(words: [str], word: str) -> bool {
+    for known in words {
+        if known == word { return true }
+    }
+    false
+}
+
 /// Whether these words stand in front of a token.
 priv fn follows(source: str, tokens: [Token], at: u64, words: [str]) -> bool {
     if at < words.len() || at > tokens.len() { return false }
@@ -5024,7 +5265,7 @@ priv fn follows(source: str, tokens: [Token], at: u64, words: [str]) -> bool {
 
 /// Whether a source may append to a `str` variable or call `std.text.join`.
 priv fn may_append(source: str, tokens: [Token]) -> bool {
-    let appends = joins_texts(source, tokens)
+    let appends = calls_library(source, tokens, JOIN_CALL)
     let has_text = false
     for t in tokens {
         if t.kind == .Text { has_text = true }
@@ -5036,15 +5277,20 @@ priv fn may_append(source: str, tokens: [Token]) -> bool {
     appends && has_text
 }
 
-/// Whether a source calls `std.text.join`. With a variable or a field named `std` the same words
-/// can call a method of the program, so such a source cannot use the one of `std`.
-priv fn joins_texts(source: str, tokens: [Token]) -> bool {
-    let joins = false
+const JOIN_CALL: [str; 6] = ["std", ".", "text", ".", "join", "("]
+const MAP_CALL: [str; 3] = ["Map", ".", "new"]
+
+/// Whether a source has the words `call` of a function of `std`. With a variable or a field that
+/// has the name of the first word they can mean a member of the program, so such a source cannot
+/// use that function.
+priv fn calls_library(source: str, tokens: [Token], call: [str]) -> bool {
+    let calls = false
     for i in 0..tokens.len() {
-        if follows(source, tokens, i + 2, ["std", ".", "text", ".", "join", "("]) && !follows(source, tokens, i - 4, ["."]) { joins = true }
-        if follows(source, tokens, i + 1, ["std"]) && !follows(source, tokens, i, ["."]) && !follows(source, tokens, i + 2, ["."]) { return false }
+        if follows(source, tokens, i, ["."]) { continue }
+        if follows(source, tokens, i + call.len(), call) { calls = true }
+        if follows(source, tokens, i + 1, call[0..1]) && !follows(source, tokens, i + 2, ["."]) && !follows(source, tokens, i + 2, ["<"]) { return false }
     }
-    joins
+    calls
 }
 
 /// Lowers a source file that may call `hosts` like its own functions.
@@ -5121,6 +5367,7 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         struct_moves: 0
         uses_lists: false
         joins_texts: false
+        makes_maps: false
         creations: 0
         mark: .None
         arity: 0
@@ -5143,7 +5390,8 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         nesting: 0
         places: []
     }
-    p.joins_texts = joins_texts(p.source, p.tokens)
+    p.joins_texts = calls_library(p.source, p.tokens, JOIN_CALL)
+    p.makes_maps = calls_library(p.source, p.tokens, MAP_CALL)
     p.uses_lists = p.has_lists()
     p.collect()?
     p.own = p.signatures.len()

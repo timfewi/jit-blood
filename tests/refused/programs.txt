@@ -9204,3 +9204,351 @@ fn main(n: u64) -> u64 {
     let _ = match n { 1 => v, _ => v.clone() }
     t.len()
 }
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("a", 1)
+    m["a"]
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m["a"] = 1
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m["a"] += 1
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert(s, 1)
+    m.len()
+}
+=== file
+const NAME: str = "abc"
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert(NAME, 1)
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("a", 1)
+    let k: u64 = 0
+    for (a, b) in m { k += a.len() + b }
+    k
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("a", 1)
+    m.get(d) ?? 7
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new()
+    m.insert("a", 1)
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("a", 1)
+    for x in m.keys_view() { m.insert("b", 2) }
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("a", 1)
+    for x in m.values_view() { m.insert("b", 2) }
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    let t = "q$n"
+    m.insert(t, 1)
+    m.len() + t.len()
+}
+=== file
+const NAME: str = "abc"
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert(if n == 1 { NAME } else { "a" }, 1)
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("a")
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.get("a")
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("a", 1)
+    let x: [u8] = ""
+    for k in m.keys_view() { x = k }
+    x.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("a", 1)
+    let x: [u8] = ""
+    for k in m.keys() { x = k }
+    x.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("a", 1)
+    let x: [u8] = ""
+    for (k, v) in m.entries() { x = k }
+    x.len()
+}
+=== file
+fn f(m: Map<str, u64>) -> [u8] { for k in m.keys() { return k }
+    "" }
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("abc", 1)
+    f(m).len()
+}
+=== file
+fn f(m: Map<str, u64>) -> [u8] { for (k, v) in m.entries() { return k }
+    "" }
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("abc", 1)
+    f(m).len()
+}
+=== file
+fn f(m: Map<str, u64>) -> str { for (k, v) in m.entries() { return k }
+    "" }
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    m.insert("abc", 1)
+    f(m).len()
+}
+=== file
+fn k(m: Map<str, u64>) -> Map<str, u64> { m }
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    k(m).len()
+}
+=== file
+fn k(mut m: Map<str, u64>, mut w: Map<str, u64>) { m.insert("x", 3)
+    w.insert("y", 4) }
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    k(mut m, mut m)
+    m.len()
+}
+=== file
+fn k(mut m: Map<str, u64>, w: Map<str, u64>) -> u64 { m.insert("x", 3)
+    w.len() }
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new()
+    k(mut m, m)
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = [("a", 1)]
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = ["a"]
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Vec.new()
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Vec<u64> = Map.new()
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new<u64, str>()
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = Map.new<str>()
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str> = Map.new()
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map = Map.new()
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    m.insert("a", 1)
+    if m { 1 } else { 2 }
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    let w = Map.new<str, u64>()
+    if m < w { 1 } else { 2 }
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    if [] == m { 1 } else { 2 }
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    m.insert("a", 1)
+    for k in m.keys_view() { m.insert("$k!", 1) }
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    m.insert("a", 1)
+    for v in m.values_view() { m = Map.new() }
+    m.len()
+}
+=== file
+fn k(mut m: Map<str, u64>) { m.clear() }
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    m.insert("a", 1)
+    for v in m.values_view() { k(mut m) }
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    for (k, k) in m.entries() { }
+    m.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    for (k, v) in m.keys_view() { return 4 }
+    9
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    for (k, v) in m { return 4 }
+    9
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    for k in m { return 4 }
+    9
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    m.insert("ab", 3)
+    for (k, v) in m.entries() { k = "x" }
+    9
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    m.insert("ab", 3)
+    for (k, v) in m.entries() { v = 4 }
+    9
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    m.insert("ab", 3)
+    for (k, v) in m.entries() { k.push("x") }
+    9
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    m.insert("ab", 3)
+    let w: Vec<str> = []
+    for (k, v) in m.entries() { w.push(k) }
+    w.len()
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m = Map.new<str, u64>()
+    m.insert("ab", 3)
+    let w: Vec<str> = []
+    for k in m.keys_view() { w.push(k) }
+    w.len()
+}
+=== file
+const Map: u64 = 3
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = []
+    m.len() + n
+}
+=== file
+fn Map() -> u64 { 3 }
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = []
+    m.len() + n
+}
+=== file
+fn kept(m: Map<str, u64>, other: [u8], flag: bool) -> [u8] {
+    for (k, _) in m.entries() {
+        let shown: [u8] = k
+        return if flag { shown } else { other }
+    }
+    other
+}
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = []
+    m.insert("a$n", 1)
+    kept(m, d, true).len()
+}
+=== file
+fn kept(other: [u8], flag: bool) -> [u8] {
+    let m: Map<str, u64> = []
+    m.insert("ab", 1)
+    for (k, _) in m.entries() {
+        let shown: [u8] = k
+        return if flag { other } else { shown }
+    }
+    other
+}
+fn main(s: str, d: [u8], n: u64) -> u64 { kept(d, n > 1).len() }
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let m: Map<str, u64> = []
+    m.insert("a$n", 1)
+    let last: [u8] = d
+    for k in m.keys_view() {
+        let shown: [u8] = k
+        last = if n > 1 { d } else { shown }
+    }
+    m.clear()
+    last.len()
+}

@@ -1964,6 +1964,9 @@ test "a text of a list that a function passes on comes from its parameter" {
     assert lists[0].lends == [0]
     assert lists[1].lends == [0]
     assert lists[2].lends == [0, 1]
+    let maps = lower("fn read(mut m: Map<str, u64>) -> [u8] {\nfor key in m.keys_view() { return key }\n\"\"\n}\nfn pass(other: [u8], mut m: Map<str, u64>) -> [u8] { read(mut m) }")?.host_functions()?
+    assert maps[0].lends == [0]
+    assert maps[1].lends == [1]
 }
 
 test "answers of the host can only be empty as well" {
@@ -2072,7 +2075,7 @@ test "the last position of a text is found" {
 }
 
 test "options stay inside of a program" {
-    let reason = "an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum"
+    let reason = "an entry function cannot take or return an `Option`, a `Vec`, a `Map`, a struct or an enum"
     let module = lower("${OPTIONS}fn taking(a: Option<u8>) { }\nfn main() { }")?
     for name in ["some", "small", "truth", "taking"] {
         let refused = module.image(name) catch {
@@ -2173,7 +2176,7 @@ test "lists stay inside of a program" {
         }
         found.push(reason.clone())
     }
-    assert found == ["an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum", "an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum"]
+    assert found == ["an entry function cannot take or return an `Option`, a `Vec`, a `Map`, a struct or an enum", "an entry function cannot take or return an `Option`, a `Vec`, a `Map`, a struct or an enum"]
     for ty in [Type.ListU64, .ListU8, .ListBool, .ListText] {
         for name in ["list", "answer"] {
             let host = HostFunction { name: name.clone(), parameters: if name == "list" { [ty] } else { [] }, result: if name == "list" { .U64 } else { ty } }
@@ -2390,6 +2393,93 @@ test "a loop releases the lists of a function that only joins literals" {
     }
 }
 
+test "a map finds, replaces and removes entries" {
+    let shown = "let out = \"\"\nfor (k, v) in m.entries() { out.push(\"$$k$$v,\") }\nout"
+    let cases = [
+        ("m.insert(\"a\", 1)\nm.insert(\"b\", 2)\nm.insert(\"c\", 3)\nm.insert(\"a\", 4)\n$shown", "a4,b2,c3,"), ("m.insert(\"a\", 1)\nm.insert(\"b\", 2)\nm.insert(\"c\", 3)\nlet _ = m.remove(\"a\")\n$shown", "c3,b2,")
+        ("m.insert(\"a\", 1)\n\"$${m.get(\"a\") ?? 7}$${m.get(\"b\") ?? 7}$${m.lookup(\"a\") ?? 7}$${m.get_cloned(\"b\").is_some()}$${m.contains(\"a\")}$${m.len()}$${m.is_empty()}\"", "171falsetrue1false")
+        ("m.insert(\"a$$n\", 1)\nm.insert(\"\", 2)\nlet w = m.clone()\nw.insert(\"a3\", 5)\nlet same = m == w\nw.insert(\"a3\", 1)\n\"$$same$${m == w}$${m != w}$${std.text.join(m.keys(), \"+\")}\"", "falsetruefalsea3+")
+        ("m.insert(\"a\", 1)\nlet w = Map.new<str, u64>()\nw.insert(\"b\", 1)\nlet other = m == w\nw.insert(\"a\", 1)\nm.insert(\"b\", 1)\n\"$$other$${m == w}\"", "falsetrue")
+        ("m.insert(\"a\", 1)\nm.clear()\nm.insert(\"b\", 2)\n\"$${m.contains(\"a\")}$${m.len()}$${m.remove(\"b\") ?? 0}$${m.remove(\"b\") ?? 0}\"", "false120")
+        ("m.insert(\"ab\", 40)\nm.insert(\"c\", 2)\nlet sum: u64 = 0\nfor k in m.keys_view() { sum += k.len() }\nfor v in m.values_view() { sum += v }\nfor v in m.values() { sum += v }\n\"$$sum\"", "87")
+        ("for i in 0..50 { m.insert(\"$${i % 20}\", i) }\nfor i in 0..50 { if i % 3 == 0 { let _ = m.remove(\"$$i\") } }\nlet sum: u64 = 0\nfor (_, v) in m.entries() { sum += v }\n\"$${m.len()} $$sum\"", "13 507")
+    ]
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in cases {
+                let (body, expected) = case
+                assert text_outcome("fn main() -> str {\nlet n: u64 = 3\nlet m: Map<str, u64> = Map.new()\n$body\n}", "")? == expected
+            }
+        }
+    }
+}
+
+test "a variable named `Map` does not make a program one with lists" {
+    for (head, end) in [
+        ("let NAME: u64 = 2", "NAME"), ("let NAME: u64 = 2\nif n > NAME { return 1 }", "NAME"), ("let NAME = Own { old: 2, new: 3 }.old", "NAME"), ("let NAME = Own { old: 2, new: 3 }", "NAME.new"), ("let NAME = Own { old: 2, new: 3 }\nlet str = n\nif NAME.new < str { return 1 }", "NAME.next()")
+        ("let NAME = n\nlet str = n\nif NAME < str { return 1 }", "NAME"), ("let NAME = n\nlet str = n\nlet u64 = n\nif either(NAME < str, u64 > 3) { return 1 }", "NAME")
+        ("let NAME = n\nif (Flag { on: NAME < 5 }).on { return 1 }", "NAME"), ("let NAME = n\nlet str = n\nif (Flag { on: NAME < str, u64: 3 }).on { return 1 }", "NAME")
+    ] {
+        let source = "struct Flag { on: bool, u64: u64 = 1 }\nstruct Own { old: u64, new: u64 }\nfn Own.next(o: Own) -> u64 { o.new }\nfn id(n: u64) -> u64 { n }\nfn either(a: bool, b: bool) -> bool { a || b }\nfn main(n: u64) -> u64 {\n$head\nlet sum: u64 = 0\nfor i in 0..$end { sum += id(i) }\nsum\n}"
+        assert lower(source.replace("NAME", "Map"))?.image("main")?.bytes.view_of() == lower(source.replace("NAME", "other"))?.image("main")?.bytes.view_of()
+    }
+}
+
+test "a map behind an error is a new one" {
+    let moved = "a map cannot move to another place; write `.clone()` behind it"
+    for (value, expected) in [("made(n) catch { std.NotFound { } => m }", moved.clone()), ("made(n) catch { std.NotFound { } => if n == 1 { m } else { m.clone() } }", moved.clone()), ("made(n) ?? m", moved.clone()), ("made(n) catch { std.NotFound { } => m.clone() }", "accepted"), ("made(n) ?? m.clone()", "accepted"), ("made(n) ?? Map.new()", "accepted"), ("made(n) catch { std.NotFound { } => Map.new() }", "give the map a type: `let w: Map<str, u64> = ...`")] {
+        let found = refusal("fn made(n: u64) -> Map<str, u64> fails { std.NotFound } {\nif n == 1 { fail std.NotFound { } }\nMap.new()\n}\nfn main(n: u64) -> u64 {\nlet m: Map<str, u64> = Map.new()\nlet w = $value\nw.insert(\"a\", n)\nm.len()\n}")
+        assert found.ends_with(expected)
+    }
+}
+
+test "maps stay inside of a program" {
+    let module = lower("fn taking(m: Map<str, u64>) -> bool { m.contains(\"a\") }\nfn giving(n: u64) -> Map<str, u64> { Map.new() }\nfn main() { }")?
+    for name in ["taking", "giving"] {
+        let reason = try { let _ = module.image(name)?; "none" } catch {
+            UnknownEntry { .. } => "no function"
+            Unsupported { reason } => reason
+        }
+        assert reason == "an entry function cannot take or return an `Option`, a `Vec`, a `Map`, a struct or an enum"
+    }
+    let hosts: Vec<HostFunction> = [HostFunction { name: "taking", parameters: [.Map], result: .U64 }, HostFunction { name: "giving", parameters: [], result: .Map }]
+    assert host_refusal("fn main() -> u64 { let m: Map<str, u64> = []; taking(m) }", hosts) == "1:47 the host function `taking` needs unsupported types"
+    assert host_refusal("fn main() -> u64 { giving().len() }", hosts) == "1:20 the host function `giving` needs unsupported types"
+}
+
+test "no namespace starts with the name of the type of maps" {
+    let body = "fn next(n: u64) -> u64 { n + 1 }\nfn main(n: u64) -> u64 { next(n) }"
+    for name in ["Map", "Map.new", "Map.parts"] {
+        assert refusal("namespace $name\n$body").ends_with("no namespace can start with the name of the type `Map`; choose another name")
+    }
+    for name in ["Maps", "parts.Map", "parts.Map.new"] { assert refusal("namespace $name\n$body") == "accepted" }
+}
+
+test "what Blood allows for maps and the JIT does not is refused with a reason" {
+    let view = "is only supported behind the name of a map in the head of a `for`"
+    let cases = [
+        ("m.get_view(\"a\")", "unsupported method `.get_view()` of Map<str, u64>"), ("m.shift_remove(\"a\")", "unsupported method `.shift_remove()` of Map<str, u64>"), ("let w: Map<u64, u64> = Map.new()", "the keys of a `Map` can only be str values")
+        ("let w: Map<str, str> = Map.new()", "the values of a `Map` can only be u64 values"), ("let w = Map.with_capacity(3)", "only `Map.new()` is supported here"), ("let Map: u64 = 1", "a program with a variable or a field named `Map` cannot call `Map.new`; rename it"), ("let w = Map.new()", "this map has no type here; write for example `Map.new<str, u64>()`")
+        ("let k = m.keys_view()", "`.keys_view()` $view"), ("for k in m.clone().keys_view() { }", "`.keys_view()` $view"), ("for v in m.values_view().len() { }", "`.values_view()` ends the head of a loop; use `.values()` for a list")
+        ("for e in m.entries() { }", "a loop over entries needs two names, for example `for (k, v) in m.entries()`"), ("for (a, b) in m.clone().entries() { }", "a loop with two names needs the `.entries()` of a map variable behind `in`")
+        ("for k in m { }", "a map has no elements for a loop; use its `.keys()`, `.values()` or `.entries()`"), ("let w: Map<str, u64> = [1]", "only an empty list `[]` can become a map; add the entries with `insert`"), ("m[\"a\"] = 1", "a map has no index; use `get`, `lookup` or `insert`")
+        ("let w = m", "a map cannot move to another place; write `.clone()` behind it"), ("m += 1", "a map has no operators besides `==` and `!=`"), ("m.insert(t, 1)", "`insert` needs a text of its own; write `.clone()` behind this one"), ("for (k, v) in m.entries() { m.insert(\"b\", v) }", "this map cannot be changed")
+        ("let w: Vec<Map<str, u64>> = []", "can only hold u64, u8, bool or str values"), ("m.insert(\"a\", 1u8)", "expected u64, found u8"), ("let v: Vec<str> = []; v == m", "expected Vec<str>, found Map<str, u64>"), ("let _ = m", "a map cannot move to another place; write `.clone()` behind it"), ("let w = if n == 1 { m } else { m.clone() }; w.insert(\"c\", 3)", "a map cannot move to another place; write `.clone()` behind it"), ("let w = if n == 1 { m.clone() } else { m }; m.insert(\"c\", 3)", "a map cannot move to another place; write `.clone()` behind it"), ("let w = match n { 1 => m.clone(), _ => m }; w.insert(\"c\", 3)", "a map cannot move to another place; write `.clone()` behind it"), ("m = if n == 1 { m } else { m.clone() }", "a map cannot move to another place; write `.clone()` behind it"), ("let w: Map<str, u64> = if n == 1 { m.clone() } else { Map.new() }; w.insert(\"c\", 3)", "accepted"), ("let _ = std.bytes.map_contains([t.clone()], [n], \"a\")", "unknown or unsupported function `std.bytes.map_contains`"), ("m.insert(t.clone(), 1); let keys = m.keys(); let _ = keys[0].len()", "accepted")
+    ]
+    let wrong: Vec<str> = []
+    for case in cases {
+        let (body, expected) = case
+        let found = refusal("fn main(n: u64) {\nlet t = \"$$n\"\nlet m: Map<str, u64> = Map.new()\n$body\n}")
+        if !found.ends_with(expected) { wrong.push("$body: $found") }
+    }
+    let field = refusal("struct S { m: Map<str, u64> }\nfn main() { }")
+    if !field.ends_with("a field cannot be a `[u8]`, a `Vec` or a `Map`") { wrong.push(field) }
+    let host = HostFunction { name: "ask", parameters: [.Map], result: .U64 }
+    let asked = host_refusal("fn main() { ask() }", [host])
+    if !asked.ends_with("needs unsupported types") { wrong.push(asked) }
+    assert std.text.join(wrong, "\n") == ""
+}
+
 test "only the function `join` of `std.text` builds a text" {
     let cases = [
         ("fn main(join: str) -> u64 { join.len() }", false), ("fn join(s: str) -> u64 { s.len() }\nfn main(s: str) -> u64 { join(s) }", false), ("struct S { join: u64 }\nfn main(s: str) -> u64 { let text = S { join: s.len() }; text.join }", false)
@@ -2413,7 +2503,7 @@ test "only the function `join` of `std.text` builds a text" {
 }
 
 test "only programs with lists of texts let a search look at lists" {
-    for case in [("let v: Vec<u64> = [n]\nlet t = \"$$n\"", false), ("let v: Vec<str> = []", true), ("let v = Vec.new<str>()", true), ("let w: Vec<u64> = [n]; let v = w.clone(); v.push(n)", false)] {
+    for case in [("let v: Vec<u64> = [n]\nlet t = \"$$n\"", false), ("let v: Vec<str> = []", true), ("let v = Vec.new<str>()", true), ("let w: Vec<u64> = [n]; let v = w.clone(); v.push(n)", false), ("let m: Map<str, u64> = []", true), ("let m = Map.new<str, u64>()", true)] {
         let (body, expected) = case
         assert lower("fn main(n: u64) {\n$body\n}")?.keeps_texts == expected
     }
@@ -2496,7 +2586,7 @@ test "each further word of a struct and each changed word cost fuel" {
 
 test "structs and changed parameters stay inside of a program" {
     let module = lower("${POINTS}fn taking(p: Point) { }\nfn giving() -> Point { Point { x: 1 } }\nfn changing(mut n: u64) { }\nfn main() { }")?
-    for case in [("taking", "an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum"), ("giving", "an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum"), ("changing", "an entry function cannot have `mut` parameters")] {
+    for case in [("taking", "an entry function cannot take or return an `Option`, a `Vec`, a `Map`, a struct or an enum"), ("giving", "an entry function cannot take or return an `Option`, a `Vec`, a `Map`, a struct or an enum"), ("changing", "an entry function cannot have `mut` parameters")] {
         let (name, expected) = case
         let reason = try { let _ = module.image(name)?; "none" } catch {
             UnknownEntry { .. } => "no function"
@@ -2622,7 +2712,7 @@ test "an enum accepts its last word and variant and refuses the next" {
 test "what Blood allows for enums and the JIT does not is refused with a reason" {
     let wrong: Vec<str> = []
     for case in [
-        ("enum E { A, B(E) }\nfn main() { }", "belongs to itself"), ("enum E { A }\nfn f() fails { E } { }\nfn main() { }", "only a struct can be an error here"), ("enum E { A(Vec<u64>) }\nfn main() { }", "a field cannot be a `[u8]` or a `Vec`")
+        ("enum E { A, B(E) }\nfn main() { }", "belongs to itself"), ("enum E { A }\nfn f() fails { E } { }\nfn main() { }", "only a struct can be an error here"), ("enum E { A(Vec<u64>) }\nfn main() { }", "a field cannot be a `[u8]`, a `Vec` or a `Map`")
         ("enum E { A, B(u64) }\nstruct S { e: E = .B(1) }\nfn main() { }", "only a variant without fields is supported as a default"), ("${ITEMS}fn main(t: Tint) { }\nfn f(o: Option<Tint>) { }", "an `Option` can only hold a u64, u8 or bool")
         ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Count(n); match i { .Count(5) => 1, _ => 2 } }", "expected a name"), ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Count(n); match i { .Count(x) if x > 1 => 1, _ => 2 } }", "an arm cannot have a condition here; write an `if` behind the `=>`")
         ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Both(.Off, .None); match i { .Both(.Off, _) => 1, _ => 2 } }", "expected a name"), ("${ITEMS}fn main(n: u64) -> u64 { let v: Vec<u64> = [n]; match v { _ => 2 } }", "only an `Option`, an enum, a number, a `bool` or a `str` can be matched")
@@ -2641,7 +2731,7 @@ test "what Blood allows for enums and the JIT does not is refused with a reason"
             UnknownEntry { .. } => "no function"
             Unsupported { reason } => reason
         }
-        assert reason == "an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum"
+        assert reason == "an entry function cannot take or return an `Option`, a `Vec`, a `Map`, a struct or an enum"
     }
 }
 
