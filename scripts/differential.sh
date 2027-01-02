@@ -1087,7 +1087,7 @@ check_group() {
     expected=100
   elif [ "$seed" = matches ]; then
     cp "$root"/tests/matches/* "$dir/" || return 1
-    expected=116
+    expected=118
   elif ! "$fuzz" "$seed" "$dir" || [ ! -s "$dir/runs.txt" ]; then
     echo "seed $seed: the generator failed"
     return 1

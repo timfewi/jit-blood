@@ -114,3 +114,5 @@ lists_every_byte 255
 repeats_values_in_an_arm 1
 repeats_values_in_an_arm 2
 repeats_values_in_an_arm 97
+binds_fields_with_capital_letters 1
+binds_fields_with_capital_letters 7

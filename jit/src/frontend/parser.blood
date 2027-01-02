@@ -4008,7 +4008,7 @@ priv fn Parser.join_arms(mut p: Parser, v: Value, slot: u64, setup: u64, arms: A
     if i == 0 {
         p.check_fixed(whole)?
         p.note_move(whole)
-        whole = Value { node: whole.node, ty: whole.ty, from: v.from, loose: p.waits_for_type(whole), bare: whole.bare, borrows: whole.borrows, source: .Branches, origin: whole.origin }
+        whole = Value { node: whole.node, ty: if whole.ty.is_open() { .Choice } else { whole.ty }, from: v.from, loose: p.waits_for_type(whole), bare: whole.bare, borrows: whole.borrows, source: .Branches, origin: whole.origin }
         p.nesting -= 1
     }
     p.nesting += arms.values.len().saturating_sub(2)

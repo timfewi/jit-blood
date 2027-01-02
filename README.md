@@ -169,7 +169,7 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
 - `match` for a `u64`, `u8`, `bool` or `str`. A pattern is a literal, a constant that is no
   text and starts with an uppercase letter or has a dot in its name, several of these as in
   `1 | LIMIT`, or a name or `_` for all other values. The arms have to handle every value, and
-  no arm can repeat what those above it handle
+  each has to handle one that those above it do not
 - For an `Option` `.Some(x)` and `.None`, `x ?? y`, also with `return`, `break` or
   `continue` as `y`, `x is .Some(name)` between the `&&` of an `if` or `while`,
   `let .Some(name) = x else { ... }`, `match` with one arm for each case, `==`, `!=`,

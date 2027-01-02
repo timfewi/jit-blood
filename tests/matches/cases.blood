@@ -397,3 +397,14 @@ pub fn repeats_values_in_an_arm(n: u64) -> u64 {
     let c: u64 = match n == 1 { true | true => 100, false | false => 200 }
     a + b + c
 }
+
+enum Shape { Box { Width: u64, height: u64 }, Dot }
+struct Pair { Left: u64, right: u64 }
+
+pub fn binds_fields_with_capital_letters(n: u64) -> u64 {
+    let Width = n + 1
+    let s: Shape = if n > 1 { .Box { Width, height: 2 } } else { .Dot }
+    let Pair { Left, right } = Pair { Left: n, right: Width }
+    let a: u64 = match s { .Box { Width, height } => 10 * Width + height, .Dot => 5 }
+    a + 100 * (Left + right) + match n { _ => 1000 }
+}

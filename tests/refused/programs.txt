@@ -8469,3 +8469,11 @@ const LIMIT: u64 = 7
 struct Bad { k: u64, m: u64 }
 fn h(n: u64) -> u64 fails { Bad } { if n > 1 { fail Bad { k: n, m: 1 } } else { 1 } }
 fn main(n: u64) -> u64 { h(n) catch { Bad { k: LIMIT, .. } => 5 } }
+=== u64
+let r: u64 = 1
+for i in (match n { _ => 0 })..3 { r += i }
+r
+=== u64
+let r: u64 = 1
+for i in 0..(match n > 1 { true | false => { 3 } }) { r += i }
+r

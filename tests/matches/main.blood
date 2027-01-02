@@ -125,4 +125,6 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 113 { std.sys.Stdio.write_out("${repeats_values_in_an_arm(1)}\n")? }
     if run == 114 { std.sys.Stdio.write_out("${repeats_values_in_an_arm(2)}\n")? }
     if run == 115 { std.sys.Stdio.write_out("${repeats_values_in_an_arm(97)}\n")? }
+    if run == 116 { std.sys.Stdio.write_out("${binds_fields_with_capital_letters(1)}\n")? }
+    if run == 117 { std.sys.Stdio.write_out("${binds_fields_with_capital_letters(7)}\n")? }
 }
