@@ -89,3 +89,6 @@ looked_at 0
 looked_at 1
 looked_at 2
 looked_at 3
+takes_last 3
+competes 0
+competes 1

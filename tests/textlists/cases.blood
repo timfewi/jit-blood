@@ -190,7 +190,13 @@ pub fn takes_last(n: u64) -> str fails { std.NotFound } {
     let v = made(n)
     let last = v.pop()?
     let before = v.pop() catch { std.NotFound { } => "only" }
-    "$last $before ${v.get(n)?}"
+    if v.is_empty() { return "$last $before" }
+    "$last $before ${v.get(n % 4)?}"
+}
+
+pub fn competes(n: u64) -> u64 {
+    let v: Vec<str> = []
+    if v[n].clone() == v[1 / n].clone() { 1 } else { 2 }
 }
 
 pub fn gets(n: u64, i: u64) -> str fails { std.NotFound } {

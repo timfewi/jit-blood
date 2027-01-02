@@ -100,4 +100,7 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 88 { std.sys.Stdio.write_out("${looked_at(1)}\n")? }
     if run == 89 { std.sys.Stdio.write_out("${looked_at(2)}\n")? }
     if run == 90 { std.sys.Stdio.write_out("${looked_at(3)}\n")? }
+    if run == 91 { show(takes_last(3)?)? }
+    if run == 92 { std.sys.Stdio.write_out("${competes(0)}\n")? }
+    if run == 93 { std.sys.Stdio.write_out("${competes(1)}\n")? }
 }

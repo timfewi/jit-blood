@@ -1112,7 +1112,7 @@ check_group() {
     listed=28
   elif [ "$seed" = textlists ]; then
     cp "$root"/tests/textlists/* "$dir/" || return 1
-    expected=91
+    expected=94
   elif [ "$seed" = hosts ]; then
     cp "$root"/tests/hosts/* "$dir/" || return 1
     expected=193

@@ -2152,9 +2152,11 @@ test "lists stay inside of a program" {
         found.push(reason.clone())
     }
     assert found == ["an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum", "an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum"]
-    for name in ["list", "answer"] {
-        let host = HostFunction { name: name.clone(), parameters: if name == "list" { [.ListU64] } else { [] }, result: if name == "list" { .U64 } else { .ListU8 } }
-        assert host_refusal("fn main() { $name() }", [host]).ends_with("needs unsupported types")
+    for ty in [Type.ListU64, .ListU8, .ListBool, .ListText] {
+        for name in ["list", "answer"] {
+            let host = HostFunction { name: name.clone(), parameters: if name == "list" { [ty] } else { [] }, result: if name == "list" { .U64 } else { ty } }
+            assert host_refusal("fn main() { $name() }", [host]).ends_with("needs unsupported types")
+        }
     }
 }
 
