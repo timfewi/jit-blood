@@ -4721,6 +4721,7 @@ priv fn Parser.define(mut p: Parser, index: u64, whole: Option<u64>) fails { Sou
     let arity = p.slots
     p.arity = arity
     let body = p.block()?
+    let _ = p.begin(body.from)
     let node = if body.ty == .Never { body.node } else { p.result_node(body)? }
     if p.program.depths[node] > DEPTH_LIMIT { fail p.error_in(body, "this function has an expression with too many operators") }
     p.check_size()?

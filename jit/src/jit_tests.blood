@@ -110,6 +110,23 @@ test "fuel that only lacks behind the program belongs to no place" {
     }
 }
 
+test "a result belongs to the last expression" {
+    let source = "struct Bad { }\nfn give(n: u64) -> u64 fails { Bad } {\n  if n == 0 { fail Bad { } }\n  n + 1\n}\nfn main(n: u64) -> u64 {\n  let k: u64 = 0\n  for i in 0..3 {\n    k += give(n) ?? 0\n  }\n  k\n}"
+    let found: Vec<str> = []
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(source)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            for fuel in 0..40 {
+                let end = shown(loaded.run([5], "", fuel)?)
+                if !found.contains(end) { found.push(move end) }
+            }
+        }
+    }
+    found.sort()
+    assert std.text.join(found, ", ") == "fuel_exhausted 4:3, fuel_exhausted 8:3, fuel_exhausted 9:10, result"
+}
+
 test "operators trap like the official compiler" {
     provide { std.Unsafe } {
         provide { Memory, Code } {

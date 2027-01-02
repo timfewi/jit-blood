@@ -127,20 +127,20 @@ priv fn node_need(p: Program, node: Node) -> u32 {
     match node {
         .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .Stop(_) | .ArgNil => 0
         .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .CndTerm(e) => p.needs[e]
-        .Host(_, arguments) => 1 + p.needs[arguments]
-        .Bin(_, x, y) | .CndCompare(_, x, y) => std.num.max(p.needs[x], 1 + p.needs[y])
+        .Host(_, arguments) => p.needs[arguments].saturating_add(1)
+        .Bin(_, x, y) | .CndCompare(_, x, y) => std.num.max(p.needs[x], p.needs[y].saturating_add(1))
         .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) => std.num.max(p.needs[x], p.needs[y])
         .Ite(c, x, y) => std.num.max(p.needs[c], std.num.max(p.needs[x], p.needs[y]))
-        .ArgCons(e, rest) => std.num.max(p.needs[e], 1 + p.needs[rest])
+        .ArgCons(e, rest) => std.num.max(p.needs[e], p.needs[rest].saturating_add(1))
     }
 }
 
 priv fn node_depth(p: Program, node: Node) -> u32 {
     match node {
         .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .Stop(_) | .ArgNil => 1
-        .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .Host(_, e) | .CndTerm(e) => 1 + p.depths[e]
-        .Bin(_, x, y) | .CndCompare(_, x, y) | .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) | .ArgCons(x, y) => 1 + std.num.max(p.depths[x], p.depths[y])
-        .Ite(c, x, y) => 1 + std.num.max(p.depths[c], std.num.max(p.depths[x], p.depths[y]))
+        .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .Host(_, e) | .CndTerm(e) => p.depths[e].saturating_add(1)
+        .Bin(_, x, y) | .CndCompare(_, x, y) | .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) | .ArgCons(x, y) => std.num.max(p.depths[x], p.depths[y]).saturating_add(1)
+        .Ite(c, x, y) => std.num.max(p.depths[c], std.num.max(p.depths[x], p.depths[y])).saturating_add(1)
     }
 }
 

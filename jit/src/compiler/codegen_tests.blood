@@ -605,3 +605,15 @@ test "a loop without fuel still runs its check" {
         assert r.bytes <= image.unit * (1 + fuel)
     }
 }
+
+test "depths and needs of a tree end at the largest number" {
+    let p = Program.new([0])
+    let e = p.add(.Lit(1))
+    p.depths[e] = std.u32.MAX
+    p.needs[e] = std.u32.MAX
+    let nodes: Vec<Node> = [.Ret(e), .Host(0, e), .Bin(.Add, e, e), .Ite(e, e, e), .ArgCons(e, e)]
+    for node in nodes {
+        let found = p.add(node)
+        assert p.depths[found] == std.u32.MAX && p.needs[found] == std.u32.MAX
+    }
+}
