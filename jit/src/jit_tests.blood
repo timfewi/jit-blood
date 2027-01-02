@@ -2258,6 +2258,16 @@ test "a list of texts gives, takes and joins them" {
     }
 }
 
+test "a function can change a number 64 variables behind a text in use" {
+    for count in 62..66u64 {
+        let between = std.text.join(["let x$i: u64 = 0" for i in 0..count], "\n")
+        let number = "fn add(s: str, mut c: u64) -> u64 { c += s.len(); c }\nfn main(n: u64) -> u64 {\nlet a = \"q$$n\"\n$between\nlet c = n\nadd(a, mut c) * 100 + c\n}"
+        provide { std.Unsafe } {
+            provide { Memory, Code } { assert outcome(number, [5])? == .Returned(707) }
+        }
+    }
+}
+
 test "only a text of its own gets into a list" {
     let moved = "this text belongs to a variable; write `.clone()` behind it"
     let cases = [
