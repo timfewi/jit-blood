@@ -907,6 +907,20 @@ priv fn host_refusal(source: str, hosts: Vec<HostFunction>) -> str {
     }
 }
 
+test "a list of texts stays inside of a program" {
+    let declared = "fn main(v: [u8]) -> u64 {\nlet w: Vec<str> = [\"a\"]\n"
+    for (source, call) in [("pub fn keep(v: Vec<str>) { }", "keep(w); 1"), ("pub fn give() -> Vec<str> { [\"a\"] }", "give().len()"), ("pub fn grow(mut v: Vec<str>) { v.clear() }", "grow(mut w); 1"), ("pub fn both(k: u64, v: Vec<str>) -> u64 { k }", "both(1, w)")] {
+        let hosts = lower(source)?.host_functions()?
+        assert host_refusal("${declared}$call\n}", hosts).ends_with("needs unsupported types")
+        assert host_refusal("${declared}w.len()\n}", hosts) == "accepted"
+    }
+    for call in ["texts_eq(w, w)", "texts_contains(w, \"a\")", "texts_clone(w)", "text_join(\"a\", \"b\")", "list_get(w, 0)"] {
+        for name in ["std.bytes.$call", "std.text.$call", "std.Vec.$call", "std.$call", call.clone()] {
+            assert refusal("${declared}let x = $name\n1\n}").contains("unknown")
+        }
+    }
+}
+
 test "programs that misuse host functions are refused" {
     assert host_refusal("fn main() -> u64 { ask(1, 2) }", host_functions()) == "accepted"
     assert host_refusal("namespace demo\nfn main() -> u64 { demo.ask(1, 2) }", host_functions()) == "accepted"
@@ -2308,6 +2322,16 @@ test "a text stays in use whatever the number of variables behind its owner is" 
             assert refusal("${start}\"y\", step.next())\n$change\ns.len()\n}") == "accepted"
         }
     }
+}
+
+test "a new list in a later argument keeps the texts of the earlier ones in use" {
+    let start = "struct Word { text: str }\nfn first(a: [u8], tags: Vec<str>) -> [u8] { a }\nfn named(a: [u8], w: Word) -> [u8] { a }\nfn cleared(a: [u8], tags: Vec<str>, mut v: Vec<str>) -> u64 { v.clear(); a.len() }\nfn main() -> u64 {\nlet v: Vec<str> = [\"abc\"]\nlet w: Vec<str> = [\"d\"]\n"
+    for shown in ["first(v[0], [\"tag\"])", "first(v[0], [])", "first(v[0], [\"tag\", w[0].clone()])", "first(first(v[0], [\"a\"]), [\"b\"])", "named(v[0], Word { text: \"tag\" })"] {
+        assert refusal("${start}let x: [u8] = $shown\nv.clear()\nx.len()\n}").contains("cannot change or move while `x` shows its text")
+        assert refusal("${start}let x: [u8] = $shown\nw.clear()\nx.len()\n}") == "accepted"
+    }
+    assert refusal("${start}cleared(v[0], [\"tag\"], mut v)\n}").contains("is passed `mut` while its text is in use")
+    assert refusal("${start}cleared(w[0], [\"tag\"], mut v)\n}") == "accepted"
 }
 
 test "a text is free behind a branch or an operand that does not show it any more" {
