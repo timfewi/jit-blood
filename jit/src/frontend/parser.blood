@@ -4255,10 +4255,9 @@ priv fn Parser.arm_value(mut p: Parser) -> Value fails { SourceError } {
     if p.leaves() { return p.statement()? }
     let lender = p.lender
     p.lender = Lender { }
-    let assigned = p.assignment()?
-    p.lender = lender
-    if assigned is .Some(v) { return v }
-    p.expression(0)?
+    let v = p.assignment()? ?? p.expression(0)?
+    p.lender = if p.has_text(v.ty) { p.lender.joined(lender) } else { lender }
+    v
 }
 
 priv fn Parser.waits_for_type(p: Parser, v: Value) -> bool { v.loose || v.ty.is_open() && !(p.program.nodes[v.node] is .Lit(_)) }

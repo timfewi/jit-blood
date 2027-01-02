@@ -2291,6 +2291,19 @@ test "a text stays in use whatever the number of variables behind its owner is" 
     }
 }
 
+test "a text that one branch shows is free in another one" {
+    let start = "struct Word { text: str }\nfn view(t: str) -> [u8] { t }\nfn Word.next(mut w: Word) -> [u8] { w.text = \"b\"; \"b\" }\nfn after(mut w: Word) -> [u8] { w.next() }\nfn both(a: [u8], b: [u8]) -> u64 { a.len() + b.len() }\nfn main(c: bool) -> u64 {\nlet w = Word { text: \"a\" }\n"
+    for change in ["w.next()", "after(mut w)"] {
+        for (left, right) in [("view(w.text)", change.clone()), ("{ view(w.text) }", "{ $change }")] {
+            let chosen = "match c { true => $left, false => $right }"
+            assert refusal("${start}let s: [u8] = $chosen\ns.len()\n}") == "accepted"
+            assert refusal("${start}let s: [u8] = $chosen\nw.text.clear()\ns.len()\n}").contains("cannot change or move while `s` shows its text")
+            assert refusal("${start}both($chosen, \"a\")\n}") == "accepted"
+            assert refusal("${start}both(w.text, $chosen)\n}") != "accepted"
+        }
+    }
+}
+
 test "a struct of numbers never conflicts with a text" {
     let helpers = "struct Counter { n: u64 }\nfn Counter.show(mut c: Counter) -> str { c.n += 1; \"x\" }\n"
     provide { std.Unsafe } {
