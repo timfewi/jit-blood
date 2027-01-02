@@ -1790,7 +1790,7 @@ access view_escapes | 2:51: this text ends with the block of its `str` variable;
 access view_escapes | 2:71: this text ends with the block of its `str` variable; declare the variable as `[u8]`
 access view_escapes | 4:41: this text ends with the block of its `str` variable; declare the variable as `[u8]`
 access view_escapes | 2:71: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
-access view_escapes | 3:24: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+access view_escapes | 3:41: this text ends with the block of its `str` variable; declare the variable as `[u8]`
 access view_escapes | 4:24: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
 access view_escapes | 6:48: this text comes from a `str` variable or constant; declare it as `[u8]`
 access live_view | 6:21: this text comes from a `str` variable or constant; declare it as `[u8]`
@@ -1809,3 +1809,6 @@ check unsupported_type | 2:7: `Vec` has a meaning of its own
 check unsupported_type | 2:7: `Option` has a meaning of its own
 check unsupported_type | 2:4: `Vec` has a meaning of its own
 check unsupported_type | 2:4: `Option` has a meaning of its own
+access live_view | 5:13: a list cannot move to another place; write `.clone()` behind it
+access live_view | 5:13: a list cannot move to another place; write `.clone()` behind it
+access live_view | 5:13: a list cannot move to another place; write `.clone()` behind it

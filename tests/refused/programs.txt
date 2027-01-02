@@ -8989,7 +8989,7 @@ fn main(s: str, d: [u8], n: u64) -> u64 {
 }
 === file
 fn make(n: u64) -> Vec<str> { let v: Vec<str> = ["m$n"]; v }
-fn f(n: u64) -> [u8] { make(n)[0] }
+fn f(n: u64) -> [u8] { let v = make(n); v[0] }
 fn main(s: str, d: [u8], n: u64) -> u64 {
     f(n).len()
 }
@@ -9182,4 +9182,25 @@ fn Option() -> u64 { 3 }
 fn main(s: str, d: [u8], n: u64) -> u64 {
     let o: Option<u64> = .Some(n)
     o ?? 1
+}
+=== file
+fn main(n: u64) -> u64 {
+    let v: Vec<str> = ["a"]
+    let t: [u8] = v[0]
+    let _ = v
+    t.len()
+}
+=== file
+fn main(n: u64) -> u64 {
+    let v: Vec<str> = ["a"]
+    let t: [u8] = v[0]
+    let _ = if n == 1 { v } else { v.clone() }
+    t.len()
+}
+=== file
+fn main(n: u64) -> u64 {
+    let v: Vec<str> = ["a"]
+    let t: [u8] = v[0]
+    let _ = match n { 1 => v, _ => v.clone() }
+    t.len()
 }

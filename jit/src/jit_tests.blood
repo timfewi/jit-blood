@@ -2266,6 +2266,7 @@ test "only a text of its own gets into a list" {
         ("let x = v[0]", "a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let x: [u8] = ...`"), ("let x: [u8] = v[0]; v.push(\"a\"); x.len()", "`v` cannot change or move while `x` shows its text")
         ("let x: [u8] = v.pop() ?? \"a\"", "Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first"), ("let x = v.pop() ?? \"a\"; let y: [u8] = x", "accepted")
         ("let w: Vec<u64> = [1]; v == w", "expected Vec<str>, found Vec<u64>")
+        ("let _ = v", "a list cannot move to another place; write `.clone()` behind it"), ("let x: [u8] = v[0]; let _ = if n == 1 { v } else { v.clone() }; let _ = x.len()", "a list cannot move to another place; write `.clone()` behind it"), ("let _ = v.clone()", "accepted"), ("let w: Vec<u64> = [1]; let _ = w", "accepted")
         ("let _ = v.clone()[0].len()", "only a list of texts that belongs to a variable has elements; give this one to a variable first"), ("let _ = v.clone().len()", "accepted"), ("let w = v.clone(); let _ = w[0].len()", "accepted"), ("let w: Vec<u64> = [1]; let _ = w.clone()[0]", "accepted")
     ]
     let wrong: Vec<str> = []

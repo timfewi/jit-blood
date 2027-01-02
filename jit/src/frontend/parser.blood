@@ -4305,6 +4305,7 @@ priv fn Parser.let_statement(mut p: Parser) -> Value fails { SourceError } {
         p.check_typed(v)?
         if v.ty == .Mixed || v.ty == .Text && p.lender.level > CONSTANT { fail p.error_in(v, "give the text a type") }
         p.check_fixed(v)?
+        if p.has_text(v.ty) { p.check_fresh(v)? }
         return Value { node: v.node, ty: if v.ty == .Never { .Never } else { .Unit }, from: v.from }
     }
     if p.sees(".") || p.token().kind == .Name && p.is_text(p.after(1), ".") { return p.let_else()? }
