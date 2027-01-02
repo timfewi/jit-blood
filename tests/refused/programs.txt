@@ -9059,3 +9059,29 @@ fn main(s: str, d: [u8], n: u64) -> u64 {
     q.s = v[0]
     q.s.len()
 }
+=== file
+fn same(t: [u8]) -> [u8] { t }
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let k: u64 = 0
+    for b in same(v[0]) { v.clear(); k += b.to_u64() }
+    k
+}
+=== file
+fn same(t: [u8]) -> [u8] { t }
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let k: u64 = 0
+    for b in same(v[0]) { v[0] = "x"; k += b.to_u64() }
+    k
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    match v[0] { x => { v.clear(); x.len() } }
+}
+=== file
+fn main(s: str, d: [u8], n: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    match v[0] { "q" => 1, x => { v.push("c"); x.len() } }
+}

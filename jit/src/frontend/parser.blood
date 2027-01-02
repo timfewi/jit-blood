@@ -2259,7 +2259,7 @@ priv fn Parser.element_assignment(mut p: Parser) -> Option<Value> fails { Source
     }
     if op is .None && !p.is_text(p.tokens[end], "=") { return .None }
     if !p.bindings[b].mutable { fail error_at(p.source, t.from, "`${p.text(t)}` cannot be changed") }
-    if element == .Text && op is .Some(_) { fail p.value_error("a `str` has no operators besides `==` and `!=`") }
+    if element == .Text && op is .Some(_) { fail error_at(p.source, p.tokens[end].from, "a `str` has no operators besides `==` and `!=`") }
     p.at += 2
     let (index, _) = p.waiting_position()?
     p.expect("]")?

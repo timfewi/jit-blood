@@ -109,7 +109,7 @@ pub fn compares(n: u64) -> u64 {
     let a: u64 = if v == w { 1 } else { 0 }
     let b: u64 = if v != made(n) { 10 } else { 0 }
     let c: u64 = if v.contains("1") { 100 } else { 0 }
-    let e: u64 = if v.contains("${n - 1}") || v == [] { 1000 } else { 0 }
+    let e: u64 = if v == [] || v.contains("${n - 1}") { 1000 } else { 0 }
     w[1] = "one"
     a + b + c + e + if v == w { 10_000 } else { 0 }
 }

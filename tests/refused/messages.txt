@@ -1757,7 +1757,7 @@ load syntax_error | 4:48: separate statements with a new line or `;`
 check type_mismatch | 4:19: expected str, found [u8]
 check type_mismatch | 4:22: expected str, found [u8]
 check type_mismatch | 4:12: expected str, found [u8]
-check invalid_operator | 3:32: a `str` has no operators besides `==` and `!=`
+check invalid_operator | 4:10: a `str` has no operators besides `==` and `!=`
 load unbound_name | 4:5: unknown function `join`
 check dot_call | 4:7: unsupported method `.join()` of Vec<str>
 check type_mismatch | 5:22: expected [u8], found str; give the text to a new variable
@@ -1800,3 +1800,7 @@ access view_escapes | 2:37: only `return name` and the last line of a function c
 access moved_read_param | 2:33: only `return name` and the last line of a function can give away the list of a variable, which it has to own; write `.clone()` here
 access live_view | 6:24: `v` cannot change or move while the loop shows its text
 access view_escapes | 6:11: a `str` variable cannot take the text of another one; write `.clone()` behind it
+access live_view | 6:27: `v` cannot change or move while the loop shows its text
+access live_view | 6:27: `v` cannot change or move while the loop shows its text
+access live_view | 4:36: `x` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 4:48: `x` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
