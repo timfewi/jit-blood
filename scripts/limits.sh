@@ -378,7 +378,7 @@ awk 'BEGIN {
 }' >"$work/doubling_enums.blood"
 refuses doubling_enums "$work/doubling_enums.blood:32:40: the program is too large from here on" in_megabytes 384 timeout 20 "$root/build/jit-blood" run "$work/doubling_enums.blood"
 echo 'fn main(n: u64) -> u64 { std.bytes.find_byte("abc", n, 3, 99) }' >"$work/contract.blood"
-certify contract 3 108 7 0 1 accepted 4
+certify contract 3 418 7 0 1 accepted 4
 traps contract_run requires_violation jit run "$work/contract.blood" 4
 
 output_to() {
@@ -429,7 +429,7 @@ repeat body '0123456789abcde ' 65000
 printf 'const TEXT: [u8] = "%s"\n\nfn main(ctx: [u8]) -> u64 { if ctx == TEXT { TEXT.find(0, TEXT.len(), "e 1") } else { 1 } }\n' "$body" >"$work/long_text.blood"
 printf '%s' "$body" >"$work/long_text.txt"
 returns long_text_memory 1040000 in_megabytes 384 jit run "$work/long_text.blood" --context "$work/long_text.txt"
-certify long_text 5 520371 0 1 1 accepted
+certify long_text 5 520665 0 1 1 accepted
 truncate -s 1G "$work/gigabyte.bin"
 echo 'fn main(ctx: [u8]) -> u64 { echo(ctx).len() + echo(ctx).len() }' >"$work/answers.blood"
 cat >"$work/not_copied.blood" <<'EOF'

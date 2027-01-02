@@ -392,24 +392,26 @@ positions, and the library keeps the bytes. The functions of `std.bytes` are wri
 the supported language themselves, in [text.blood](jit/src/frontend/text.blood), and are
 compiled into the programs that use them.
 
-Fuel bounds work, not time. Each call costs one unit, also that of a host function, and so
-does each start of a loop pass, before its condition is checked. A `while` or `for`
-therefore pays once more for the check that ends it, and `while false { }` needs one unit.
-The host's call of the entry function is free. The functions of `std.bytes` and `==` between
-texts cost one to three units for each byte that they look at. Reading a byte of a string
-costs one unit, and so does a byte of an answer, which the runtime delivers like a host
-function. A function returns one machine word. The content of an `Option` result, each word
-of a struct behind the first one, the result of a function that can fail, each field of an
-error and each word of a `mut` parameter that is no list go through the runtime instead. A
-struct has two words for an `Option`, one for any other plain field and at least one. An
-enum has one for its variant and those of its largest one. One way out of a function has at
-most 16 such words: those of the `mut` parameters together with either the fields of the
-error or the words of the result, whose first one only counts if the function can fail.
-Handing one over takes a request, and so does fetching it, which cost one unit each. The
+Fuel bounds work, not time. Each call costs one unit, also that of a host function, and so does
+each start of a loop pass, before its condition is checked. A `while` or `for` therefore pays
+once more for the check that ends it, and `while false { }` needs one unit. The host's call of
+the entry function is free. The functions of `std.bytes` and `==` between texts cost one to
+three units for each byte that they look at. But `count_byte`, `find_byte`, `find` and
+`next_line` look at eight bytes for one unit, apart from up to seven at the end and a place
+where `find` compares the whole text. All this is the price for bytes of the context. Reading a
+byte of a string costs one more unit, and so does a byte of an answer, which the runtime
+delivers like a host function. A function returns one machine word. The content of an `Option`
+result, each word of a struct behind the first one, the result of a function that can fail,
+each field of an error and each word of a `mut` parameter that is no list go through the
+runtime instead. A struct has two words for an `Option`, one for any other plain field and at
+least one. An enum has one for its variant and those of its largest one. One way out of a
+function has at most 16 such words: those of the `mut` parameters together with either the
+fields of the error or the words of the result, whose first one only counts if the function can
+fail. Handing one over takes a request, and so does fetching it, which cost one unit each. The
 caller of an error fetches only the fields that an arm names, and `?` passes an error on
 without requests. The words of a `mut` parameter cost the same whether the function changes
-them or not, also behind an error. The host hands over a result or an error with its answer,
-so only the fetching costs fuel.
+them or not, also behind an error. The host hands over a result or an error with its answer, so
+only the fetching costs fuel.
 
 The runtime also answers everything about a list. Creating one, `push`, `len`, `clear` and
 `truncate` cost one unit, `v[i]` and `v[i] = x` two, one of them for the length, and `v[i] +=
