@@ -3840,6 +3840,7 @@ priv fn Parser.expression(mut p: Parser, minimum: u64) -> Value fails { SourceEr
         p.at += 1
         let before = if o.op is .None { p.trace() } else { [] }
         let lent = if p.has_text(left.ty) { p.lender } else if p.is_late_byte(left) { p.late_lender } else { Lender { } }
+        if !p.has_text(left.ty) { p.lender = lender }
         p.move_text(left)?
         let earlier = p.watch()
         let writes = p.text_writes
@@ -3990,10 +3991,12 @@ priv fn Parser.branch(mut p: Parser) -> Value fails { SourceError } {
     let c = p.condition_header()?
     let before = p.trace()
     before.truncate(scope)
+    let lender = p.lender
     let x = p.block()?
     p.check_leaving(x, scope)?
     p.bindings.truncate(scope)
     let then = p.trace()
+    let lent = std.mem.replace(mut p.lender, lender)
     p.resume(before)
     let y = if p.take("else") {
         if p.sees("if") { p.branch()? } else { p.block()? }
@@ -4001,6 +4004,7 @@ priv fn Parser.branch(mut p: Parser) -> Value fails { SourceError } {
         if x.ty != .Unit && x.ty != .Never { fail p.error_in(x, "an `if` with a value needs an `else`") }
         p.unit()
     }
+    p.lender = p.lender.joined(lent)
     p.join_branches(c, x, y, then)?
 }
 

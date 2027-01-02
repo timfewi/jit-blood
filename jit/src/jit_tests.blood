@@ -2310,6 +2310,20 @@ test "a text stays in use whatever the number of variables behind its owner is" 
     }
 }
 
+test "a text is free behind a branch or an operand that does not show it any more" {
+    let start = "struct Word { text: str }\nfn view(t: str) -> [u8] { t }\nfn first(a: [u8], k: u64) -> [u8] { a }\nfn Word.next(mut w: Word) -> bool { w.text.push(\"!\"); true }\nfn change(mut w: Word) -> bool { w.next() }\nfn main() -> u64 {\nlet w = Word { text: \"x\" }\nlet n: u64 = 3\n"
+    for next in ["w.next()", "change(mut w)", "(n > 1 && w.next())"] {
+        let chosen = "if n > 5 { view(w.text) } else if $next { view(\"a\") } else { view(\"b\") }"
+        assert refusal("${start}let s: [u8] = $chosen\ns.len()\n}") == "accepted"
+        assert refusal("${start}let s: [u8] = $chosen\nw.text.clear()\ns.len()\n}").contains("cannot change or move while `s` shows its text")
+        assert refusal("${start}first(view(w.text), if n > 5 { 1u64 } else if $next { 2u64 } else { 3u64 }).len()\n}") != "accepted"
+        for shown in ["w.text == \"x\"", "view(w.text) != b\"x\"", "view(w.text)[0] == 120u8", "n > 1 && w.text == \"x\""] {
+            assert refusal("${start}if $shown && $next { 1 } else { 2 }\n}") == "accepted"
+            assert refusal("${start}first(view(w.text), if $shown && $next { 1u64 } else { 2u64 }).len()\n}") != "accepted"
+        }
+    }
+}
+
 test "a text that one branch shows is free in another one" {
     let start = "struct Word { text: str }\nfn view(t: str) -> [u8] { t }\nfn Word.next(mut w: Word) -> [u8] { w.text = \"b\"; \"b\" }\nfn after(mut w: Word) -> [u8] { w.next() }\nfn both(a: [u8], b: [u8]) -> u64 { a.len() + b.len() }\nfn main(c: bool) -> u64 {\nlet w = Word { text: \"a\" }\n"
     for change in ["w.next()", "after(mut w)"] {
