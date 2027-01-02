@@ -269,6 +269,23 @@ test "lists keep their texts through every search for unused ones" {
     }
 }
 
+test "a list keeps the answers of the host through every search" {
+    let source = "fn main(n: u64) -> str {\n    let v: Vec<str> = []\n    for i in 0..n { v.push(part(i)) }\n    let last = part(n)\n    v.push(last.clone())\n    std.text.join(v, \",\")\n}"
+    let hosts: Vec<HostFunction> = [HostFunction { name: "part", parameters: [.U64], result: .Text }]
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower_with(source, hosts)?.image("main")?, 20, STACK_LIMIT)?
+            defer release(move loaded)?
+            for pause in [0u64, 1, REGION_PAUSE] {
+                loaded.region_pause = pause
+                let end = loaded.run_with([12], "", FUEL) { request => .Text(std.bytes.of_str("answer ${request.arguments[0]}")) }?
+                assert end.text() == std.bytes.of_str(std.text.join(["answer $i" for i in 0..13], ","))
+                if pause == 0 { assert loaded.regions.len() < 20 }
+            }
+        }
+    }
+}
+
 /// A program that drops the texts of its list once it has more than `keep`.
 const DROPPER: str = """
     fn main(n: u64, keep: u64) -> u64 {
