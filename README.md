@@ -455,8 +455,9 @@ the runtime.
 code bytes, without the work of the host. It is a conservative estimate and returns
 nothing if the budget may not cover the start of a run. One unit has to pay for the longest way
 through a function or one pass of a loop, so a single long one lowers the fuel of the whole
-program. If the program has requests to the host or the runtime, each unit also pays for the
-code on the way there and back. `run` derives its default from a budget of 10^11 bytes.
+program. If there are functions of the host, even unused ones, or requests to the runtime, each
+unit also pays for the code on the way there and back. `run` derives its default from a budget
+of 10^11 bytes.
 
 ## What is proven
 
@@ -562,9 +563,9 @@ deeply is rejected. `run` does not call the checker.
   where the generated code keeps no live data. Below the proven stack region lie 64 KiB
   for such handlers and a guard page.
 - **Time.** The work per fuel unit is bounded by the longest way through a function or one pass
-  of a loop, without the passes of inner loops, and by the way to the host and back in programs
-  with requests. `fuel_for` relies on this argument, which has no machine-checked proof. Random
-  programs test it for each unit. Side channels are not covered.
+  of a loop, without the passes of inner loops, and by the way to the host and back if there
+  is one. `fuel_for` relies on this argument, which has no machine-checked proof. Random programs
+  test it for each unit. Side channels are not covered.
 - **Shadow stacks.** The runtime refuses threads with user-mode shadow stacks, because a
   trap or a request leaves nested calls without returning from them. Indirect branch
   tracking needs no refusal: the runtime enters through small stubs that start with
