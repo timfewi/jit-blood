@@ -279,7 +279,8 @@ either, so write `w => w.clone()`. Only a `[u8]` that shows the text of a parame
 
 A name that starts with a capital letter is a constant in a pattern. The JIT compares a whole
 value with it, as in `match n { LIMIT => 1, _ => 2 }`, but refuses it inside of a pattern, as
-in `.Some(LIMIT)` or `P { a: LIMIT, .. }`.
+in `.Some(LIMIT)` or `P { a: LIMIT, .. }`. A field without a colon, as in `P { LIMIT, .. }`,
+still binds its own name.
 
 A list belongs to one variable. Blood moves it in `let w = v` or `w = v`, which the JIT
 refuses, so write `v.clone()`. A function returns the list of a variable only with
