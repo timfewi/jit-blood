@@ -413,6 +413,8 @@ priv struct Parser {
     /// The lender of the text whose element was read last. That read can wait behind a right
     /// operand, and the text stays in use until then.
     late_lender: Lender
+    /// `Lender.variables` from before the value whose member or element is read now.
+    around: u64
     /// The `str` variables that changed since `Parser.watch`, like `Lender.variables`.
     changed: u64
     /// Where the words `true` and `false` start in `texts` if a string has holes. They have to be
@@ -1351,7 +1353,7 @@ priv fn Parser.arguments(mut p: Parser, params: [Type], receiver: Option<Value>,
         values.push(value)
         if changed.contains(0) {
             passed = variable_bit(p.changed_binding(value)?)
-            p.lender.variables &= ~passed
+            p.lender.variables = p.lender.variables & ~passed | p.around
         }
     }
     let writes = p.text_writes
@@ -2603,6 +2605,7 @@ priv fn Parser.postfix(mut p: Parser) -> Value fails { SourceError } {
     while !p.token().first_on_line && (p.sees(".") || p.sees("[") && (v.ty == .Bytes || v.ty.is_list())) {
         let is_element = p.take("[")
         let is_copy = !is_element && v.ty == .Text && !v.is_new && v.late is .Some(_) && p.is_text(p.after(1), "clone")
+        p.around = lender.variables
         v = if is_element {
             if v.ty.is_list() { p.list_element(v)? } else { p.element(v)? }
         } else {
@@ -5080,6 +5083,7 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         returned: []
         lender: Lender { }
         late_lender: Lender { }
+        around: 0
         changed: 0
         bool_words
         links: []

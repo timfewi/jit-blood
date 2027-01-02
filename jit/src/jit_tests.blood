@@ -2276,6 +2276,20 @@ test "a parameter shows a text of its list without a declared type" {
     assert refusal("fn main() { }\nfn f(mut v: Vec<str>) -> u64 { let x = v[0]; x.len() }").contains("cannot take the text of another one")
 }
 
+test "a text stays in use whatever the number of variables behind its owner is" {
+    let helpers = "struct Step { n: u64 }\nfn Step.next(mut step: Step) -> [u8] { step.n = 0; \"z\" }\nstruct Word { text: str }\nfn first(a: [u8], b: [u8]) -> [u8] { a }\n"
+    for count in [0u64, 1, 62, 63, 64, 126, 127, 128] {
+        let many = ""
+        for i in 0..count { many.push("let x$i: u64 = $i\n") }
+        for owner in [("let v: Vec<str> = [\"x\"]", "v[0]", "v.clear()"), ("let v = Word { text: \"x\" }", "v.text", "v.text = \"y\"")] {
+            let (declared, shown, change) = owner
+            let start = "${helpers}fn main() -> u64 {\n$declared\n${many}let step = Step { n: 1 }\nlet s: [u8] = first("
+            assert refusal("$start$shown, step.next())\n$change\ns.len()\n}") != "accepted"
+            assert refusal("${start}\"y\", step.next())\n$change\ns.len()\n}") == "accepted"
+        }
+    }
+}
+
 test "a loop releases the lists of a function that only joins literals" {
     let words = ["match k { 0 => [\"x\", \"y\"], _ => [\"z\"] }", "if k == 0 { [\"x\"] } else { [\"y\", \"z\"] }", "([\"x\"])", "\n[\"x\"]"]
     provide { std.Unsafe } {
@@ -2425,7 +2439,7 @@ test "a variable that a call changes stays apart from the other arguments" {
         ("let b = (if l.name == \"\" { l.to } else { l.from }) == (if s == \"\" { l.from } else { l.to }); 1", "accepted")
         ("let c = a == (if s == \"\" { a } else { b }); 1", "accepted"), ("let c = m.at == (if s == \"\" { m.at } else { w.at }); 1", "accepted"), ("let c = m.n == (if s == \"\" { m.n } else { w.n }); 1", "accepted")
         ("let c = m.at == (if s == \"\" { m } else { w }).at; 1", "accepted"), ("let c = m.n == (if s == \"\" { m } else { w }).n; 1", "accepted"), ("let c = m == w; 1", "accepted"), ("let c = m == (if s == \"\" { m } else { w }); 1", "moves the struct of a variable")
-        ("sized(l.name, l.rename())", "changes or moves"), ("sized(\"a\", l.rename()) + l.name.len()", "accepted"), ("l.name = s; s.len()", "write `.clone()` behind it"), ("let t = l.name; l.rename()", "write `.clone()` behind it")
+        ("sized(l.name, l.rename())", "is passed `mut` while its text is in use"), ("sized(\"a\", l.rename()) + l.name.len()", "accepted"), ("l.name = s; s.len()", "write `.clone()` behind it"), ("let t = l.name; l.rename()", "write `.clone()` behind it")
         ("both(mut l.to, if s == \"\" { l.to } else { l.from })", "accepted"), ("let c = if s == \"\" { l.to } else { l.from }; c.shift(1)", "which Blood would move")
     ] {
         let (body, expected) = case
