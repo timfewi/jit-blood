@@ -179,6 +179,34 @@ pub const LIBRARY: str = """
         v.truncate(n - 1)
         last
     }
+    fn texts_eq(a: Vec<str>, b: Vec<str>) -> bool {
+        if a.len() != b.len() { return false }
+        for i in 0..a.len() {
+            if a[i] != b[i] { return false }
+        }
+        true
+    }
+    fn texts_contains(v: Vec<str>, x: str) -> bool {
+        for y in v {
+            if y == x { return true }
+        }
+        false
+    }
+    fn texts_clone(v: Vec<str>) -> Vec<str> {
+        let copy: Vec<str> = []
+        for x in v { copy.push(x.clone()) }
+        copy
+    }
+    fn text_join(v: Vec<str>, between: str) -> str {
+        let whole = ""
+        let is_first = true
+        for x in v {
+            if !is_first { whole.push(between) }
+            is_first = false
+            whole.push(x)
+        }
+        whole
+    }
 
     """
 

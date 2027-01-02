@@ -363,3 +363,233 @@ pub fn nested_target_change(a: u64, b: u64) -> u64 {
         l[b + 1]
     l[0] * 100 + l[2]
 }
+
+fn size_with(n: u64, t: str) -> u64 { n + t.len() }
+
+fn sizes(a: str, b: str) -> u64 { a.len() * 10 + b.len() }
+
+fn same_text(t: str) -> str { t.clone() }
+
+pub fn last_element(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    size_with(
+        1,
+        v[i])
+}
+
+pub fn last_in_parentheses(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    size_with(
+        1,
+        (
+            v[i]
+        ))
+}
+
+pub fn call_in_parentheses(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    (
+        size_with(
+            1,
+            v[i])
+    ) + 1
+}
+
+pub fn call_of_a_call(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    sizes(
+        "a",
+        same_text(
+            v[i]))
+}
+
+pub fn first_element(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    sizes(
+        v[i],
+        "a")
+}
+
+pub fn first_in_parentheses(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    sizes(
+        (
+            v[i]
+        ),
+        "a")
+}
+
+pub fn both_elements(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    sizes(
+        v[i],
+        v[i + i])
+}
+
+pub fn last_index(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    size_with(
+        1,
+        v[
+            6 / (3 - i) - 2])
+}
+
+pub fn last_copy(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    size_with(
+        1,
+        v[i].clone())
+}
+
+pub fn searched_element(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if v.contains(
+        v[i]) { 1 } else { 0 }
+}
+
+pub fn number_element(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    std.num.parse_u64(
+        v[i]) ?? 7
+}
+
+pub fn separating_element(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    std.text.join(
+        v,
+        v[i]).len()
+}
+
+pub fn copy_in_parentheses(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let t = (
+        v[i].clone()
+    )
+    t.len()
+}
+
+pub fn compared_copy(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        v[i].clone()
+    ) ==
+        "ab" { 1 } else { 0 }
+}
+
+pub fn compared_copies(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        v[i].clone()
+    ) ==
+        v[3 / (3 - i) - 1].clone() { 1 } else { 0 }
+}
+
+pub fn copied_twice(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let t = (
+        v[i].clone().clone()
+    )
+    t.len()
+}
+
+pub fn copied_from_parentheses(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let t = (
+        (
+            v[i]).clone()
+    )
+    t.len()
+}
+
+fn name_of(n: u64) -> str { "a$n" }
+
+pub fn pushed_element(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let t = ""
+    t.push(
+        v[i])
+    t.len()
+}
+
+pub fn pushed_in_parentheses(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let t = ""
+    t.push(
+        (
+            v[i]
+        ))
+    t.len()
+}
+
+pub fn copied_twice_compared(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        v[i].clone().clone()
+    ) ==
+        name_of(i) { 1 } else { 0 }
+}
+
+pub fn copy_compared(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        v[i].clone()
+    ) ==
+        name_of(i) { 1 } else { 0 }
+}
+
+pub fn inner_copy_compared(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        (
+            v[i].clone()
+        ).clone()
+    ) ==
+        name_of(i) { 1 } else { 0 }
+}
+
+pub fn first_with_a_computed_index(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    sizes(
+        (
+            v[i + 0]
+        ),
+        "a")
+}
+
+pub fn first_with_an_index_below(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    sizes(
+        v[
+            i],
+        "a")
+}
+
+pub fn searched_in_parentheses(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        v[i]
+    ).starts_with("a") { 1 } else { 0 }
+}
+
+pub fn searched_with_a_computed_index(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        v[i + 0]
+    ).starts_with("a") { 1 } else { 0 }
+}
+
+pub fn shown_in_parentheses(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let t = "a${(
+        v[i]
+    )}"
+    t.len()
+}
+
+pub fn shown_with_a_computed_index(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let t = "a${(
+        v[i + 0]
+    )}"
+    t.len()
+}

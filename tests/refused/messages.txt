@@ -1082,7 +1082,7 @@ access moved_read_param | 2:40: only `return name` and the last line of a functi
 access view_escapes | 2:37: only `return name` and the last line of a function can give away the list of a variable, which it has to own; write `.clone()` here
 load syntax_error | 2:23: `v` is declared twice
 load syntax_error | 2:9: `mut` is a keyword or an unsupported construct
-load syntax_error | 2:13: a `Vec` can only hold u64, u8 or bool values
+load syntax_error | 2:13: a `Vec` can only hold u64, u8, bool or str values
 load syntax_error | 2:16: expected `>`
 check type_mismatch | 2:22: expected u8, found u64
 check type_mismatch | 2:22: expected Vec<u64>, found ()
@@ -1424,7 +1424,7 @@ check type_mismatch | 5:9: expected `P`, found an untyped number
 check type_mismatch | 6:23: expected `O`, found `P`
 check unknown_field | 5:16: `P` has no field `c`
 load duplicate_definition | 5:16: `a` appears twice
-access view_escapes | 7:23: the text of a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
+access view_escapes | 7:23: the text of a list, a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
 check type_mismatch | 5:6: unsupported expression
 check dot_call | 5:7: `P` has no method `len`
 check trait_impl | 6:16: only ranges like `a..b`, `[u8]` values and lists can be iterated
@@ -1528,7 +1528,7 @@ access live_view | 17:13: a variable cannot take the texts of another one; write
 access use_after_move | 10:26: this struct belongs to a variable; write `.clone()` behind it or `@derive(Copy)` in front of the struct
 lower ownership | 7:5: `s` cannot change or move while `v` shows its text
 lower ownership | 2:36: a function with this parameter of the type `Opts` cannot return a `[u8]`, because Blood treats the result as a part of it
-access view_escapes | 3:45: the text of a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
+access view_escapes | 3:45: the text of a list, a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
 access moved_read_param | 14:22: a function cannot give away the texts of this struct; write `.clone()` behind it
 access view_escapes | 16:36: a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let u: [u8] = ...`
 check cannot_mutate_immutable_borrow | 16:28: this text cannot change; only a `str` variable with a text of its own can
@@ -1539,7 +1539,7 @@ check unknown_field | 5:23: `S` has no field `Rect.q`
 check unknown_field | 5:21: the variant `Rect` names its fields; write `Rect { ... }`
 load not_built_yet | 5:24: a pattern with `|` cannot bind names
 check unsupported_pattern | 5:33: a pattern in front of `||` cannot bind a name
-access live_view | 6:25: the text of a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
+access live_view | 6:25: the text of a list, a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
 check dot_call | 7:35: this variant has no type here; write the name of its enum in front of the dot
 access ownership | 8:9: this struct belongs to a variable; write `.clone()` behind it or `@derive(Copy)` in front of the struct
 load syntax_error | 5:27: expected `,`, a new line or `}`
@@ -1576,8 +1576,8 @@ access view_escapes | 13:5: this text cannot change; only a `str` variable with 
 load type_argument | 12:19: Blood reads this as type arguments; put the comparisons in parentheses
 check missing_struct_field | 10:1: this `E` misses the field `Num.0`
 load syntax_error | 9:22: expected a name
-access live_view | 13:25: the text of a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
-access ownership | 13:25: the text of a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
+access live_view | 13:25: the text of a list, a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
+access ownership | 13:25: the text of a list, a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it
 load syntax_error | 7:18: a variant with fields needs parentheses here, because the `{` starts the code behind the condition
 load syntax_error | 8:21: the variant `Rect` names its fields; write `Rect { ... }`
 contract invalid_copy | 3:6: a type with a `str` cannot have `@derive(Copy)`
@@ -1712,3 +1712,103 @@ access live_view | 9:5: `v` shows the text of a variable that may have changed o
 access live_view | 7:41: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
 access live_view | 5:52: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
 access live_view | 6:36: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access moved_read_param | 3:29: this text belongs to a variable; write `.clone()` behind it
+access moved_read_param | 3:32: this text belongs to a variable; write `.clone()` behind it
+access moved_read_param | 3:24: this text belongs to a variable; write `.clone()` behind it
+access moved_read_param | 4:12: this text belongs to a variable; write `.clone()` behind it
+access moved_read_param | 4:12: this text belongs to a variable; write `.clone()` behind it
+access use_after_move | 4:29: this text belongs to a variable; write `.clone()` behind it
+access use_after_move | 5:12: this text belongs to a variable; write `.clone()` behind it
+access use_after_move | 5:12: this text belongs to a variable; write `.clone()` behind it
+access use_after_move | 5:12: `push` needs a text of its own; write `.clone()` behind this one
+access use_after_move | 5:28: `push` needs a text of its own; write `.clone()` behind this one
+check convention_mismatch | 4:12: `push` needs a text of its own; write `.clone()` behind this one
+check convention_mismatch | 5:25: `push` needs a text of its own; write `.clone()` behind this one
+check convention_mismatch | 5:12: `push` needs a text of its own; write `.clone()` behind this one
+check convention_mismatch | 5:12: `push` needs a text of its own; write `.clone()` behind this one
+check convention_mismatch | 4:12: `push` needs a text of its own; write `.clone()` behind this one
+check convention_mismatch | 4:12: `push` needs a text of its own; write `.clone()` behind this one
+check convention_mismatch | 5:12: `push` needs a text of its own; write `.clone()` behind this one
+access live_view | 5:5: `v` cannot change or move while `x` shows its text
+access live_view,access view_escapes | 4:12: this text belongs to a variable; write `.clone()` behind it
+access live_view | 6:23: `v` is passed `mut` while its text is in use
+access live_view | 6:24: `v` is passed `mut` while its text is in use
+access live_view | 5:27: `v` is passed `mut` while its text is in use
+access live_view | 5:11: `v` is passed `mut` while its text is in use
+access live_view | 6:11: `v` is passed `mut` while its text is in use
+access live_view | 6:20: `v` is passed `mut` while its text is in use
+access aliased_call_arguments | 5:14: `v` is passed `mut` while its text is in use
+access live_view | 6:5: `v` cannot change or move while `t` shows its text
+access live_view | 5:5: `v` cannot change or move while `t` shows its text
+access live_view | 5:5: `v` cannot change or move while `t` shows its text
+access live_view | 5:13: `v` cannot change or move while `t` shows its text
+access live_view | 2:52: `v` cannot change or move while `t` shows its text
+access live_view | 6:5: `v` cannot change or move while `t` shows its text
+access live_view | 6:5: `v` cannot change or move while `t` shows its text
+check type_mismatch | 4:9: a `str` has no index; pass it on as a `[u8]`
+check type_mismatch | 4:17: a `str` has no index; pass it on as a `[u8]`
+access view_escapes | 4:24: this text belongs to a variable; write `.clone()` behind it
+access view_escapes | 5:20: this text belongs to a variable; write `.clone()` behind it
+access view_escapes | 5:12: this text belongs to a variable; write `.clone()` behind it
+access aliased_loop_source | 4:18: this list cannot be changed
+access aliased_loop_source | 2:38: this list cannot be changed
+check unhandled_failure | 4:12: this call can fail; handle its errors with `?`, `??` or `catch` directly behind it
+load syntax_error | 4:48: separate statements with a new line or `;`
+check type_mismatch | 4:19: expected str, found [u8]
+check type_mismatch | 4:22: expected str, found [u8]
+check type_mismatch | 4:12: expected str, found [u8]
+check invalid_operator | 4:10: a `str` has no operators besides `==` and `!=`
+load unbound_name | 4:5: unknown function `join`
+check dot_call | 4:7: unsupported method `.join()` of Vec<str>
+check type_mismatch | 5:22: expected [u8], found str; give the text to a new variable
+check type_mismatch | 5:21: expected [u8], found str; give the text to a new variable
+check type_mismatch | 5:9: expected [u8], found str; give the text to a new variable
+check cannot_mutate_immutable_borrow | 4:18: this text cannot change; only a `str` variable with a text of its own can
+check type_mismatch | 4:19: only ranges like `a..b`, `[u8]` values and lists can be iterated
+check type_mismatch | 4:19: only ranges like `a..b`, `[u8]` values and lists can be iterated
+access aliased_loop_source | 4:18: `v` cannot be assigned
+access live_view | 4:48: `x` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+check type_mismatch | 4:19: Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first
+check type_mismatch | 5:10: Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first
+check type_mismatch | 4:20: Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first
+check type_mismatch | 4:31: Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first
+check type_mismatch | 4:19: Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first
+check type_mismatch | 4:20: Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first
+check type_mismatch | 4:19: Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first
+check type_mismatch | 4:29: operands differ: str and [u8]
+check type_mismatch | 4:16: operands differ: str and [u8]
+check type_mismatch | 4:13: operands differ: [u8] and str
+check type_mismatch | 4:16: operands differ: str and an array of bytes
+check type_mismatch | 3:24: expected str, found an array of bytes
+check type_mismatch | 4:12: expected str, found an array of bytes
+check type_mismatch | 4:19: expected str, found an array of bytes
+access live_view | 5:32: `c` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+check cannot_mutate_immutable_borrow | 2:48: this list cannot be changed
+access view_escapes | 2:28: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access view_escapes | 2:35: a function cannot give away the text of a parameter or of a variable that shows one; write `.clone()` behind it
+access view_escapes | 2:51: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+access view_escapes | 2:71: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+access view_escapes | 4:41: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+access view_escapes | 2:71: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+access view_escapes | 3:41: this text ends with the block of its `str` variable; declare the variable as `[u8]`
+access view_escapes | 4:24: a function cannot return the text of its `str` variables or constants; declare them as `[u8]`
+access view_escapes | 6:48: this text comes from a `str` variable or constant; declare it as `[u8]`
+access live_view | 6:21: this text comes from a `str` variable or constant; declare it as `[u8]`
+access aliased_call_arguments | 5:18: a list that is passed `mut` cannot be passed a second time
+access aliased_call_arguments | 5:14: a list that is passed `mut` cannot be passed a second time
+access view_escapes | 2:37: only `return name` and the last line of a function can give away the list of a variable, which it has to own; write `.clone()` here
+access moved_read_param | 2:33: only `return name` and the last line of a function can give away the list of a variable, which it has to own; write `.clone()` here
+access live_view | 6:24: `v` cannot change or move while the loop shows its text
+access view_escapes | 6:11: a `str` variable cannot take the text of another one; write `.clone()` behind it
+access live_view | 6:27: `v` cannot change or move while the loop shows its text
+access live_view | 6:27: `v` cannot change or move while the loop shows its text
+access live_view | 4:36: `x` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 4:48: `x` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 72:5: `v` cannot change or move while `t` shows its text
+check unsupported_type | 2:7: `Vec` has a meaning of its own
+check unsupported_type | 2:7: `Option` has a meaning of its own
+check unsupported_type | 2:4: `Vec` has a meaning of its own
+check unsupported_type | 2:4: `Option` has a meaning of its own
+access live_view | 5:13: a list cannot move to another place; write `.clone()` behind it
+access live_view | 5:13: a list cannot move to another place; write `.clone()` behind it
+access live_view | 5:13: a list cannot move to another place; write `.clone()` behind it

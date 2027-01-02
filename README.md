@@ -196,8 +196,10 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
   `get`, `contains`, `truncate`, `clear` and `clone`. Functions take one as `v: Vec<u64>` to
   read it or as `mut v: Vec<u64>` to change the one of the caller, and can return a new one.
   A function that takes a `Vec<u8>` cannot return a `[u8]`, which Blood would treat as a part
-  of that list.
-  Entry functions and functions of the host cannot take or return one
+  of that list. Entry functions and functions of the host cannot take or return one
+- A `Vec<str>` has all of this besides operators in front of `=`. `v[i]` shows a text of the
+  list, also where a `[u8]` is expected, and `v[i].clone()`, `v.get(i)` and `v.pop()` give one
+  of its own. `std.text.join(v, ", ")` puts all of them into one
 - Structs with fields of the types `u64`, `u8`, `bool`, `str`, `Option` and other structs,
   also with defaults like `b: u64 = 1` or `.None`. `P { a: 1, b }`, `P { a: 1, ..p }`,
   `p.a`, `p.a = x`, `p.a += 1`, `let P { a, b: c, .. } = p`, `p.clone()`, `@derive(Copy)`
@@ -231,12 +233,12 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
   `[u8]` where Blood allows that. A function can return a new text as a `str`
 
 There are no arrays, maps, signed or floating-point numbers, effects or imports yet, no
-`Option` or `Vec` of anything but `u64`, `u8` and `bool`, no fields of the types `[u8]` and
-`Vec`, no enums as errors or with values of themselves inside, no conditions behind a
-pattern, no values or further patterns inside of one and no errors with other fields than
-`u64`, `u8` and `bool`. A file with `test` blocks is refused, because the JIT could not
-check them. A carriage return is accepted only in front of a line feed, because Blood ends a
-line, and with it a comment, at any other one as well.
+`Option` of anything but `u64`, `u8` and `bool`, no `Vec` of anything but these and `str`,
+no fields of the types `[u8]` and `Vec`, no enums as errors or with values of themselves
+inside, no conditions behind a pattern, no values or further patterns inside of one and no
+errors with other fields than `u64`, `u8` and `bool`. A file with `test` blocks is refused,
+because the JIT could not check them. A carriage return is accepted only in front of a line
+feed, because Blood ends a line, and with it a comment, at any other one as well.
 
 The JIT refuses some programs with texts that Blood accepts. It asks for a declared type in
 `let s: [u8] = b"ab"`. Blood moves the text of a variable in `let t = s` or `t = s`, which
@@ -296,6 +298,16 @@ refuses, so write `v.clone()`. A function returns the list of a variable only wi
 `return v` or in its last line. A list has no slices and does not pass as a `[u8]` or a
 `[u64]`, and `[1, 2]` without a declared type is refused. While a loop runs over a list,
 nothing can change it.
+
+A list owns its texts. A text that belongs to a variable needs `.clone()` to get into one,
+which copies nothing here. Blood would move some of them, as in `v.push(t)`, `[t]` and `v[0] =
+t`, which the JIT refuses. While a `[u8]` variable shows a text of a list, the list cannot
+change, even if nothing uses the variable afterwards. A text of the list cannot grow in its
+place, as in `v[0].push("x")`. Blood takes no `v.get(i) ?? "a"` or `v.pop() ?? "a"` as a
+`[u8]`, so give that text to a variable first. Only a list that belongs to a variable has
+elements with a text, so `f()[0]` is refused if `f` returns a `Vec<str>`. Write `let x: [u8] =
+v[0]` to only look at the text. Without the type `let x = v[0]` is refused, unless `v` is a
+parameter without `mut`.
 
 Blood reads `v[i]` in front of an arithmetic operator or a comparison first but checks its
 bounds after computing the other operand. If that is an element as well, Blood computes its
@@ -393,7 +405,9 @@ built texts and for a text that the entry function returns, those of each answer
 host, whether it has to copy them or not, those of a `str` answer once more because it
 checks them, and those that it searches for unused texts. A search counts 64 bytes for each
 region and the stack of the program with 128 bytes of registers once, and once more for each
-binary digit of the number of regions, because it looks up each word there.
+binary digit of the number of regions, because it looks up each word there. In a program with a
+`Vec<str>` it looks up each word of the lists as well, which costs the same. Every list counts
+there with the most elements that it has had, even if it lost them, and with 8 words more.
 `Report.fuel_left` and `Request.fuel_left` have both taken off. The generated code does not
 know the second part. So the runtime itself ends a run with the trap `fuel_exhausted` when
 both together exceed the fuel, at the next request or behind the last instruction. A
@@ -517,18 +531,19 @@ calls nest too deeply is rejected. `run` does not call the checker.
   `endbr64` and jump to the proven code, which has no indirect branches.
 
 The order of evaluation is tested as well. Random programs contain operands that trap,
-assign variables, return or leave a loop, and [fixed cases](tests/order/cases.blood) let two
-operands compete. Others cover [texts](tests/texts/cases.blood),
+assign variables, return or leave a loop, and [fixed cases](tests/order/cases.blood) let
+two operands compete. Others cover [texts](tests/texts/cases.blood),
 [numbers](tests/numbers/cases.blood), [options](tests/options/cases.blood),
 [errors](tests/errors/cases.blood), [literals](tests/literals/cases.blood),
-[lists](tests/lists/cases.blood), [failing hosts](tests/hosts/cases.blood), [built
-texts](tests/builds/cases.blood), [structs](tests/structs/cases.blood),
-[enums](tests/enums/cases.blood), [values in patterns](tests/matches/cases.blood) and the
-[lines of traps](tests/places/cases.blood). All of them also call functions of a host file, which the official compiler compiles as a part of
-the program. A second official build traces these calls, and their order and arguments have
-to match the requests of the JIT. The JIT has matched the official compiler in all of them.
-For example, Blood reads a left operand `ctx[i]` after the right operand, which the lowering
-reproduces.
+[lists](tests/lists/cases.blood), [lists of texts](tests/textlists/cases.blood), [failing
+hosts](tests/hosts/cases.blood), [built texts](tests/builds/cases.blood),
+[structs](tests/structs/cases.blood), [enums](tests/enums/cases.blood), [values in
+patterns](tests/matches/cases.blood) and the [lines of traps](tests/places/cases.blood).
+All of them also call functions of a host file, which the official compiler compiles as a
+part of the program. A second official build traces these calls, and their order and
+arguments have to match the requests of the JIT. The JIT has matched the official compiler
+in all of them. For example, Blood reads a left operand `ctx[i]` after the right operand,
+which the lowering reproduces.
 
 ## Layout
 

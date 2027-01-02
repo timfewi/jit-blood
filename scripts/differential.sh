@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Runs random programs and the fixed cases in tests/order, tests/texts, tests/numbers,
 # tests/options, tests/errors, tests/literals, tests/lists, tests/hosts, tests/builds,
-# tests/structs, tests/enums, tests/matches and tests/places through the JIT, the official
-# compiler and the Lean interpreter.
-# The official compiler sees the functions of the host as part of the program and writes a trace of every
-# call to them, which has to match the requests and answers in the certificate, and of the
-# fields if the entry function fails. Every invocation gets its own directory below the work
-# directory and keeps it after a failure.
+# tests/structs, tests/enums, tests/matches, tests/textlists and tests/places through the JIT,
+# the official compiler and the Lean interpreter. The official compiler sees the functions of the
+# host as part of the program and writes a trace of every call to them, which has to match the
+# requests and answers in the certificate, and of the fields if the entry function fails. Every
+# invocation gets its own directory below the work directory and keeps it after a failure.
 # usage: scripts/differential.sh [FIRST_SEED] [GROUPS] [WORK_DIRECTORY]
 set -euo pipefail
 
@@ -535,15 +534,21 @@ fn took(register: u64) -> bool {
     false
 }
 
-fn traced_get<T: Clone + Show>(v: Vec<T>, i: u64) -> T fails { std.NotFound } {
+trait Traced { fn traced_word(traced: Self) -> str }
+impl Traced for u64 { fn traced_word(traced: u64) -> str { "$traced" } }
+impl Traced for u8 { fn traced_word(traced: u8) -> str { "$traced" } }
+impl Traced for bool { fn traced_word(traced: bool) -> str { "$traced" } }
+impl Traced for str { fn traced_word(traced: str) -> str { shown(traced) } }
+
+fn traced_get<T: Clone + Traced>(v: Vec<T>, i: u64) -> T fails { std.NotFound } {
     let traced = v.get_cloned(i) ?? fail std.NotFound {}
-    let _ = dbg("kept 0 $traced")
+    let _ = dbg("kept 0 ${traced.traced_word()}")
     let _ = took(0)
     traced
 }
-fn traced_pop<T: Show>(mut v: Vec<T>) -> T fails { std.NotFound } {
+fn traced_pop<T: Traced>(mut v: Vec<T>) -> T fails { std.NotFound } {
     let traced = v.pop()?
-    let _ = dbg("kept 0 $traced")
+    let _ = dbg("kept 0 ${traced.traced_word()}")
     let _ = took(0)
     traced
 }
@@ -639,7 +644,7 @@ END
         } else print errors != "" ? "?" : ""
         first = errors != "" ? 0 : 1
         count = result == "" ? 0 : flatten(result, "traced", 0)
-        if (result ~ /^Vec</ && errors != "") printf "    let elements = \"\"\n    for x in traced { elements.push(\",%s\") }\n", result ~ /<bool>$/ ? "${if x { 1u64 } else { 0u64 }}" : "$x"
+        if (result ~ /^Vec</ && errors != "") printf "    let elements = \"\"\n    for x in traced { elements.push(\",%s\") }\n", result ~ /<bool>$/ ? "${if x { 1u64 } else { 0u64 }}" : result ~ /<str>$/ ? "${shown(x)}" : "$x"
         shown_count = count
         for (word = first; word < shown_count; word++) kept(word - first, words[word], word - first == 15 ? "also" : "")
         give_changes(shown_count > first ? "also" : "")
@@ -908,7 +913,7 @@ export -f certified_answer
 # has its bytes. So a random program may take equal bytes from another place unnoticed, and fixed
 # cases with a file `places.txt` compare the places with expected ones.
 certified_calls() {
-  local words traced hint word list answers='' read_at='' given='' taken='' last='' previous='' upwards=1 asked='' built='' request='' registers=() raised=() errors=() starts=() sizes=() rooms=() spans=() i
+  local words traced hint word list text answers='' read_at='' given='' taken='' last='' previous='' upwards=1 asked='' built='' request='' registers=() raised=() errors=() starts=() sizes=() rooms=() spans=() i
   mapfile -t raised <"$7" || return 1
   if [ -n "$(tail -c 1 "$1")" ]; then echo "the last line of the certificate is incomplete"; fi
   certified_lists "$1" "$2" >"$1.checked" || return 1
@@ -940,7 +945,14 @@ certified_calls() {
         read -r -a hint <&4 || hint=()
         if [ "${hint[0]:-}" != also ]; then hint[0]=kept; elif [ -z "$last" ] || [ "${words[1]}" != "$((last - 1))" ]; then echo "something runs before the kept word $given of the same function"; fi
         read -r list <&5 || list=none
-        if [[ ${hint[2]:-} == l* ]]; then word=$list; fi
+        if [[ ${hint[2]:-} == l,x* && $list == l,* ]]; then
+          word=l
+          for text in ${list//,/ }; do
+            if [ "$text" != l ]; then word+=,$(certified_text "$text" "$4" "$answers/${spans[*]}" "$5"); fi
+          done
+        elif [[ ${hint[2]:-} == l* ]]; then
+          word=$list
+        fi
         if [[ ${hint[2]:-} == x* ]]; then
           text_place "$word" >>"$1.places"
           word=$(certified_text "$word" "$4" "$answers/${spans[*]}" "$5")
@@ -1098,6 +1110,9 @@ check_group() {
     cp "$root"/tests/lists/* "$dir/" || return 1
     expected=295
     listed=28
+  elif [ "$seed" = textlists ]; then
+    cp "$root"/tests/textlists/* "$dir/" || return 1
+    expected=94
   elif [ "$seed" = hosts ]; then
     cp "$root"/tests/hosts/* "$dir/" || return 1
     expected=193
@@ -1114,7 +1129,7 @@ check_group() {
     expected=100
   elif [ "$seed" = places ]; then
     cp "$root"/tests/places/* "$dir/" || return 1
-    expected=235
+    expected=293
   elif [ "$seed" = matches ]; then
     cp "$root"/tests/matches/* "$dir/" || return 1
     expected=118
@@ -1598,6 +1613,12 @@ END
       if same_places "$place" "$sample.places"; then [ "$place" = "$case" ] || return 1; else [ "$place" != "$case" ] || return 1; fi
     done
   done
+  printf 'ask 9 6\nanswer 0\nask 8 7 0 1\nanswer 0\nask 7 4 0 0\nanswer 0\nask 6 5 0\nanswer 0\n' >"$sample"
+  for case in l,x61 l,x62 l,x61,x61 l; do
+    printf 'kept 0 %s\ntake 0\n' "$case" >"$official"
+    found=$(certified_calls "$sample" 3 "$none" 61 '' "$official" "$none")
+    if [ -z "$found" ] && same_words "$official" "$sample.events"; then [ "$case" = l,x61 ] || return 1; else [ "$case" != l,x61 ] || return 1; fi
+  done
   for ((i = 15; i >= 0; i--)); do echo "kept $i $((i + 60))"; done >"$official"
   for ((i = 15; i >= 0; i--)); do echo "take $i"; done >>"$official"
   printf '%b' "$whole" >"$sample"
@@ -1805,5 +1826,5 @@ if ! check_errors; then
   exit 1
 fi
 
-{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo hosts && echo builds && echo structs && echo enums && echo matches && echo places && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
+{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo textlists && echo hosts && echo builds && echo structs && echo enums && echo matches && echo places && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
 rm -r "$work"

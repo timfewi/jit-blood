@@ -21,6 +21,7 @@ priv enum Kind {
     ListU64
     ListU8
     ListBool
+    ListText
     /// A struct whose values Blood copies out of variables, but moves into fields.
     Pair
     /// A struct that Blood always copies.
@@ -92,6 +93,7 @@ priv fn element(k: Kind) -> Kind {
         .ListU64 => .U64
         .ListU8 => .U8
         .ListBool => .Bool
+        .ListText => .Text
         _ => k
     }
 }
@@ -220,9 +222,10 @@ priv fn Generator.any_kind(mut g: Generator) -> Kind {
 }
 
 priv fn Generator.list_kind(mut g: Generator) -> Kind {
-    match g.pick(4) {
+    match g.pick(5) {
         0 => .ListU8
         1 => .ListBool
+        2 => .ListText
         _ => .ListU64
     }
 }
@@ -255,6 +258,7 @@ priv fn kind_name(k: Kind) -> str {
         .ListU64 => "Vec<u64>"
         .ListU8 => "Vec<u8>"
         .ListBool => "Vec<bool>"
+        .ListText => "Vec<str>"
         .Pair => "Pair"
         .Spot => "Spot"
         .Owner => "Owner"
@@ -275,7 +279,7 @@ priv fn Generator.literal(mut g: Generator, k: Kind) -> str {
         .Bytes | .Shown => if g.chance(50) { "b\"${g.piece()}${g.pieces(3)}\"" } else { g.string() }
         .Text | .Name | .Grown => g.string()
         .MaybeU64 | .MaybeU8 | .MaybeBool => if g.chance(30) { ".None" } else { ".Some(${g.literal(inner(k))})" }
-        .ListU64 | .ListU8 | .ListBool => "[${std.text.join([g.literal(element(k)) for _ in 0..g.pick(4)], ", ")}]"
+        .ListU64 | .ListU8 | .ListBool | .ListText => "[${std.text.join([g.literal(element(k)) for _ in 0..g.pick(4)], ", ")}]"
         .Pair | .Spot | .Owner => "(${kind_name(k)} { ${std.text.join(["$name: ${g.literal(inside)}" for (name, inside) in fields(k)], ", ")} })"
         .Step | .Tint | .Shape | .Mode => {
             let all = cases(k)
@@ -354,7 +358,11 @@ priv fn Generator.made(mut g: Generator, k: Kind, depth: u64) -> str {
     let less = if depth == 0 { 0 } else { depth - 1 }
     g.still += 1
     defer g.still -= 1
-    "made_${kind_name(element(k))}(${g.expression(element(k), less)}, ${g.expression(.U64, less)})"
+    let first = g.other(element(k), less)
+    if k == .ListText { g.calm += 1 }
+    let second = g.expression(.U64, less)
+    if k == .ListText { g.calm -= 1 }
+    "made_${kind_name(element(k))}($first, $second)"
 }
 
 /// A struct in parentheses where it could end a condition. A text cannot leave its variable.
@@ -380,11 +388,11 @@ priv fn Generator.value(mut g: Generator, k: Kind, depth: u64) -> str {
     let all = fields(k)
     let first = g.pick(all.len())
     let parts: Vec<str> = []
-    let base = if g.chance(20) { g.pick(all.len() + 1) } else { all.len() }
+    let base = if depth > 0 && g.chance(20) { g.pick(all.len() + 1) } else { all.len() }
     for i in 0..base {
         let (name, inside) = all[(first + i) % all.len()]
         if (name == "n" || name == "t") && g.chance(20) { continue }
-        let x = if inside == .Grown { g.new_text(less) } else { g.declared(inside, less) }
+        let x = if inside == .Grown { g.apart_text(less) } else { g.declared(inside, less) }
         parts.push("$name: ${if !x.ends_with("]") { x } else if inside == .Bool { "!$x" } else { "$x | 0" }}")
     }
     if base < all.len() { parts.push("..${g.value(k, 0)}") }
@@ -474,7 +482,7 @@ priv fn Generator.source(mut g: Generator, k: Kind, depth: u64) -> str {
     for v in g.variables {
         if v.id == x && (v.shown || g.calm > 0) { return "$x.clone()" }
     }
-    x
+    if k == .Name && x.ends_with("]") { "$x.clone()" } else { x }
 }
 
 /// A question about the variant of an enum. The caller forgets the variables that it binds.
@@ -669,8 +677,8 @@ priv fn Generator.list(mut g: Generator, k: Kind, depth: u64) -> str {
 priv fn Generator.listing(mut g: Generator, k: Kind, depth: u64) -> str {
     let parts: Vec<str> = []
     for _ in 0..g.pick(4) {
-        let x = g.expression(element(k), depth)
-        parts.push(if !x.ends_with("]") { x } else if element(k) == .Bool { "!$x" } else { "$x | 0" })
+        let x = if k == .ListText { g.apart_text(depth) } else { g.expression(element(k), depth) }
+        parts.push(if k == .ListText || !x.ends_with("]") { x } else if element(k) == .Bool { "!$x" } else { "$x | 0" })
     }
     "[${std.text.join(parts, ", ")}]"
 }
@@ -683,31 +691,51 @@ priv fn Generator.index(mut g: Generator, v: str, depth: u64) -> str {
     "($i) % (if $v.is_empty() { 1 } else { $v.len() })"
 }
 
-/// An element of a list with this kind of elements.
-priv fn Generator.item(mut g: Generator, k: Kind, depth: u64) -> str {
-    let kind: Kind = if k == .U8 { .ListU8 } else if k == .Bool { .ListBool } else { .ListU64 }
-    let named = g.variable(kind, true)
-    if named is .Some(id) && g.still == 0 && g.chance(25) { return g.handled("$id.pop()", k, depth) }
-    if g.variable(kind, false) is .Some(id) && g.chance(35) {
-        g.still += 1
-        g.guarded += 1
-        let index = g.expression(.U64, depth)
-        g.guarded -= 1
-        g.still -= 1
-        return g.handled("$id.get(${if g.chance(50) { index } else { "($index) % 4" }})", k, depth)
+/// An element that leaves the list, or a copy of one.
+priv fn Generator.element_taken(mut g: Generator, k: Kind, depth: u64) -> Option<str> {
+    let named = g.variable(k, true)
+    if named is .Some(id) && g.still == 0 && g.chance(25) { return .Some(g.handled("$id.pop()", element(k), depth)) }
+    let .Some(id) = g.variable(k, false) else { return .None }
+    if g.chance(65) { return .None }
+    g.still += 1
+    g.guarded += 1
+    let index = g.expression(.U64, depth)
+    g.guarded -= 1
+    g.still -= 1
+    .Some(g.handled("$id.get(${if g.chance(50) { index } else { "($index) % 4" }})", element(k), depth))
+}
+
+/// A `str` for a place that expects one. Blood takes none out of a list where a `[u8]` fits too.
+priv fn Generator.owned_text(mut g: Generator, depth: u64) -> str {
+    if !g.apart && g.chance(40) {
+        if g.element_taken(.ListText, depth) is .Some(x) { return x }
     }
-    let v = g.list(kind, 0)
+    g.new_text(depth)
+}
+
+/// An element of a list with this kind of elements. The JIT refuses those of a list of texts that
+/// is no variable.
+priv fn Generator.item(mut g: Generator, k: Kind, depth: u64) -> str {
+    let kind: Kind = if k == .U8 { .ListU8 } else if k == .Bool { .ListBool } else if k == .Text { .ListText } else { .ListU64 }
+    if k != .Text {
+        if g.element_taken(kind, depth) is .Some(x) { return x }
+    }
+    let v = if k == .Text { g.variable(kind, false) ?? "" } else { g.list(kind, 0) }
+    if v.is_empty() {
+        let made = g.made(kind, 0)
+        return "\"$${$made.len()}\""
+    }
     g.still += 1
     defer g.still -= 1
-    let item = "$v[${g.index(v, depth)}]"
-    if g.chance(50) { "(if $v.is_empty() { ${g.expression(k, depth)} } else { $item })" } else { item }
+    let item = "$v[${g.index(v, depth)}]${if k == .Text { ".clone()" } else { "" }}"
+    if g.chance(50) { "(if $v.is_empty() { ${g.other(k, depth)} } else { $item })" } else { item }
 }
 
 /// The value of a call that can fail with `std.NotFound`.
 priv fn Generator.handled(mut g: Generator, call: str, k: Kind, depth: u64) -> str {
     let raises: Vec<u64> = [2]
     if g.chance(30) && g.passes(raises) { return "$call?" }
-    if g.chance(60) { return "($call ?? ${if g.chance(20) { g.leave(depth) } else { g.expression(k, depth) }})" }
+    if g.chance(60) { return "($call ?? ${if g.chance(20) { g.leave(depth) } else { g.other(k, depth) }})" }
     "($call catch { ${g.arms(raises, k, depth)} })"
 }
 
@@ -719,7 +747,7 @@ priv fn Generator.membership(mut g: Generator, depth: u64) -> str {
     defer g.still -= 1
     match g.pick(4) {
         0 => "$v.is_empty()"
-        1 => "$v.contains(${g.expression(element(k), depth - 1)})"
+        1 => "$v.contains(${if k == .ListText { g.name(depth - 1) } else { g.expression(element(k), depth - 1) }})"
         _ => "($v ${if g.chance(60) { "==" } else { "!=" }} ${if g.chance(70) { g.list(k, depth - 1) } else { g.literal(k) }})"
     }
 }
@@ -805,24 +833,37 @@ priv fn Generator.change(mut g: Generator) {
             g.still += 1
             let index = g.index("$id", 1)
             g.still -= 1
-            let value = g.expression(item, 2)
+            let value = if item == .Text { g.owned_text(2) } else { g.expression(item, 2) }
             g.line("if !$id.is_empty() { $id[$index] = $value }")
         }
         4 => {
             g.still += 1
             let index = g.index("$id", 1)
-            let value = g.expression(item, 1)
+            let value = g.other(item, 1)
             g.still -= 1
             let op = ["|=", "&=", "^=", "/=", "+="][g.pick(5)]
-            g.line(if item == .Bool { "$id[$index] = $value" } else if op == "/=" { "$id[$index] /= $value | 1" } else { "$id[$index] $op $value" })
+            g.line(if item == .Bool || item == .Text { "$id[$index] = $value" } else if op == "/=" { "$id[$index] /= $value | 1" } else { "$id[$index] $op $value" })
         }
         _ => {
             g.still += 1
-            let value = g.expression(item, 2)
+            let value = if item == .Text { g.owned_text(2) } else { g.expression(item, 2) }
             g.still -= 1
-            g.line("$id.push($value)")
+            g.line("$id.push(${if item == .Text && value.contains("NAME") { g.literal(.Text) } else { value }})")
         }
     }
+    if k == .ListText { g.line(shortened(id)) }
+}
+
+/// Keeps a list of texts from growing without a limit in a loop, also one of empty texts.
+priv fn shortened(id: str) -> str { "if $id.len() > 9 || std.text.join($id, \"\").len() > 90 { $id.clear() }" }
+
+/// An element of a list of texts that is only read.
+priv fn Generator.word(mut g: Generator, depth: u64) -> Option<str> {
+    let .Some(v) = g.variable(.ListText, false) else { return .None }
+    g.still += 1
+    defer g.still -= 1
+    let index = g.index(v, depth)
+    .Some("$v[$index]")
 }
 
 /// Takes the value out of an `Option`, or uses another one.
@@ -951,6 +992,9 @@ priv fn Generator.name(mut g: Generator, depth: u64) -> str {
         defer g.calm -= 1
         return g.new_text(std.num.min(depth, 1))
     }
+    if g.chance(20) {
+        if g.word(std.num.min(depth, 1)) is .Some(text) { return text }
+    }
     if g.variable(if g.chance(50) { .Name } else { .Grown }, false) is .Some(id) { "$id" } else { g.leaf(.Text) }
 }
 
@@ -986,6 +1030,8 @@ priv fn Generator.shown(mut g: Generator, depth: u64) -> str {
 
 /// A `str` that is no variable.
 priv fn Generator.new_text(mut g: Generator, depth: u64) -> str {
+    if !g.apart && depth > 0 && g.chance(15) { return g.item(.Text, depth - 1) }
+    if !g.apart && depth > 0 && g.chance(5) { return "std.text.join(${g.list(.ListText, depth - 1)}, ${g.literal(.Text)})" }
     let form = g.pick(10)
     if form < 4 && depth > 0 { return g.shown(depth) }
     if form < 6 && depth > 0 {
@@ -995,6 +1041,13 @@ priv fn Generator.new_text(mut g: Generator, depth: u64) -> str {
         if g.variable([Kind.Text, .Name, .Grown][g.pick(3)], false) is .Some(id) { return "$id.clone()" }
     }
     if g.apart || g.chance(70) { g.literal(.Text) } else { "NAME" }
+}
+
+/// A `str` in front of other values that is no plain element, because Blood checks the bounds of
+/// one behind them.
+priv fn Generator.apart_text(mut g: Generator, depth: u64) -> str {
+    let text = g.new_text(depth)
+    if text.ends_with("].clone()") { g.literal(.Text) } else { text }
 }
 
 /// A `str` as an argument.
@@ -1052,12 +1105,13 @@ priv fn Generator.grow(mut g: Generator) {
                 return
             }
         }
-        let value = g.new_text(2)
         if g.chance(20) {
+            let text = g.new_text(2)
             let shown = g.bind(.Shown, false)
-            g.line("let $shown: [u8] = $value")
+            g.line("let $shown: [u8] = $text")
             return
         }
+        let value = g.owned_text(2)
         let id = g.bind(.Grown, true)
         g.line("let $id = $value")
         if g.chance(15) {
@@ -1226,10 +1280,12 @@ priv fn Generator.arguments(mut g: Generator, index: u64, passed: Vec<str>, dept
     parts
 }
 
-/// Whether the function has a `mut` parameter besides lists.
+/// Whether the function has a `mut` parameter that no other argument may read, so not only lists
+/// of numbers.
 priv fn Generator.changes_words(g: Generator, index: u64) -> bool {
     for i in g.callables[index].changes {
-        if !is_list(g.callables[index].params[i]) { return true }
+        let k = g.callables[index].params[i]
+        if !is_list(k) || k == .ListText { return true }
     }
     false
 }
@@ -1402,7 +1458,12 @@ priv fn Generator.arithmetic(mut g: Generator, k: Kind, depth: u64) -> str {
 }
 
 priv fn Generator.comparison(mut g: Generator, depth: u64) -> str {
-    if g.chance(5) { return "(${g.name(depth - 1)} ${if g.chance(50) { "==" } else { "!=" }} ${g.name(depth - 1)})" }
+    if g.chance(7) {
+        let x = g.name(depth - 1)
+        g.still += 1
+        defer g.still -= 1
+        return "($x ${if g.chance(50) { "==" } else { "!=" }} ${g.name(depth - 1)})"
+    }
     let k = g.kind()
     if k == .Bytes && g.chance(50) {
         let text = "b\"${g.piece()}${g.pieces(2)}\""
@@ -1444,7 +1505,7 @@ priv fn Generator.effect(mut g: Generator, k: Kind, depth: u64) -> str {
     let copies = g.copies
     let value = if is_option(other) || is_list(other) { g.declared(other, depth - 1) } else { g.expression(other, depth - 1) }
     g.copies = copies
-    let bounded = if other == .Owner { "if $id.s.len() > 60 { $id.s.clear() }; " } else { "" }
+    let bounded = if other == .Owner { "if $id.s.len() > 60 { $id.s.clear() }; " } else if other == .ListText { "${shortened(id)}; " } else { "" }
     "(if $c { $id = $value; $bounded$y } else { ${g.expression(k, depth - 1)} })"
 }
 
@@ -1546,13 +1607,16 @@ priv fn Generator.form(mut g: Generator, k: Kind, depth: u64) -> str {
             if g.chance(15) { return "(${g.expression(.U8, depth - 1)}).to_u64()" }
             if g.chance(12) { return g.search(depth) }
             if g.chance(8) { return "${g.expression(.Bytes, depth - 1)}.len()" }
+            if !g.apart && g.chance(4) {
+                if g.word(depth - 1) is .Some(text) { return "$text.len()" }
+            }
             if !g.apart && g.chance(5) { return g.parsed(depth) }
             g.arithmetic(k, depth)
         }
         .Bytes | .Shown => g.bytes(depth)
         .Text | .Name | .Grown => g.leaf(k)
         .MaybeU64 | .MaybeU8 | .MaybeBool => g.option(k, depth)
-        .ListU64 | .ListU8 | .ListBool => g.made(k, depth)
+        .ListU64 | .ListU8 | .ListBool | .ListText => g.made(k, depth)
         .Pair | .Spot | .Owner | .Step | .Tint | .Shape | .Mode => g.value(k, depth)
     }
 }
@@ -1604,6 +1668,7 @@ priv fn Generator.assign(mut g: Generator) {
     if is_option(k) || is_list(k) || is_value(k) {
         g.owned = true
         g.line("$id = ${g.declared(k, 2)}")
+        if k == .ListText { g.line(shortened(id)) }
         if k == .Owner { g.line("if $id.s.len() > ${40 + g.pick(60)} { $id.s.clear() }") }
         g.owned = false
         return
@@ -1649,7 +1714,7 @@ priv fn Generator.each(mut g: Generator) {
     if locked < g.variables.len() { g.variables[locked].mutable = false }
     g.depth += 1
     let scope = g.variables.len()
-    let x = g.bind(element(k), false)
+    let x = g.bind(if k == .ListText { .Name } else { element(k) }, false)
     g.line("for $x in $v {")
     g.body(1 + g.pick(3))
     g.line("}")
@@ -1885,7 +1950,7 @@ priv fn Generator.function(mut g: Generator, name: str, texts: u64, runs: bool) 
         if !g.apart && params[i] == .Text && g.chance(30) { params[i] = .Grown }
     }
     g.result = if g.apart || runs { g.kind() } else { g.any_kind() }
-    if params.contains(.ListU8) {
+    if params.contains(.ListU8) || params.contains(.ListText) {
         while g.result == .Bytes { g.result = g.any_kind() }
     }
     g.raises.clear()
@@ -2048,6 +2113,7 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std
     g.line("const WORD: u64 = $word\nconst BYTE: u8 = $byte\nconst FLAG: bool = $flag\nconst NAME: str = $name\nconst BYTES: [u8] = $bytes\n")
     for name in ["u64", "u8", "bool"] { g.line("fn maybe_$name(x: $name, c: bool) -> Option<$name> { if c { .Some(x) } else { .None } }\n") }
     for name in ["u64", "u8", "bool"] { g.line("fn made_$name(x: $name, n: u64) -> Vec<$name> {\n    let v: Vec<$name> = [x]\n    for _ in 0..n % 3 { v.push(x) }\n    if n % 16 == 3 { v.clear() }\n    v\n}\n") }
+    g.line("fn made_str(x: str, n: u64) -> Vec<str> {\n    let v: Vec<str> = [x.clone()]\n    for i in 0..n % 3 { v.push(\"${"$"}i\") }\n    if n % 16 == 3 { v.clear() }\n    v\n}\n")
     for error in 0..STRUCTS.len() {
         if !shared[error] { g.line(STRUCTS[error]) }
     }

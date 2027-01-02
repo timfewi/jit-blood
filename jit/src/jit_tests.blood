@@ -907,6 +907,20 @@ priv fn host_refusal(source: str, hosts: Vec<HostFunction>) -> str {
     }
 }
 
+test "a list of texts stays inside of a program" {
+    let declared = "fn main(v: [u8]) -> u64 {\nlet w: Vec<str> = [\"a\"]\n"
+    for (source, call) in [("pub fn keep(v: Vec<str>) { }", "keep(w); 1"), ("pub fn give() -> Vec<str> { [\"a\"] }", "give().len()"), ("pub fn grow(mut v: Vec<str>) { v.clear() }", "grow(mut w); 1"), ("pub fn both(k: u64, v: Vec<str>) -> u64 { k }", "both(1, w)")] {
+        let hosts = lower(source)?.host_functions()?
+        assert host_refusal("${declared}$call\n}", hosts).ends_with("needs unsupported types")
+        assert host_refusal("${declared}w.len()\n}", hosts) == "accepted"
+    }
+    for call in ["texts_eq(w, w)", "texts_contains(w, \"a\")", "texts_clone(w)", "text_join(\"a\", \"b\")", "list_get(w, 0)"] {
+        for name in ["std.bytes.$call", "std.text.$call", "std.Vec.$call", "std.$call", call.clone()] {
+            assert refusal("${declared}let x = $name\n1\n}").contains("unknown")
+        }
+    }
+}
+
 test "programs that misuse host functions are refused" {
     assert host_refusal("fn main() -> u64 { ask(1, 2) }", host_functions()) == "accepted"
     assert host_refusal("namespace demo\nfn main() -> u64 { demo.ask(1, 2) }", host_functions()) == "accepted"
@@ -928,6 +942,7 @@ test "programs that misuse host functions are refused" {
         assert host_refusal("fn main() { }", hosts) == "1:1 the name of a host function is not a plain identifier"
     }
     assert host_refusal("fn main() { }", odd) == "1:1 two functions of the host have the same name"
+    assert host_refusal("fn main() { }", [HostFunction { name: "Vec", parameters: [], result: .Unit }]) == "1:1 a host function cannot have the name of the type `Vec`"
 }
 
 test "methods of a host stay there" {
@@ -1944,6 +1959,13 @@ test "empty texts at the end of a region belong to no other one" {
     }
 }
 
+test "a text of a list that a function passes on comes from its parameter" {
+    let lists = lower("fn read(mut v: Vec<str>) -> [u8] { v[0] }\nfn pass(mut v: Vec<str>) -> [u8] { read(mut v) }\nfn choose(mut v: Vec<str>, other: [u8], flag: bool) -> [u8] { if flag { read(mut v) } else { other } }")?.host_functions()?
+    assert lists[0].lends == [0]
+    assert lists[1].lends == [0]
+    assert lists[2].lends == [0, 1]
+}
+
 test "answers of the host can only be empty as well" {
     let host = "fn echo(a: u64, x: [u8], y: str) -> [u8] { if a > 1 { echo(1, x, \"\") } else { x } }\nfn either(x: [u8], y: str) -> [u8] { if x.is_empty() { y } else { x[1..] } }\nfn own(x: [u8]) -> [u8] { if x.is_empty() { \"own\" } else { x } }"
     let hosts = lower(host)?.host_functions()?
@@ -2152,9 +2174,11 @@ test "lists stay inside of a program" {
         found.push(reason.clone())
     }
     assert found == ["an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum", "an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum"]
-    for name in ["list", "answer"] {
-        let host = HostFunction { name: name.clone(), parameters: if name == "list" { [.ListU64] } else { [] }, result: if name == "list" { .U64 } else { .ListU8 } }
-        assert host_refusal("fn main() { $name() }", [host]).ends_with("needs unsupported types")
+    for ty in [Type.ListU64, .ListU8, .ListBool, .ListText] {
+        for name in ["list", "answer"] {
+            let host = HostFunction { name: name.clone(), parameters: if name == "list" { [ty] } else { [] }, result: if name == "list" { .U64 } else { ty } }
+            assert host_refusal("fn main() { $name() }", [host]).ends_with("needs unsupported types")
+        }
     }
 }
 
@@ -2231,6 +2255,170 @@ test "an assignment of a list frees the elements before" {
     }
 }
 
+test "a list of texts gives, takes and joins them" {
+    let cases = [
+        ("let v: Vec<str> = [\"a\", \"b$$n\"]\nv.push(\"c\")\nstd.text.join(v, \"-\")", "a-b3-c"), ("let v: Vec<str> = []\nv.push(\"c\")\nv[0] = \"$${v[0]}$${v.len()}\"\nv[0].clone()", "c1")
+        ("let v: Vec<str> = [\"a\", \"bc\"]\nlet x = v.pop() ?? \"none\"\nx.push(v.get(4) ?? \"!\")\n\"$$x$${v.len()}\"", "bc!1"), ("let v = Vec.new<str>()\nv.pop() ?? \"none\"", "none")
+        ("let v: Vec<str> = [\"a\", \"bc\"]\nlet w = v.clone()\nw[0] = \"q\"\n\"$${v == w},$${v.contains(\"a\")},$${w.contains(\"a\")},$${v[1] == w[1]}\"", "false,true,false,true")
+        ("let v: Vec<str> = [\"a\", \"bc\"]\nlet out = \"\"\nfor x in v { out.push(x); out.push_u64(x.len()) }\nv.clear()\nout.push(std.text.join(v, \",\"))\nout", "a1bc2")
+    ]
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in cases {
+                let (body, expected) = case
+                assert text_outcome("fn main() -> str {\nlet n: u64 = 3\n$body\n}", "")? == expected
+            }
+        }
+    }
+}
+
+test "a function can change a number 64 variables behind a text in use" {
+    for count in 62..66u64 {
+        let between = std.text.join(["let x$i: u64 = 0" for i in 0..count], "\n")
+        let number = "fn add(s: str, mut c: u64) -> u64 { c += s.len(); c }\nfn main(n: u64) -> u64 {\nlet a = \"q$$n\"\n$between\nlet c = n\nadd(a, mut c) * 100 + c\n}"
+        provide { std.Unsafe } {
+            provide { Memory, Code } { assert outcome(number, [5])? == .Returned(707) }
+        }
+    }
+}
+
+test "only a text of its own gets into a list" {
+    let moved = "this text belongs to a variable; write `.clone()` behind it"
+    let cases = [
+        ("v.push(t)", "`push` needs a text of its own; write `.clone()` behind this one"), ("v[0] = t", moved.clone()), ("v = [t]", moved.clone()), ("v.push(t.clone())", "accepted"), ("v.push(\"$$t.\")", "accepted")
+        ("v[0].push(\"x\")", "this text cannot change; only a `str` variable with a text of its own can"), ("v[0] += \"x\"", "a `str` has no operators besides `==` and `!=`"), ("v.push(1)", "expected str, found an untyped number")
+        ("let x = v[0]", "a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let x: [u8] = ...`"), ("let x: [u8] = v[0]; v.push(\"a\"); x.len()", "`v` cannot change or move while `x` shows its text")
+        ("let x: [u8] = v.pop() ?? \"a\"", "Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first"), ("let x = v.pop() ?? \"a\"; let y: [u8] = x", "accepted")
+        ("let w: Vec<u64> = [1]; v == w", "expected Vec<str>, found Vec<u64>")
+        ("let _ = v", "a list cannot move to another place; write `.clone()` behind it"), ("let x: [u8] = v[0]; let _ = if n == 1 { v } else { v.clone() }; let _ = x.len()", "a list cannot move to another place; write `.clone()` behind it"), ("let _ = v.clone()", "accepted"), ("let w: Vec<u64> = [1]; let _ = w", "accepted")
+        ("let _ = v.clone()[0].len()", "only a list of texts that belongs to a variable has elements; give this one to a variable first"), ("let _ = v.clone().len()", "accepted"), ("let w = v.clone(); let _ = w[0].len()", "accepted"), ("let w: Vec<u64> = [1]; let _ = w.clone()[0]", "accepted")
+    ]
+    let wrong: Vec<str> = []
+    for case in cases {
+        let (body, expected) = case
+        let found = refusal("fn main(n: u64) {\nlet t = \"$$n\"\nlet v: Vec<str> = [\"a\"]\n$body\n}")
+        if !found.ends_with(expected) { wrong.push("$body: $found") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "a parameter shows a text of its list without a declared type" {
+    for case in [("x.len()", "accepted"), ("let y: [u8] = x; y.len()", "accepted"), ("x.push(\"b\"); 1", "only a `str` variable with a text of its own can"), ("let w: Vec<str> = [x]; w.len()", "write `.clone()` behind it"), ("v.push(\"b\"); 1", "this list cannot be changed")] {
+        let (body, expected) = case
+        assert refusal("fn main() { }\nfn f(v: Vec<str>) -> u64 { let x = v[0]; $body }").ends_with(expected)
+    }
+    assert refusal("fn main() { }\nfn f(mut v: Vec<str>) -> u64 { let x = v[0]; x.len() }").contains("cannot take the text of another one")
+}
+
+test "a text stays in use whatever the number of variables behind its owner is" {
+    let helpers = "struct Step { n: u64 }\nfn Step.next(mut step: Step) -> [u8] { step.n = 0; \"z\" }\nstruct Word { text: str }\nfn first(a: [u8], b: [u8]) -> [u8] { a }\n"
+    for count in [0u64, 1, 62, 63, 64, 126, 127, 128] {
+        let many = ""
+        for i in 0..count { many.push("let x$i: u64 = $i\n") }
+        for owner in [("let v: Vec<str> = [\"x\"]", "v[0]", "v.clear()"), ("let v = Word { text: \"x\" }", "v.text", "v.text = \"y\"")] {
+            let (declared, shown, change) = owner
+            let start = "${helpers}fn main() -> u64 {\n$declared\n${many}let step = Step { n: 1 }\nlet s: [u8] = first("
+            assert refusal("$start$shown, step.next())\n$change\ns.len()\n}") != "accepted"
+            assert refusal("${start}\"y\", step.next())\n$change\ns.len()\n}") == "accepted"
+        }
+    }
+}
+
+test "a new list in a later argument keeps the texts of the earlier ones in use" {
+    let start = "struct Word { text: str }\nfn first(a: [u8], tags: Vec<str>) -> [u8] { a }\nfn named(a: [u8], w: Word) -> [u8] { a }\nfn cleared(a: [u8], tags: Vec<str>, mut v: Vec<str>) -> u64 { v.clear(); a.len() }\nfn main() -> u64 {\nlet v: Vec<str> = [\"abc\"]\nlet w: Vec<str> = [\"d\"]\n"
+    for shown in ["first(v[0], [\"tag\"])", "first(v[0], [])", "first(v[0], [\"tag\", w[0].clone()])", "first(first(v[0], [\"a\"]), [\"b\"])", "named(v[0], Word { text: \"tag\" })"] {
+        assert refusal("${start}let x: [u8] = $shown\nv.clear()\nx.len()\n}").contains("cannot change or move while `x` shows its text")
+        assert refusal("${start}let x: [u8] = $shown\nw.clear()\nx.len()\n}") == "accepted"
+    }
+    assert refusal("${start}cleared(v[0], [\"tag\"], mut v)\n}").contains("is passed `mut` while its text is in use")
+    assert refusal("${start}cleared(w[0], [\"tag\"], mut v)\n}") == "accepted"
+}
+
+test "a text is free behind a branch or an operand that does not show it any more" {
+    let start = "struct Word { text: str }\nfn view(t: str) -> [u8] { t }\nfn first(a: [u8], k: u64) -> [u8] { a }\nfn Word.next(mut w: Word) -> bool { w.text.push(\"!\"); true }\nfn change(mut w: Word) -> bool { w.next() }\nfn main() -> u64 {\nlet w = Word { text: \"x\" }\nlet n: u64 = 3\n"
+    for next in ["w.next()", "change(mut w)", "(n > 1 && w.next())"] {
+        let chosen = "if n > 5 { view(w.text) } else if $next { view(\"a\") } else { view(\"b\") }"
+        assert refusal("${start}let s: [u8] = $chosen\ns.len()\n}") == "accepted"
+        assert refusal("${start}let s: [u8] = $chosen\nw.text.clear()\ns.len()\n}").contains("cannot change or move while `s` shows its text")
+        assert refusal("${start}first(view(w.text), if n > 5 { 1u64 } else if $next { 2u64 } else { 3u64 }).len()\n}") != "accepted"
+        for shown in ["w.text == \"x\"", "view(w.text) != b\"x\"", "view(w.text)[0] == 120u8", "n > 1 && w.text == \"x\""] {
+            assert refusal("${start}if $shown && $next { 1 } else { 2 }\n}") == "accepted"
+            assert refusal("${start}first(view(w.text), if $shown && $next { 1u64 } else { 2u64 }).len()\n}") != "accepted"
+        }
+    }
+}
+
+test "a text that one branch shows is free in another one" {
+    let start = "struct Word { text: str }\nfn view(t: str) -> [u8] { t }\nfn Word.next(mut w: Word) -> [u8] { w.text = \"b\"; \"b\" }\nfn after(mut w: Word) -> [u8] { w.next() }\nfn both(a: [u8], b: [u8]) -> u64 { a.len() + b.len() }\nfn main(c: bool) -> u64 {\nlet w = Word { text: \"a\" }\n"
+    for change in ["w.next()", "after(mut w)"] {
+        for (left, right) in [("view(w.text)", change.clone()), ("{ view(w.text) }", "{ $change }")] {
+            let chosen = "match c { true => $left, false => $right }"
+            assert refusal("${start}let s: [u8] = $chosen\ns.len()\n}") == "accepted"
+            assert refusal("${start}let s: [u8] = $chosen\nw.text.clear()\ns.len()\n}").contains("cannot change or move while `s` shows its text")
+            assert refusal("${start}both($chosen, \"a\")\n}") == "accepted"
+            assert refusal("${start}both(w.text, $chosen)\n}") != "accepted"
+        }
+    }
+}
+
+test "a struct of numbers never conflicts with a text" {
+    let helpers = "struct Counter { n: u64 }\nfn Counter.show(mut c: Counter) -> str { c.n += 1; \"x\" }\n"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for count in [0u64, 62, 63, 64, 127] {
+                let many = ""
+                for i in 0..count { many.push("let x$i: u64 = $i\n") }
+                assert outcome("${helpers}fn main() -> bool {\nlet s: str = \"x\"\n${many}let c = Counter { n: 0 }\ns == c.show()\n}", [])? == .Returned(1)
+            }
+        }
+    }
+}
+
+test "a loop releases the lists of a function that only joins literals" {
+    let words = ["match k { 0 => [\"x\", \"y\"], _ => [\"z\"] }", "if k == 0 { [\"x\"] } else { [\"y\", \"z\"] }", "([\"x\"])", "\n[\"x\"]"]
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for list in words {
+                let loaded = load(lower("fn word(k: u64) -> str { std.text.join($list, \"-\") }\nfn main(n: u64) -> u64 {\nlet sum: u64 = 0\nfor i in 0..n { sum += word(i + 1).len() }\nsum\n}")?.image("main")?, 5, 1_048_576)?
+                defer release(move loaded)?
+                assert loaded.run([1], "", 100_000)?.outcome is .Returned(_)
+                let few = loaded.list_bytes()
+                assert loaded.run([1000], "", 100_000)?.outcome is .Returned(_)
+                assert few > 0 && loaded.list_bytes() == few
+            }
+        }
+    }
+}
+
+test "only the function `join` of `std.text` builds a text" {
+    let cases = [
+        ("fn main(join: str) -> u64 { join.len() }", false), ("fn join(s: str) -> u64 { s.len() }\nfn main(s: str) -> u64 { join(s) }", false), ("struct S { join: u64 }\nfn main(s: str) -> u64 { let text = S { join: s.len() }; text.join }", false)
+        ("struct Leaf { join: u64 }\nstruct Middle { text: Leaf }\nstruct Root { std: Middle }\nfn f(root: Root, tag: str, d: [u8]) -> u8 { d[root.std.text.join + tag.len()] }", false), ("fn main(s: str) -> u64 { std.text.join", false)
+        ("struct Leaf { a: u64 }\nfn Leaf.join(leaf: Leaf) -> u64 { leaf.a }\nstruct Root { text: Leaf }\nfn f(std: Root, tag: str, d: [u8]) -> u8 { d[std.text.join() + tag.len()] }", false)
+        ("fn main(v: str) -> u64 { let std = v.len(); let w: Vec<str> = []; std.text.join(w, v).len() }", false), ("fn main(v: str) -> u64 { let std = v.len(); let t = v.clone(); t.push(v); std }", true)
+        ("fn main(v: str) -> u64 { let w: Vec<str> = []; std.text.join(w, v).len() }", true)
+    ]
+    for case in cases {
+        let (source, expected) = case
+        assert may_append(source, tokenize(source)?.list) == expected
+    }
+    let source = "struct Leaf { a: u64 }\nfn Leaf.join(leaf: Leaf) -> u64 { leaf.a }\nstruct Root { text: Leaf }\nfn f(NAME: Root, tag: str, d: [u8]) -> u8 { d[NAME.text.join() + tag.len()] }\nfn main(d: [u8]) -> u64 { f(Root { text: Leaf { a: 1 } }, \"ab\", d).to_u64() }"
+    assert lower(source.replace("NAME", "std"))?.image("main")?.bytes.view_of() == lower(source.replace("NAME", "other"))?.image("main")?.bytes.view_of()
+    for leaf in ["root.NAME.text.join()", "NAME.text.join()"] {
+        let given = if leaf.starts_with("root") { "root: Top" } else { "NAME: Root" }
+        let loops = "struct Leaf { a: u64 }\nfn Leaf.join(leaf: Leaf) -> u64 { leaf.a }\nstruct Root { text: Leaf }\nstruct Top { NAME: Root }\nfn f($given, n: u64) -> u64 {\nlet sum: u64 = 0\nfor i in 0..n { sum += $leaf }\nsum\n}\nfn main(n: u64) -> u64 { f(${if leaf.starts_with("root") { "Top { NAME: Root { text: Leaf { a: 1 } } }" } else { "Root { text: Leaf { a: 1 } }" }}, n) }"
+        assert lower(loops.replace("NAME", "std"))?.image("main")?.bytes.view_of() == lower(loops.replace("NAME", "other"))?.image("main")?.bytes.view_of()
+    }
+    assert refusal("fn size(std: u64) -> u64 { std }\nfn main() -> u64 { let w: Vec<str> = [\"a\"]; std.text.join(w, \"\").len() + size(1) }").contains("rename it")
+}
+
+test "only programs with lists of texts let a search look at lists" {
+    for case in [("let v: Vec<u64> = [n]\nlet t = \"$$n\"", false), ("let v: Vec<str> = []", true), ("let v = Vec.new<str>()", true), ("let w: Vec<u64> = [n]; let v = w.clone(); v.push(n)", false)] {
+        let (body, expected) = case
+        assert lower("fn main(n: u64) {\n$body\n}")?.keeps_texts == expected
+    }
+}
+
 test "large and nested lists stop early" {
     let items: Vec<str> = []
     for i in 0..5_000 { items.push("$i") }
@@ -2241,7 +2429,7 @@ test "large and nested lists stop early" {
         }
     }
     let deep = 50_000
-    assert refusal(repeated("fn main(a: ", "Vec<", "u64", ">", ") { }", deep)).contains("can only hold u64, u8 or bool")
+    assert refusal(repeated("fn main(a: ", "Vec<", "u64", ">", ") { }", deep)).contains("can only hold u64, u8, bool or str")
     assert refusal(repeated("fn main() { let v: Vec<u64> = ", "[", "1", "]", " }", deep)).contains("no type here")
     assert refusal(repeated("fn main(n: u64) -> u64 { let v: Vec<u64> = [1]\n", "v[", "0", "]", " }", deep)).contains("too deeply")
 }
@@ -2335,7 +2523,7 @@ test "a variable that a call changes stays apart from the other arguments" {
         ("let b = (if l.name == \"\" { l.to } else { l.from }) == (if s == \"\" { l.from } else { l.to }); 1", "accepted")
         ("let c = a == (if s == \"\" { a } else { b }); 1", "accepted"), ("let c = m.at == (if s == \"\" { m.at } else { w.at }); 1", "accepted"), ("let c = m.n == (if s == \"\" { m.n } else { w.n }); 1", "accepted")
         ("let c = m.at == (if s == \"\" { m } else { w }).at; 1", "accepted"), ("let c = m.n == (if s == \"\" { m } else { w }).n; 1", "accepted"), ("let c = m == w; 1", "accepted"), ("let c = m == (if s == \"\" { m } else { w }); 1", "moves the struct of a variable")
-        ("sized(l.name, l.rename())", "changes or moves"), ("sized(\"a\", l.rename()) + l.name.len()", "accepted"), ("l.name = s; s.len()", "write `.clone()` behind it"), ("let t = l.name; l.rename()", "write `.clone()` behind it")
+        ("sized(l.name, l.rename())", "is passed `mut` while its text is in use"), ("sized(\"a\", l.rename()) + l.name.len()", "accepted"), ("l.name = s; s.len()", "write `.clone()` behind it"), ("let t = l.name; l.rename()", "write `.clone()` behind it")
         ("both(mut l.to, if s == \"\" { l.to } else { l.from })", "accepted"), ("let c = if s == \"\" { l.to } else { l.from }; c.shift(1)", "which Blood would move")
     ] {
         let (body, expected) = case

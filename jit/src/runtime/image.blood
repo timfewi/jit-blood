@@ -31,6 +31,8 @@ pub struct Image {
     priv places: Vec<u32>
     priv returns: Vec<Return>
     priv lines: Vec<u32>
+    /// See `Module.keeps_texts`.
+    priv keeps_texts: bool
 }
 
 pub fn Image.code_size(image: Image) -> u64 { image.bytes.len() }
@@ -147,6 +149,7 @@ priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
         places: move places
         returns: move returns
         lines: m.lines.clone()
+        keeps_texts: m.keeps_texts
     }
 }
 

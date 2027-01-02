@@ -152,6 +152,7 @@ pub linear struct Loaded {
     priv places: Vec<u32>
     priv returns: Vec<Return>
     priv lines: Vec<u32>
+    priv keeps_texts: bool
     priv arity: u64
     priv depth: u64
     priv code: u64
@@ -291,6 +292,7 @@ pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory
         places: image.places.clone()
         returns: image.returns.clone()
         lines: image.lines.clone()
+        keeps_texts: image.keeps_texts
         arity: image.arity
         depth
         code
@@ -547,9 +549,10 @@ priv fn Loaded.affordable(loaded: Loaded, result: Type) -> u64 needs { std.Unsaf
 }
 
 /// The bytes that a search reads: the regions and, each time that `region_at` halves them, a
-/// word of the stack of the waiting program or of the registers.
+/// word of the stack of the waiting program, of the registers or of a list that can have texts.
 priv fn Loaded.search_cost(loaded: Loaded) -> u64 needs { std.Unsafe } {
-    let bytes = loaded.block - std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(13) + 8 * REGISTERS
+    let kept = if loaded.keeps_texts { loaded.list_words } else { 0 }
+    let bytes = loaded.block - std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(13) + 8 * (REGISTERS + kept)
     bytes * (65 - std.u64.leading_zeros(loaded.regions.len())) + REGION_BYTES * loaded.regions.len()
 }
 
@@ -704,10 +707,10 @@ priv fn Loaded.add_region(mut loaded: Loaded, move bytes: std.bytes.Bytes, room:
 
 /// Drops the regions that the waiting program cannot reach if a search is due in front of
 /// `bytes` more or if there are no `addresses` for a new region. Every value that the program
-/// still needs is a word of its stack, a register or an element of a list. Only `u64`, `u8` and
-/// `bool` can be elements, so no list holds a text. A word that only looks like the address of a
-/// text keeps a region as well. The next search waits until the program has made as many bytes
-/// as this one read, or needs addresses.
+/// still needs is a word of its stack, a register or an element of a list. The search leaves
+/// the lists out if the program has none with texts. A word that only looks like the address of
+/// a text keeps a region as well. The next search waits until the program has made as many
+/// bytes as this one read, or needs addresses.
 priv fn Loaded.drop_unused(mut loaded: Loaded, bytes: u64, addresses: u64) needs { std.Unsafe } fails { Halted } {
     let is_full = addresses > loaded.region_limit - loaded.region_end
     if loaded.fresh_bytes + bytes <= loaded.search_after && !is_full && loaded.region_pause > 0 { return }
@@ -719,6 +722,11 @@ priv fn Loaded.drop_unused(mut loaded: Loaded, bytes: u64, addresses: u64) needs
     let used = [false for _ in loaded.regions]
     for i in 0..words { loaded.mark_region(stack.read_at(i), mut used) }
     for word in loaded.registers { loaded.mark_region(word, mut used) }
+    if loaded.keeps_texts {
+        for list in loaded.lists {
+            for word in list.items { loaded.mark_region(word, mut used) }
+        }
+    }
     let kept: u64 = 0
     for i in 0..used.len() {
         if used[i] {
@@ -805,13 +813,25 @@ test "a search keeps the texts of both ends of the stack and of the registers" {
             assert loaded.built_bytes == 1000 - 3 * (REGION_BYTES + 1)
             assert loaded.region_at(starts[0]) == 5 && loaded.region_at(starts[5] + 9) == 5 && loaded.region_at(starts[6]) == 3
             assert loaded.moved_units * BYTES_PER_FUEL + loaded.moved_bytes == (24 + 128) * 5 + 8 * REGION_BYTES
-            loaded.registers[0] = 0
+            loaded.lists = [List { items: [7, packed(starts[6], 1)], room: 3 }, List { items: [packed(starts[7], 1)], room: 1 }]
+            loaded.list_words = 4 + 2 * LIST_WORDS
+            loaded.registers = [0 for _ in 0..16]
+            stack.write_at(0, 0)
+            loaded.moved_units = 0
+            loaded.moved_bytes = 0
+            loaded.keeps_texts = true
+            loaded.drop_unused(0, 0)?
+            assert [kept.start for kept in loaded.regions] == [starts[3], starts[4], starts[6], starts[7]]
+            assert loaded.moved_units * BYTES_PER_FUEL + loaded.moved_bytes == (24 + 128 + 8 * (4 + 2 * LIST_WORDS)) * 4 + 5 * REGION_BYTES
+            loaded.keeps_texts = false
+            loaded.drop_unused(0, 0)?
+            assert [kept.start for kept in loaded.regions] == [starts[3], starts[4]]
             std.ffi.MutPtr.from_raw<u64>(loaded.block).write_at(9, 3)
             let is_searched = try {
                 loaded.drop_unused(0, 0)?
                 true
             } catch { Halted { outcome } => outcome != .Trapped(.Fuel) }
-            assert !is_searched && loaded.regions.len() == 5
+            assert !is_searched && loaded.regions.len() == 2
         }
     }
 }
