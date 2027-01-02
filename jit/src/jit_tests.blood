@@ -2275,7 +2275,7 @@ test "a parameter shows a text of its list without a declared type" {
 }
 
 test "only the function `join` of `std.text` builds a text" {
-    for case in [("fn main(join: str) -> u64 { join.len() }", false), ("fn join(s: str) -> u64 { s.len() }\nfn main(s: str) -> u64 { join(s) }", false), ("fn main(v: str) -> u64 { let w: Vec<str> = []; std.text.join(w, v).len() }", true)] {
+    for case in [("fn main(join: str) -> u64 { join.len() }", false), ("fn join(s: str) -> u64 { s.len() }\nfn main(s: str) -> u64 { join(s) }", false), ("struct S { join: u64 }\nfn main(s: str) -> u64 { let text = S { join: s.len() }; text.join }", false), ("fn main(v: str) -> u64 { let w: Vec<str> = []; std.text.join(w, v).len() }", true)] {
         let (source, expected) = case
         assert may_append(source, tokenize(source)?.list) == expected
     }

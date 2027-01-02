@@ -404,7 +404,8 @@ host, whether it has to copy them or not, those of a `str` answer once more beca
 checks them, and those that it searches for unused texts. A search counts 64 bytes for each
 region and the stack of the program with 128 bytes of registers once, and once more for each
 binary digit of the number of regions, because it looks up each word there. In a program with a
-`Vec<str>` it looks up each word of the lists as well, which costs the same.
+`Vec<str>` it looks up each word of the lists as well, which costs the same. Every list counts
+there with the most elements that it has had, even if it lost them, and with 8 words more.
 `Report.fuel_left` and `Request.fuel_left` have both taken off. The generated code does not
 know the second part. So the runtime itself ends a run with the trap `fuel_exhausted` when
 both together exceed the fuel, at the next request or behind the last instruction. A

@@ -388,7 +388,7 @@ priv fn Generator.value(mut g: Generator, k: Kind, depth: u64) -> str {
     let all = fields(k)
     let first = g.pick(all.len())
     let parts: Vec<str> = []
-    let base = if g.chance(20) { g.pick(all.len() + 1) } else { all.len() }
+    let base = if depth > 0 && g.chance(20) { g.pick(all.len() + 1) } else { all.len() }
     for i in 0..base {
         let (name, inside) = all[(first + i) % all.len()]
         if (name == "n" || name == "t") && g.chance(20) { continue }

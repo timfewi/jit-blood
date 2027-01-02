@@ -4928,6 +4928,16 @@ priv fn has_holes(tokens: [Token]) -> bool {
     false
 }
 
+/// Whether these words stand in front of a token.
+priv fn follows(source: str, tokens: [Token], at: u64, words: [str]) -> bool {
+    if at < words.len() { return false }
+    for i in 0..words.len() {
+        let t = tokens[at - words.len() + i]
+        if source[t.from..t.to] != words[i] { return false }
+    }
+    true
+}
+
 /// Whether a source may append to a `str` variable.
 priv fn may_append(source: str, tokens: [Token]) -> bool {
     let appends = false
@@ -4938,7 +4948,7 @@ priv fn may_append(source: str, tokens: [Token]) -> bool {
         if t.kind != .Name { continue }
         let name = source[t.from..t.to]
         if name == "push" || name == "push_byte" || name == "push_u64" { appends = true }
-        if name == "join" && i > 1 && source[tokens[i - 1].from..tokens[i - 1].to] == "." && source[tokens[i - 2].from..tokens[i - 2].to] == "text" { appends = true }
+        if name == "join" && follows(source, tokens, i, ["std", ".", "text", "."]) { appends = true }
         if name == "str" || name == "to_str" || name == "from_utf8_slice" { has_text = true }
     }
     appends && has_text
