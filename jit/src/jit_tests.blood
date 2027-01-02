@@ -2276,6 +2276,22 @@ test "a parameter shows a text of its list without a declared type" {
     assert refusal("fn main() { }\nfn f(mut v: Vec<str>) -> u64 { let x = v[0]; x.len() }").contains("cannot take the text of another one")
 }
 
+test "a loop releases the lists of a function that only joins literals" {
+    let words = ["match k { 0 => [\"x\", \"y\"], _ => [\"z\"] }", "if k == 0 { [\"x\"] } else { [\"y\", \"z\"] }", "([\"x\"])", "\n[\"x\"]"]
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for list in words {
+                let loaded = load(lower("fn word(k: u64) -> str { std.text.join($list, \"-\") }\nfn main(n: u64) -> u64 {\nlet sum: u64 = 0\nfor i in 0..n { sum += word(i + 1).len() }\nsum\n}")?.image("main")?, 5, 1_048_576)?
+                defer release(move loaded)?
+                assert loaded.run([1], "", 100_000)?.outcome is .Returned(_)
+                let few = loaded.list_bytes()
+                assert loaded.run([1000], "", 100_000)?.outcome is .Returned(_)
+                assert few > 0 && loaded.list_bytes() == few
+            }
+        }
+    }
+}
+
 test "only the function `join` of `std.text` builds a text" {
     let cases = [
         ("fn main(join: str) -> u64 { join.len() }", false), ("fn join(s: str) -> u64 { s.len() }\nfn main(s: str) -> u64 { join(s) }", false), ("struct S { join: u64 }\nfn main(s: str) -> u64 { let text = S { join: s.len() }; text.join }", false)

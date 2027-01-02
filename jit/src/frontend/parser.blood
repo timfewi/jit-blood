@@ -2089,10 +2089,11 @@ priv fn Parser.range(mut p: Parser, text: u64, from: Option<u64>, to: Option<u64
     p.after_setup(setup, node)
 }
 
-/// Whether the source names the type `Vec` or has a list literal.
+/// Whether the source names the type `Vec`, has a list literal or calls `std.text.join`, whose
+/// argument can have a literal at any place.
 priv fn Parser.has_lists(p: Parser) -> bool {
     for i in 1..p.tokens.len() {
-        if p.is_text(p.tokens[i], "Vec") { return true }
+        if p.is_text(p.tokens[i], "Vec") || follows(p.source, p.tokens, i, ["std", ".", "text", ".", "join"]) { return true }
         if !p.is_text(p.tokens[i], "[") { continue }
         for opener in ["=", "in", "return", "(", ","] {
             if p.is_text(p.tokens[i - 1], opener) { return true }
