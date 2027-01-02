@@ -1,6 +1,6 @@
 Package {
     name: "jit_blood_cli"
-    version: "0.1.12"
+    version: "0.1.13"
     src: "src"
     entry: "jit_blood_cli.main"
     ffi: Ffi {}

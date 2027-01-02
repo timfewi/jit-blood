@@ -140,6 +140,58 @@ test "searches find what `std.bytes` finds" (seed: u64) {
     }
 }
 
+/// Runs `main` with that much fuel and tells how much it used.
+priv fn spent(mut loaded: Loaded, text: [u8], from: u64, to: u64) -> u64 needs { Code, std.Unsafe } fails { BadArguments, Unsupported } {
+    FUEL - loaded.run([from, to], text, FUEL)?.fuel_left
+}
+
+test "searches look at eight bytes for one unit of fuel" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let find_byte = loaded_search("d.find_byte(from, to, 'b')")?
+            defer release(move find_byte)?
+            let find = loaded_search("d.find(from, to, \"bc\")")?
+            defer release(move find)?
+            let count = loaded_search("d[from..to].count_byte('b')")?
+            defer release(move count)?
+            for length in 0..35 {
+                for hit in 0..length + 1 {
+                    for from in [0u64, 1, 7, 8, 9] {
+                        if from > hit { continue }
+                        let text: Vec<u8> = [if i == hit || i == hit + 3 { 'b' } else if i == hit + 4 { 'c' } else { 'a' } for i in 0..length]
+                        let bytes = length - from
+                        assert searched(mut find_byte, text, from, length)? == .Returned(std.bytes.find_byte(text, from, length, 'b'))
+                        assert searched(mut find, text, from, length)? == .Returned(std.bytes.find(text, from, length, "bc"))
+                        assert searched(mut count, text, from, length)? == .Returned(std.bytes.count_byte(text[from..length], 'b'))
+                        let most = bytes / 8 + bytes % 8 + 3
+                        assert spent(mut find_byte, text, from, length)? <= std.num.min(most, bytes + 2)
+                        assert spent(mut count, text, from, length)? <= std.num.min(most, bytes + 2)
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "searches read each byte of a string once and a second time to compare" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for (call, reads) in [("count_byte('b')", 1u64), ("find_byte(0, d.len(), 'b')", 1), ("find(0, d.len(), \"b\")", 1), ("find(0, d.len(), \"ab\")", 3)] {
+                for length in [1u64, 7, 8, 9, 16, 31, 64] {
+                    let text = ""
+                    for _ in 0..length { text.push("a") }
+                    let of_context = loaded_search("d.$call")?
+                    defer release(move of_context)?
+                    let of_string = loaded_search("let d: [u8] = \"$text\"; d.$call")?
+                    defer release(move of_string)?
+                    let places = if reads == 3 { length - 1 } else { length }
+                    assert spent(mut of_string, text, 0, 0)? - spent(mut of_context, text, 0, 0)? == places * reads
+                }
+            }
+        }
+    }
+}
+
 test "comparisons of texts agree with `std.bytes`" (seed: u64) {
     provide { std.Unsafe } {
         provide { Memory, Code } {
