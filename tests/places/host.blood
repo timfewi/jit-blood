@@ -1,0 +1,7 @@
+namespace cases
+
+pub fn asked(n: u64) -> u64 {
+    let m = n - 1
+    100 /
+        (m - 1)
+}

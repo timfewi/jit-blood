@@ -383,7 +383,7 @@ def nested (depth : Nat) : List String :=
 
 #guard verdict (nested 1000)
 #guard !verdict (nested 1001)
-#guard imageLength sampleProgram == ((assemble sampleProgram 0).getD []).length
+#guard [sampleProgram, askingProgram].all fun p => imageLength p == ((assemble p 0).getD []).length
 #guard !verdict (padded 1000)
 #guard verdict (crowded 2000)
 #guard !verdict (doubled 100)

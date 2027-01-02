@@ -7,10 +7,10 @@ priv fn hexadecimal(bytes: std.bytes.Bytes) -> str {
 }
 
 /// The bytes that `write` emits, as hexadecimal digits.
-priv fn emitted(write: (mut std.bytes.Bytes) -> ()) -> str {
-    let out = std.bytes.Bytes.new()
+priv fn emitted(write: (mut Assembly) -> ()) -> str {
+    let out = empty_code(0)
     write(mut out)
-    hexadecimal(out)
+    hexadecimal(out.bytes)
 }
 
 test "instructions have the encoding of the GNU assembler" {
@@ -51,17 +51,22 @@ test "jumps count from the end of the instruction" {
     assert emitted() { out => jump_if(mut out, NOT_EQUAL, 0) } == "0f85faffffff"
     assert emitted() { out => jump_if(mut out, BELOW_OR_EQUAL, 0) } == "0f86faffffff"
     assert emitted() { out => jump_if(mut out, ABOVE, 0) } == "0f87faffffff"
-    let out = std.bytes.Bytes.new()
+    let out = empty_code(0)
     for _ in 0..3 { jump(mut out, 7) }
-    assert hexadecimal(out) == "e902000000e9fdffffffe9f8ffffff"
+    assert hexadecimal(out.bytes) == "e902000000e9fdffffffe9f8ffffff"
 }
 
 test "operators emit as many bytes as their size says" {
     for op in OPERATORS {
-        let out = std.bytes.Bytes.new()
-        for _ in 0..300 { out.push_byte(0) }
-        emit_operator(mut out, op)
-        assert out.len() == 300 + operator_size(op)
+        let out = empty_code(1000)
+        for _ in 0..300 { out.bytes.push_byte(0) }
+        emit_operator(mut out, op, 7)
+        assert out.bytes.len() == 300 + operator_size(op)
+        let traps: u64 = match op {
+            .And | .Or | .Xor | .Compare(_) => 0
+            _ => 1
+        }
+        assert out.traps.len() == traps && out.places == [7u32 for _ in 0..traps]
     }
 }
 
@@ -90,7 +95,7 @@ test "every trap has a code of its own" {
         assert traps[i].code() == i + 1
         assert traps[i].name() == names[i]
         assert Trap.of_code(i + 1) == .Some(traps[i])
-        assert trap_position(traps[i]) == TRAPS + 15 * i
+        assert trap_position(traps[i]) == TRAPS + TRAP_BYTES * i
     }
     for code in [0u64, ASKS, 9, 255, std.u64.MAX] { assert Trap.of_code(code) is .None }
 }
@@ -104,8 +109,14 @@ test "an image has the wrapper and the size of its functions" (seed: u64) {
         for i in 0..p.functions.len() { sum += p.function_size(i) }
         let first = assemble(p, 0)?
         for i in 0..p.functions.len() {
-            let code = assemble(p, i)?
-            assert code.len() == FUNCTIONS + sum
+            let Assembly { bytes: code, places, returns, traps, stubs } = translate(p, i)?
+            assert stubs == FUNCTIONS + sum && places.len() == traps.len()
+            assert code.len() == stubs + SITE_BYTES * traps.len()
+            for j in 0..traps.len() {
+                let at = stubs + SITE_BYTES * j
+                assert code.byte(at) == 0x48 && code.byte(at + 1) == 0xB9 && code.byte(at + 2) == (j % 256).to_u8() && code.byte(at + 10) == 0xE9
+            }
+            for j in 1..returns.len() { assert returns[j - 1].at < returns[j].at }
             assert code.view_range(TRAPS, code.len()) == first.view_range(TRAPS, first.len())
         }
     }
@@ -116,7 +127,9 @@ test "the parts of the wrapper lie where the jumps expect them" {
     let code = hexadecimal(assemble(p, 0)?)
     let traps: [Trap; 7] = [.Overflow, .DivisionByZero, .Shift, .Bounds, .Fuel, .Depth, .Contract]
     for t in traps {
-        let at = 2 * trap_position(t)
+        let start = 2 * trap_position(t)
+        let at = start + 28
+        assert code[start..at] == "49898f680000004989af70000000"
         assert code[at..at + 20] == "48b80${t.code()}00000000000000"
         assert code[at + 20..at + 22] == "e9"
     }
@@ -574,7 +587,7 @@ test "a loop without fuel still runs its check" {
     let body = p.add(.Loop(holds, down))
     p.functions.push(Function { name: "f", arity: 1, locals: 1, body })
     let code = hexadecimal(assemble(p, 0)?)
-    let start = code.len() - "4889ec405dc3".len() - 2 * p.sizes[body]
+    let start = 2 * (FUNCTIONS + p.function_size(0)) - "4889ec405dc3".len() - 2 * p.sizes[body]
     let paid = start + 2 * LOOP_CHECK
     assert code[start..start + 6] == "488da5" && code[start + 14..start + 24] == "4885db0f84"
     assert code[paid..paid + 14] == "4881eb01000000" && paid + 14 == start + 2 * LOOP_START

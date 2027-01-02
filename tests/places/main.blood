@@ -1,0 +1,112 @@
+namespace cases
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { std.sys.Stdio.write_out("${sums(1, 1)}\n")? }
+    if run == 1 { std.sys.Stdio.write_out("${sums(9, 4)}\n")? }
+    if run == 2 { std.sys.Stdio.write_out("${sums(9, 6)}\n")? }
+    if run == 3 { std.sys.Stdio.write_out("${sums(18446744073709551615, 7)}\n")? }
+    if run == 4 { std.sys.Stdio.write_out("${sums(18446744073709551615, 9223372036854775807)}\n")? }
+    if run == 5 { std.sys.Stdio.write_out("${in_parentheses(3, 4)}\n")? }
+    if run == 6 { std.sys.Stdio.write_out("${in_parentheses(9, 1)}\n")? }
+    if run == 7 { std.sys.Stdio.write_out("${in_parentheses(18446744073709551615, 1)}\n")? }
+    if run == 8 { std.sys.Stdio.write_out("${group_in_front(1, 3)}\n")? }
+    if run == 9 { std.sys.Stdio.write_out("${group_in_front(18446744073709551615, 1)}\n")? }
+    if run == 10 { std.sys.Stdio.write_out("${group_in_front(4, 2)}\n")? }
+    if run == 11 { std.sys.Stdio.write_out("${divides(4, 0)}\n")? }
+    if run == 12 { std.sys.Stdio.write_out("${divides(4, 2)}\n")? }
+    if run == 13 { std.sys.Stdio.write_out("${divides(5, 3)}\n")? }
+    if run == 14 { std.sys.Stdio.write_out("${shifts(1, 64)}\n")? }
+    if run == 15 { std.sys.Stdio.write_out("${shifts(18446744073709551615, 1)}\n")? }
+    if run == 16 { std.sys.Stdio.write_out("${shifts(4, 3)}\n")? }
+    if run == 17 { std.sys.Stdio.write_out("${bytes(250, 6)}\n")? }
+    if run == 18 { std.sys.Stdio.write_out("${bytes(30, 1)}\n")? }
+    if run == 19 { std.sys.Stdio.write_out("${bytes(2, 9)}\n")? }
+    if run == 20 { std.sys.Stdio.write_out("${bytes(2, 3)}\n")? }
+    if run == 21 { std.sys.Stdio.write_out("${untyped(6)}\n")? }
+    if run == 22 { std.sys.Stdio.write_out("${untyped(5)}\n")? }
+    if run == 23 { std.sys.Stdio.write_out("${assigns(3)}\n")? }
+    if run == 24 { std.sys.Stdio.write_out("${assigns(9)}\n")? }
+    if run == 25 { std.sys.Stdio.write_out("${assigns(12)}\n")? }
+    if run == 26 { std.sys.Stdio.write_out("${reads_context(ctx, 7)}\n")? }
+    if run == 27 { std.sys.Stdio.write_out("${reads_context(ctx, 8)}\n")? }
+    if run == 28 { std.sys.Stdio.write_out("${reads_context(ctx, 1)}\n")? }
+    if run == 29 { std.sys.Stdio.write_out("${cuts(ctx, 9)}\n")? }
+    if run == 30 { std.sys.Stdio.write_out("${cuts(ctx, 6)}\n")? }
+    if run == 31 { std.sys.Stdio.write_out("${cuts(ctx, 5)}\n")? }
+    if run == 32 { std.sys.Stdio.write_out("${cuts(ctx, 1)}\n")? }
+    if run == 33 { std.sys.Stdio.write_out("${lists(3)}\n")? }
+    if run == 34 { std.sys.Stdio.write_out("${lists(0)}\n")? }
+    if run == 35 { std.sys.Stdio.write_out("${lists(2)}\n")? }
+    if run == 36 { std.sys.Stdio.write_out("${lists(1)}\n")? }
+    if run == 37 { std.sys.Stdio.write_out("${read_last(ctx, 7)}\n")? }
+    if run == 38 { std.sys.Stdio.write_out("${read_last(ctx, 3)}\n")? }
+    if run == 39 { std.sys.Stdio.write_out("${read_last(ctx, 2)}\n")? }
+    if run == 40 { std.sys.Stdio.write_out("${read_last(ctx, 4)}\n")? }
+    if run == 41 { std.sys.Stdio.write_out("${branches(0)}\n")? }
+    if run == 42 { std.sys.Stdio.write_out("${branches(1)}\n")? }
+    if run == 43 { std.sys.Stdio.write_out("${branches(7)}\n")? }
+    if run == 44 { std.sys.Stdio.write_out("${branches(6)}\n")? }
+    if run == 45 { std.sys.Stdio.write_out("${branches(5)}\n")? }
+    if run == 46 { std.sys.Stdio.write_out("${branches(4)}\n")? }
+    if run == 47 { std.sys.Stdio.write_out("${branches(9)}\n")? }
+    if run == 48 { std.sys.Stdio.write_out("${loops(0)}\n")? }
+    if run == 49 { std.sys.Stdio.write_out("${loops(1)}\n")? }
+    if run == 50 { std.sys.Stdio.write_out("${loops(4)}\n")? }
+    if run == 51 { std.sys.Stdio.write_out("${loops(5)}\n")? }
+    if run == 52 { std.sys.Stdio.write_out("${loops(9)}\n")? }
+    if run == 53 { std.sys.Stdio.write_out("${calls(0)}\n")? }
+    if run == 54 { std.sys.Stdio.write_out("${calls(2)}\n")? }
+    if run == 55 { std.sys.Stdio.write_out("${calls(6)}\n")? }
+    if run == 56 { std.sys.Stdio.write_out("${calls(5)}\n")? }
+    if run == 57 { std.sys.Stdio.write_out("${calls(4)}\n")? }
+    if run == 58 { std.sys.Stdio.write_out("${holes(0)}\n")? }
+    if run == 59 { std.sys.Stdio.write_out("${holes(2)}\n")? }
+    if run == 60 { std.sys.Stdio.write_out("${holes(3)}\n")? }
+    if run == 61 { std.sys.Stdio.write_out("${holes(10)}\n")? }
+    if run == 62 { std.sys.Stdio.write_out("${fields(0)}\n")? }
+    if run == 63 { std.sys.Stdio.write_out("${fields(2)}\n")? }
+    if run == 64 { std.sys.Stdio.write_out("${fields(9)}\n")? }
+    if run == 65 { std.sys.Stdio.write_out("${fields(3)}\n")? }
+    if run == 66 { std.sys.Stdio.write_out("${fields(5)}\n")? }
+    if run == 67 { std.sys.Stdio.write_out("${arms(0)}\n")? }
+    if run == 68 { std.sys.Stdio.write_out("${arms(1)}\n")? }
+    if run == 69 { std.sys.Stdio.write_out("${arms(2)}\n")? }
+    if run == 70 { std.sys.Stdio.write_out("${arms(3)}\n")? }
+    if run == 71 { std.sys.Stdio.write_out("${arms(4)}\n")? }
+    if run == 72 { std.sys.Stdio.write_out("${arms(5)}\n")? }
+    if run == 73 { std.sys.Stdio.write_out("${falls_back(5)}\n")? }
+    if run == 74 { std.sys.Stdio.write_out("${falls_back(6)}\n")? }
+    if run == 75 { std.sys.Stdio.write_out("${falls_back(4)}\n")? }
+    if run == 76 { std.sys.Stdio.write_out("${falls_back(2)}\n")? }
+    if run == 77 { std.sys.Stdio.write_out("${in_library(ctx, 8)}\n")? }
+    if run == 78 { std.sys.Stdio.write_out("${in_library(ctx, 4)}\n")? }
+    if run == 79 { std.sys.Stdio.write_out("${in_library(ctx, 1)}\n")? }
+    if run == 80 { std.sys.Stdio.write_out("${from_host(0)}\n")? }
+    if run == 81 { std.sys.Stdio.write_out("${from_host(1)}\n")? }
+    if run == 82 { std.sys.Stdio.write_out("${from_host(2)}\n")? }
+    if run == 83 { std.sys.Stdio.write_out("${from_host(3)}\n")? }
+    if run == 84 { std.sys.Stdio.write_out("${nested_groups(3, 4)}\n")? }
+    if run == 85 { std.sys.Stdio.write_out("${nested_groups(9223372036854775807, 1)}\n")? }
+    if run == 86 { std.sys.Stdio.write_out("${nested_groups(2, 1)}\n")? }
+    if run == 87 { std.sys.Stdio.write_out("${nested_groups(4294967296, 4294967295)}\n")? }
+    if run == 88 { std.sys.Stdio.write_out("${nested_groups(9, 2)}\n")? }
+    if run == 89 { std.sys.Stdio.write_out("${nested_groups(9223372036854775, 2000)}\n")? }
+    if run == 90 { std.sys.Stdio.write_out("${group_operands(ctx, 1, 9)}\n")? }
+    if run == 91 { std.sys.Stdio.write_out("${group_operands(ctx, 1, 2)}\n")? }
+    if run == 92 { std.sys.Stdio.write_out("${group_operands(ctx, 18446744073709551615, 1)}\n")? }
+    if run == 93 { std.sys.Stdio.write_out("${group_operands(ctx, 9223372036854775807, 0)}\n")? }
+    if run == 94 { std.sys.Stdio.write_out("${group_operands(ctx, 0, 1)}\n")? }
+    if run == 95 { std.sys.Stdio.write_out("${group_operands(ctx, 5, 0)}\n")? }
+    if run == 96 { std.sys.Stdio.write_out("${group_operands(ctx, 5, 1)}\n")? }
+    if run == 97 { std.sys.Stdio.write_out("${group_operands(ctx, 99, 1)}\n")? }
+    if run == 98 { std.sys.Stdio.write_out("${group_choices(3, 4)}\n")? }
+    if run == 99 { std.sys.Stdio.write_out("${group_choices(9, 2)}\n")? }
+    if run == 100 { std.sys.Stdio.write_out("${group_choices(12, 5)}\n")? }
+    if run == 101 { std.sys.Stdio.write_out("${group_choices(4, 5)}\n")? }
+    if run == 102 { std.sys.Stdio.write_out("${group_choices(2, 2)}\n")? }
+    if run == 103 { std.sys.Stdio.write_out("${group_choices(1, 1)}\n")? }
+    if run == 104 { std.sys.Stdio.write_out("${group_choices(2, 9)}\n")? }
+}

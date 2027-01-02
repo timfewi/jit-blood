@@ -2,6 +2,10 @@ namespace jit_blood
 
 pub struct UnknownEntry { pub name: str }
 
+/// A place in the source, both numbers counted from 1 and the column in bytes.
+@derive(Copy, Eq)
+pub struct Position { pub line: u64, pub column: u64 }
+
 /// Machine code for one entry function with the types its host has to respect. The runtime
 /// trusts these fields, so only this package can create or change an image.
 pub struct Image {
@@ -23,6 +27,10 @@ pub struct Image {
     /// Code bytes that one unit of fuel pays for: the longest way through a function and, if
     /// there is a host, the way to it and back.
     priv unit: u64
+    /// See `Assembly` and `Module.lines`.
+    priv places: Vec<u32>
+    priv returns: Vec<Return>
+    priv lines: Vec<u32>
 }
 
 pub fn Image.code_size(image: Image) -> u64 { image.bytes.len() }
@@ -123,8 +131,9 @@ priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
     if has_inner([m.results[index]]) || has_inner(m.parameters[index]) { fail Unsupported { reason: "an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum" } }
     if index < m.changes.len() && !m.changes[index].is_empty() { fail Unsupported { reason: "an entry function cannot have `mut` parameters" } }
     if !m.has_signatures() { fail Unsupported { reason: "the program and its host functions disagree" } }
+    let Assembly { bytes, places, returns, .. } = translate(m.program, index)?
     Image {
-        bytes: assemble(m.program, index)?
+        bytes: move bytes
         texts: m.texts.clone()
         parameters: m.parameters[index].clone()
         result: m.results[index]
@@ -135,5 +144,20 @@ priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
         arity: m.program.functions[index].arity
         frame: m.program.largest_frame()
         unit: m.program.longest_pass() + if m.program.hosts.is_empty() { 0 } else { SWITCH_BYTES }
+        places: move places
+        returns: move returns
+        lines: m.lines.clone()
     }
+}
+
+/// The line and column of a place as `Program.places` has it.
+priv fn position_in(lines: [u32], place: u32) -> Option<Position> {
+    if place == 0 || lines.is_empty() { return .None }
+    let low: u64 = 0
+    let high = lines.len()
+    while high - low > 1 {
+        let middle = low + (high - low) / 2
+        if lines[middle] < place { low = middle } else { high = middle }
+    }
+    .Some(Position { line: low + 1, column: (place - lines[low]).to_u64() })
 }

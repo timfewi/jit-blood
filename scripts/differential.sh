@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs random programs and the fixed cases in tests/order, tests/texts, tests/numbers,
 # tests/options, tests/errors, tests/literals, tests/lists, tests/hosts, tests/builds,
-# tests/structs, tests/enums and tests/matches through the JIT, the official compiler and the
-# Lean interpreter.
+# tests/structs, tests/enums, tests/matches and tests/places through the JIT, the official
+# compiler and the Lean interpreter.
 # The official compiler sees the functions of the host as part of the program and writes a trace of every
 # call to them, which has to match the requests and answers in the certificate, and of the
 # fields if the entry function fails. Every invocation gets its own directory below the work
@@ -54,6 +54,25 @@ name_trap() {
   echo "trap: $name" >"$1"
 }
 export -f name_trap
+
+# Prints the file and line where an official trap with the diagnostics `$1` happened, or `library`
+# if that is a file of `std`.
+trap_line() {
+  sed -nE 's/^blood trap: [^ ]+ in [^ ]+ at ([^ :]+:[0-9]+)(:.*)?$/\1/p' "$1" | sed -E '/^(\.\/)?(cases|host)\.blood:/!s/.*/library/; s/^\.\///'
+}
+export -f trap_line
+
+# Prints the line of the place in the error output `$1` of the JIT and removes the place from it.
+take_line() {
+  sed -nE 's/^trap: [a-z_]+ at (.*\/)?((cases|host)\.blood:[0-9]+):[0-9]+$/\2/p' "$1"
+  sed -i -E 's/^(trap: [a-z_]+) at .+:[0-9]+:[0-9]+$/\1/' "$1"
+}
+export -f take_line
+
+# Whether the JIT stopped in the line `$2` if the official program did so in `$1`. Inside of `std`
+# only the official compiler knows the line, and the JIT names the one of the call.
+same_line() { if [ "$1" = library ]; then [ -n "$2" ]; else [ "$1" = "$2" ]; fi; }
+export -f same_line
 
 # Shortens the message of an official `main` that failed to the name of its error, without the
 # namespace of the program. Leaves any other file as it is and returns 1.
@@ -1085,6 +1104,9 @@ check_group() {
   elif [ "$seed" = enums ]; then
     cp "$root"/tests/enums/* "$dir/" || return 1
     expected=100
+  elif [ "$seed" = places ]; then
+    cp "$root"/tests/places/* "$dir/" || return 1
+    expected=105
   elif [ "$seed" = matches ]; then
     cp "$root"/tests/matches/* "$dir/" || return 1
     expected=118
@@ -1109,7 +1131,7 @@ check_group() {
   functions=$(grep -cE '^(pub )?fn ' "$dir/host.blood")
   error_names "$dir/host.blood" "$dir/cases.blood" >"$dir/errors.txt" && host_errors "$dir/host.blood" "$dir/errors.txt" >"$dir/host.errors" || return 1
   while read -r entry arguments || [ -n "$entry" ]; do
-    local status observed certificate traced written strings events kind=number
+    local status observed certificate traced written strings events line traced_line plain_line kind=number
     if grep -Eq "^pub fn $entry\(.*\) -> (\[u8\]|str) (fails )?\{" "$dir/cases.blood"; then kind=text; fi
     if grep -Eq "^pub fn $entry\([^)]*\) (fails )?\{" "$dir/cases.blood"; then kind=nothing; fi
     fallible=
@@ -1117,7 +1139,9 @@ check_group() {
     rm -f "$dir"/{official,jit,traced}.{out,err} "$dir/$run.cert"
     (cd "$dir" && timeout -k 5 120 ./cases "$run" context.bin >official.out 2>official.err)
     status=$?
+    line=
     if [ "$status" = 101 ]; then
+      line=$(trap_line "$dir/official.err")
       name_trap "$dir/official.err"
       if [ $? = 2 ]; then
         echo "seed $seed run $run ($entry $arguments): the official diagnostics are unreadable"
@@ -1138,6 +1162,12 @@ check_group() {
     # shellcheck disable=SC2086
     timeout -k 5 120 "$jit" run "$dir/cases.blood" --host "$dir/host.blood" $arguments --entry "$entry" --context "$dir/context.bin" >"$dir/plain.out" 2>"$dir/plain.err"
     plain=$?
+    traced_line=$(take_line "$dir/jit.err")
+    plain_line=$(take_line "$dir/plain.err")
+    if [ "$plain_line" != "$traced_line" ] || ! same_line "$line" "$plain_line"; then
+      echo "seed $seed run $run ($entry $arguments): the jit stops at '$plain_line' and with a trace at '$traced_line' instead of '$line'"
+      mismatches=$((mismatches + 1))
+    fi
     if [ "$plain" != "$status" ] || ! cmp -s "$dir/official.out" "$dir/plain.out" || ! cmp -s "$dir/official.err" "$dir/plain.err"; then
       echo "seed $seed run $run ($entry $arguments): without a trace the jit ends with '$(cat "$dir/plain.out" "$dir/plain.err")' ($plain)"
       mismatches=$((mismatches + 1))
@@ -1280,9 +1310,16 @@ check_name_trap() {
   printf '%s\nbacktrace:\n  #0 0x4f\n' "$trap" >"$sample"
   name_trap "$sample" && echo 'trap: bounds_check' | cmp - "$sample" || return 1
   printf 'blood trap: shift_out_of_bounds in cases:cases.f at cases.blood:9\nbacktrace:\n  #0 cases_cases.f (0x4f)\n  #1 0x7e\n' >"$sample"
+  [ "$(trap_line "$sample")" = cases.blood:9 ] || return 1
   name_trap "$sample" && echo 'trap: shift_out_of_bounds' | cmp - "$sample" || return 1
   printf 'blood blame: caller cases.f at cases.blood:9:2\nblood trap: requires_violation in std.bytes.find at bytes.blood:1:2\n' >"$sample"
+  [ "$(trap_line "$sample")" = library ] || return 1
   name_trap "$sample" && echo 'trap: requires_violation' | cmp - "$sample" || return 1
+  same_line library cases.blood:3 && same_line cases.blood:3 cases.blood:3 && same_line '' '' || return 1
+  if same_line library '' || same_line cases.blood:3 cases.blood:4 || same_line cases.blood:3 ''; then return 1; fi
+  echo 'trap: bounds_check at /a b/cases.blood:12:5' >"$sample"
+  [ "$(take_line "$sample")" = cases.blood:12 ] && echo 'trap: bounds_check' | cmp - "$sample" || return 1
+  [ -z "$(take_line "$sample")" ] && echo 'trap: bounds_check' | cmp - "$sample" || return 1
   printf 'blood blame: caller cases.f at cases.blood:9:2\n%s\n' "$trap" >"$sample"
   if name_trap "$sample"; then return 1; fi
   { printf '%s\nunexpected\n' "$trap" && seq 100000; } >"$sample.long"
@@ -1757,5 +1794,5 @@ if ! check_errors; then
   exit 1
 fi
 
-{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo hosts && echo builds && echo structs && echo enums && echo matches && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
+{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo hosts && echo builds && echo structs && echo enums && echo matches && echo places && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
 rm -r "$work"

@@ -70,12 +70,12 @@ test "the functions of a host file answer the program" {
                 assert execute(parse_options(["run", "main.blood", "9", "--host", "host.blood"])?)? == 0
                 assert std.sys.Stdio.Capture.stdout_text()? == "48\n"
                 assert execute(parse_options(["run", "main.blood", "0", "--host", "host.blood"])?)? == TRAPPED
-                assert std.sys.Stdio.Capture.stderr_text()? == "trap: integer_overflow\n"
+                assert std.sys.Stdio.Capture.stderr_text()? == "trap: integer_overflow at host.blood:2:26\n"
                 assert execute(parse_options(["run", "main.blood", "9", "--host", "host.blood", "--fuel", "5", "--trace"])?)? == 0
                 assert std.sys.Stdio.Capture.stdout_text()? == "48\n48\n"
-                assert std.sys.Stdio.Capture.stderr_text()? == "trap: integer_overflow\nask 4 0 9\nanswer 4\nask 3 1 9\nanswer 8\n"
+                assert std.sys.Stdio.Capture.stderr_text()? == "trap: integer_overflow at host.blood:2:26\nask 4 0 9\nanswer 4\nask 3 1 9\nanswer 8\n"
                 assert execute(parse_options(["run", "main.blood", "0", "--host", "host.blood", "--fuel", "5", "--trace"])?)? == TRAPPED
-                assert std.sys.Stdio.Capture.stderr_text()?.ends_with("answer 8\nask 4 0 0\ntrap: integer_overflow\n")
+                assert std.sys.Stdio.Capture.stderr_text()?.ends_with("answer 8\nask 4 0 0\ntrap: integer_overflow at host.blood:2:26\n")
                 let alone: Option<u8> = try execute(parse_options(["run", "main.blood", "9"])?)
                 assert alone is .None
                 assert execute(parse_options(["certificate", "main.blood", "9", "--host", "host.blood", "--observe", "--fuel", "5"])?)? == 0
@@ -112,7 +112,7 @@ test "exit codes tell results, traps, refusals and broken runs apart" {
                 std.sys.Fs.write("wide.blood", std.bytes.of_str("fn half(x: u64) -> u64 { let a = x; let b = a; let c = b; let d = c; let e = d; let f = e; let g = f; let h = g; let i = h; let j = i; let k = j; let l = k; l }"))?
                 assert respond(["run", "main.blood", "4", "--host", "host.blood"]) == 0
                 assert respond(["run", "main.blood", "1", "--host", "host.blood"]) == TRAPPED
-                assert std.sys.Stdio.Capture.stderr_text()? == "trap: division_by_zero\n"
+                assert std.sys.Stdio.Capture.stderr_text()? == "trap: division_by_zero at main.blood:1:26\n"
                 assert respond(["run", "main.blood", "4", "--host", "wide.blood", "--stack", "1"]) == FAILED
                 assert std.sys.Stdio.Capture.stderr_text()?.ends_with("jit-blood: cannot run `half`: the call depth needs more stack memory than allowed\n")
                 for line in ["run", "run main.blood 4", "run none.blood", "run main.blood --host host.blood", "run main.blood 4 --host host.blood --entry other"] {

@@ -51,13 +51,18 @@ pub struct Program {
     pub depths: Vec<u64>
     /// Value of each node that consists only of literals and does not trap.
     pub constants: Vec<Option<u64>>
+    /// Where the expression of each node starts in the source, counted from 1. Zero stands for
+    /// code without a source, like that of the library.
+    pub places: Vec<u32>
+    /// The place of the nodes that follow.
+    pub place: u32
     pub functions: Vec<Function>
     /// Number of arguments of each host function.
     pub hosts: Vec<u64>
 }
 
 pub fn Program.new(hosts: Vec<u64>) -> Program {
-    Program { nodes: [], sizes: [], needs: [], depths: [], constants: [], functions: [], hosts: hosts.clone() }
+    Program { nodes: [], sizes: [], needs: [], depths: [], constants: [], places: [], place: 0, functions: [], hosts: hosts.clone() }
 }
 
 /// Code bytes for an operand that loads into `rcx` in one instruction.
@@ -175,6 +180,7 @@ pub fn Program.add(mut p: Program, node: Node) -> u64 {
     let constant = node_constant(p, node)
     p.depths.push(depth)
     p.constants.push(constant)
+    p.places.push(p.place)
     p.nodes.push(node)
     p.sizes.push(size)
     p.needs.push(need)
@@ -186,6 +192,7 @@ pub fn Program.unfolded(mut p: Program, node: u64) -> u64 {
     if p.constants[node] is .None { return node }
     let copy = p.add(p.nodes[node])
     p.constants[copy] = .None
+    p.places[copy] = p.places[node]
     copy
 }
 
@@ -264,7 +271,7 @@ priv fn summarize(known: Vec<Summary>, node: Node) -> Option<Summary> {
 /// `Prog.wf` of the proof for the arena, including the cached size of every node.
 pub fn Program.is_well_formed(p: Program) -> bool {
     let count = p.nodes.len()
-    if p.sizes.len() != count || p.needs.len() != count || p.depths.len() != count { return false }
+    if p.sizes.len() != count || p.needs.len() != count || p.depths.len() != count || p.places.len() != count { return false }
     let known: Vec<Summary> = Vec.with_capacity(count)
     for i in 0..count {
         let node = p.nodes[i]

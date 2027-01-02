@@ -47,6 +47,45 @@ test "logic binds weaker than comparisons and `&&` stronger than `||`" {
     }
 }
 
+test "the code of the source has places and that of the library has none" {
+    let source = """
+        struct P { a: u64, s: str }
+        enum E { One(u64), Two { s: str } }
+        struct Bad { n: u64 }
+        fn swap(mut p: P, n: u64) -> Option<u64> { p.a = n; p.s.push("x"); if n > 3 { .None } else { .Some(p.a) } }
+        fn risky(n: u64) -> P fails { Bad } { if n == 2 { fail Bad { n } }; P { a: n, s: "a$$n" } }
+        fn pick(e: E) -> u64 { match e { .One(n) => n / 2, .Two { s } => s.len() << 3 } }
+        fn main(d: [u8], n: u64) -> u64 {
+            let v: Vec<u64> = [1, 2, n]
+            v[1] += d[n].to_u64()
+            let p = risky(n) catch { Bad { n: m } => P { a: m, s: "b" } }
+            let w = swap(mut p, n) ?? v[0]
+            for x in v { w += x * 2 }
+            for b in d { if b == 7 { continue }; w -= 1 }
+            let at = std.bytes.rfind_byte(d[1..], 9) ?? pick(E.Two { s: "q" })
+            let small: u8 = (if n > 2 { 4 } else { 5 }) * 6
+            while w > 9 && !(v.len() == 9) { w = w / 3 }
+            w + at + small.to_u64() + match n { 1 => 1, _ => v.len() % n }
+        }
+    """
+    let m = lower(source)?
+    let own = m.results.len()
+    assert m.program.functions.len() > own && m.program.places.len() == m.program.nodes.len()
+    for i in 0..m.program.functions.len() {
+        let waiting: Vec<u64> = [m.program.functions[i].body]
+        let count: u64 = 0
+        while count < waiting.len() {
+            let node = waiting[count]
+            assert (m.program.places[node] != 0) == (i < own)
+            assert m.program.places[node].to_u64() <= source.len()
+            for child in children(m.program.nodes[node]) {
+                if child is .Some(below) { waiting.push(below) }
+            }
+            count += 1
+        }
+    }
+}
+
 test "layout does not change the program" {
     let plain = "let x = n + m * 2\nif x > 3 && p { x } else { one(x) }"
     let expected = listing(around(plain, "u64"))?

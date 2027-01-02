@@ -58,8 +58,8 @@ theorem sim_fn {n : Nat} (G : Global E p K) (IH : SimTm E p K n) : SimFn E p K n
   let extra := fn.locals - fn.arity
   let P := fnPos p f
   have at₀ : At E P ([.push .rbp, .movRR .rbp .rsp, .movImm .rax 0#64] ++ (zeros extra ++
-      (compile (fn.labels (fnPos p) trapPos P) fn.body extra (P + 15 + 2 * extra)
-        (fn.labels (fnPos p) trapPos P).epilogue (fn.labels (fnPos p) trapPos P).epilogue ++
+      (compile (fn.labels (fnPos p) (sitePos p) P) fn.body extra (P + 15 + 2 * extra)
+        (fn.labels (fnPos p) (sitePos p) P).epilogue (fn.labels (fnPos p) (sitePos p) P).epilogue ++
         [.movRR .rsp .rbp, .pop .rbp, .ret]))) := hcode
   have at₁ : At E (P + 2) _ := at₀.tail
   have at₂ : At E (P + 5) _ := at₁.tail
@@ -426,18 +426,18 @@ theorem sim_host {n : Nat} {f : Word} {args : List Tm} {s s' : St} {r : Res} {t 
             Option.bind_some, branch_rel (show suspendPos < 2 ^ 31 by decide) (show P + 31 < 2 ^ 31 by omega),
             Option.map_some]
           rfl)
-        have b₀ : At E 278 (_ :: _) := G.suspendAt
-        have b₁ : At E 285 _ := b₀.tail
-        have b₂ : At E 292 _ := b₁.tail
-        have b₃ : At E 299 _ := b₂.tail
-        have b₄ : At E 306 _ := b₃.tail
-        have b₅ : At E 316 _ := b₄.tail
+        have b₀ : At E 376 (_ :: _) := G.suspendAt
+        have b₁ : At E 383 _ := b₀.tail
+        have b₂ : At E 390 _ := b₁.tail
+        have b₃ : At E 397 _ := b₂.tail
+        have b₄ : At E 404 _ := b₃.tail
+        have b₅ : At E 414 _ := b₄.tail
         have r15₆ : m₆.regs .r15 = E.addr K := h₃.rel.r15
-        let u₁ := (m₆.write (K + 12) f).goto 285
-        let u₂ := (u₁.write (K + 13) (E.addr k)).goto 292
-        let u₃ := (u₂.write (K + 14) (m₆.regs .rbp)).goto 299
-        let u₄ := (u₃.write (K + 10) (m₆.regs .r14)).goto 306
-        let u₅ := (u₄.set .rax (BitVec.ofNat 64 askCode)).goto 316
+        let u₁ := (m₆.write (K + 12) f).goto 383
+        let u₂ := (u₁.write (K + 13) (E.addr k)).goto 390
+        let u₃ := (u₂.write (K + 14) (m₆.regs .rbp)).goto 397
+        let u₄ := (u₃.write (K + 10) (m₆.regs .r14)).goto 404
+        let u₅ := (u₄.set .rax (BitVec.ofNat 64 askCode)).goto 414
         have t₁ : Reach E m₆ u₁ := run_store G (b := .r15) (i := 12) (by decide) rfl r15₆ b₀
         have t₂ : Reach E u₁ u₂ := run_store G (q := u₁) (b := .r15) (i := 13) (by decide) rfl r15₆ b₁
         have t₃ : Reach E u₂ u₃ := run_store G (q := u₂) (b := .r15) (i := 14) (by decide) rfl r15₆ b₂
@@ -716,7 +716,8 @@ theorem sim_tm {n : Nat} (G : Global E p K) (IH : SimTm E p K n) (IHc : SimCnd E
   | stop tr =>
     simp only [eval, Option.some.injEq, Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
-    exact ⟨_, jmp_to at_ G.small rfl h.pc (trapPos_lt tr), .of_mem rfl, h.trapped tr⟩
+    obtain ⟨m', r, mem, halts⟩ := run_site G h tr (pos + 5)
+    exact ⟨m', (jmp_to at_ G.small rfl h.pc (G.siteAt tr (pos + 5)).1).trans r, .of_mem mem, halts⟩
   | ctxAt e =>
     simp only [need] at hn
     simp only [compile] at at_

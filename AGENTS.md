@@ -20,8 +20,9 @@ proven and what is not. The planned use is running code that a language model wr
   `tests/numbers` those for arithmetic and control flow, `tests/options`, `tests/errors`,
   `tests/literals` and `tests/lists` those for these values, `tests/hosts` those for host and
   entry functions that can fail, `tests/builds` those for programs that build texts,
-  `tests/structs` those for structs and `mut` parameters, `tests/enums` those for enums, and
-  `tests/matches` those for `match` with numbers, `bool` and strings.
+  `tests/structs` those for structs and `mut` parameters, `tests/enums` those for enums,
+  `tests/matches` those for `match` with numbers, `bool` and strings, and `tests/places` those
+  for the lines of traps.
 - `proof/BloodJit/CrossCheck.lean` compares the machine model with definitions copied from
   the Rattle repository. Their license is in `licenses`.
 
@@ -46,6 +47,9 @@ proven and what is not. The planned use is running code that a language model wr
   the namespace and `<CR>` for a carriage return. Read the messages of both compilers: each
   has to refuse the program for the reason that the case is about. `scripts/acceptance.sh`
   compares them with `messages.txt` in the same directory, which gets a line for each program.
+- Every node of a source needs the place where its expression starts, and those of the library
+  have none, see `Program.places`. `scripts/differential.sh` compares the line of each trap with
+  official Blood.
 - Hostile sources must not exhaust the host. Keep the limits on size, nesting and scope.
 - Update the README when the language, the proven statement or its assumptions change.
 

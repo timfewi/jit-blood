@@ -13,15 +13,30 @@ theorem Here.trapped {t pos : Nat} {s : St} {m : Mach} (h : Here E K fr t pos s 
     HaltAt E K (.trap tr) s.fuel (m.goto (trapPos tr)) :=
   ⟨⟨h.rel.r15, h.rel.rbx, h.rel.session.same (fun _ _ _ => rfl) rfl rfl⟩, rfl⟩
 
+/-- After a branch to a trap the machine reaches the code that ends the program. -/
+theorem run_site {t pos : Nat} {s : St} {m : Mach} (G : Global E p K) (h : Here E K fr t pos s m)
+    (tr : Trap) (next : Nat) :
+    ∃ m', Reach E (m.goto (sitePos p tr next)) m' ∧ m'.mem = m.mem ∧ HaltAt E K (.trap tr) s.fuel m' := by
+  rcases (G.siteAt tr next).2 with direct | ⟨w, is, at_⟩
+  · exact ⟨_, .refl _, rfl, by rw [direct]; exact h.trapped tr⟩
+  · generalize sitePos p tr next = q at at_
+    let m₁ := ((m.goto q).set .rcx w).goto (q + 10)
+    have r₁ : Reach E (m.goto q) m₁ := .one at_ rfl rfl
+    have at₁ : At E (q + 10) _ := at_.tail
+    have r₂ := jmp_to (m := m₁) at₁ G.small rfl rfl (trapPos_lt tr)
+    exact ⟨_, r₁.trans r₂, rfl, ⟨h.rel.r15, h.rel.rbx, h.rel.session.same (fun _ _ _ => rfl) rfl rfl⟩, rfl⟩
+
 /-- A conditional branch to a trap either traps or falls through without changing registers. -/
 theorem run_guard {t pos next : Nat} {s : St} {m : Mach} {c : Cond} {tr : Trap} {bad : Bool} {is}
     (G : Global E p K) (h : Here E K fr t pos s m)
-    (at_ : At E pos (.jcc c (rel (trapPos tr) next) :: is)) (hn : next = pos + 6)
+    (at_ : At E pos (.jcc c (rel (sitePos p tr next) next) :: is)) (hn : next = pos + 6)
     (hc : c.holds m = some bad) :
     ∃ m', Reach E m m' ∧ m'.mem = m.mem ∧
       if bad then HaltAt E K (.trap tr) s.fuel m' else Here E K fr t (pos + 6) s m' ∧ m'.regs = m.regs := by
   cases bad with
-  | true => exact ⟨_, jcc_taken at_ G.small hn h.pc hc (trapPos_lt tr), rfl, h.trapped tr⟩
+  | true =>
+    obtain ⟨m', r, mem, halts⟩ := run_site G h tr next
+    exact ⟨m', (jcc_taken at_ G.small hn h.pc hc (G.siteAt tr next).1).trans r, mem, halts⟩
   | false => exact ⟨_, jcc_skipped at_ h.pc hc, rfl, h.goto, rfl⟩
 
 theorem setcc_value {rax : Word} {b : Bool} (h : rax = 0#64) :
@@ -63,7 +78,7 @@ theorem neg_holds (c : Cond) (m : Mach) {b : Bool} (h : c.holds m = some b) :
 
 /-- The operator code computes `BinOp.eval` or reaches the matching trap. -/
 theorem sim_op {F : Labels} {t pos : Nat} {s : St} {m : Mach} (G : Global E p K)
-    (hF : F.trapAt = trapPos) (op : BinOp) (at_ : At E pos (opCode F op pos))
+    (hF : F.trapAt = sitePos p) (op : BinOp) (at_ : At E pos (opCode F op pos))
     (h : Here E K fr t pos s m) :
     ∃ m', Reach E m m' ∧ m'.mem = m.mem ∧
       match op.eval (m.regs .rax) (m.regs .rcx) with
@@ -76,7 +91,7 @@ theorem sim_op {F : Labels} {t pos : Nat} {s : St} {m : Mach} (G : Global E p K)
   generalize ha : m.regs .rax = a
   generalize hb : m.regs .rcx = b
   have arith : ∀ (i : Instr) (is : List Instr) (m₁ : Mach) (bad : Bool) (w : Word),
-      size i = 3 → At E pos (i :: .jcc .b (rel (trapPos .overflow) (pos + 9)) :: is) →
+      size i = 3 → At E pos (i :: .jcc .b (rel (sitePos p .overflow (pos + 9)) (pos + 9)) :: is) →
       exec E i (pos + 3) m = some m₁ → m₁.pc = pos + 3 → m₁.mem = m.mem →
       (∀ r, r ≠ .rax → r ≠ .rcx → r ≠ .rdx → m₁.regs r = m.regs r) →
       m₁.cf = some bad → m₁.regs .rax = w →
@@ -92,7 +107,7 @@ theorem sim_op {F : Labels} {t pos : Nat} {s : St} {m : Mach} (G : Global E p K)
     cases bad
     · exact ⟨h₂.1, by rw [h₂.2, hw]⟩
     · exact h₂
-  have divide : ∀ is, At E pos ([.test .rcx .rcx, .jcc .e (rel (trapPos .divZero) (pos + 9)),
+  have divide : ∀ is, At E pos ([.test .rcx .rcx, .jcc .e (rel (sitePos p .divZero (pos + 9)) (pos + 9)),
         .alu .xor .rdx .rdx, .div .rcx] ++ is) →
       ∃ m', Reach E m m' ∧ m'.mem = m.mem ∧
         if b = 0#64 then HaltAt E K (.trap .divZero) s.fuel m'
@@ -140,7 +155,7 @@ theorem sim_op {F : Labels} {t pos : Nat} {s : St} {m : Mach} (G : Global E p K)
       (∀ (q : Mach) n, exec E i n q =
         some (((q.set .rax (f (q.regs .rax) ((q.regs .rcx).toNat % 64))).flags none none).goto n)) →
       At E pos ([.movImm .rdx 64#64, .alu .cmp .rcx .rdx,
-        .jcc .ae (rel (trapPos .shift) (pos + 19)), i] ++ is) →
+        .jcc .ae (rel (sitePos p .shift (pos + 19)) (pos + 19)), i] ++ is) →
       ∃ m', Reach E m m' ∧ m'.mem = m.mem ∧
         if b.toNat < 64 then Here E K fr t (pos + 22) s m' ∧ m'.regs .rax = f a b.toNat
         else HaltAt E K (.trap .shift) s.fuel m' := by

@@ -18,20 +18,20 @@ namespace BloodJit
 section
 variable {E : Env} {p : Prog} {K : Nat}
 
-theorem size_traps : sizeAll (allTraps.flatMap trapCode) = 105 := rfl
+theorem size_traps : sizeAll (allTraps.flatMap trapCode) = 203 := rfl
 
 theorem size_enter (arity mainPos : Nat) : sizeAll (enterCode arity mainPos) = 109 := by
   simp only [enterCode, saveCode, List.cons_append, List.nil_append, sizeAll, size]
 
-theorem size_fnCode (fnAt : Nat → Nat) (trapAt : Trap → Nat) (fn : Fn) (pos : Nat) :
+theorem size_fnCode (fnAt : Nat → Nat) (trapAt : Trap → Nat → Nat) (fn : Fn) (pos : Nat) :
     sizeAll (fn.code fnAt trapAt pos) = fn.len := by
   simp only [Fn.code, sizeAll_append, size_zeros, size_compile, sizeAll, size, Fn.len]
 
 /-- The image of a suffix of the function table contains each function at its position. -/
 theorem fns_at : ∀ (rest done : Prog), p = done ++ rest →
-    At E (fnPos p done.length) (fnsCode (fnPos p) rest (fnPos p done.length)) →
+    At E (fnPos p done.length) (fnsCode (fnPos p) (sitePos p) rest (fnPos p done.length)) →
     ∀ (i : Nat) (fn : Fn), rest[i]? = some fn →
-      At E (fnPos p (done.length + i)) (fn.code (fnPos p) trapPos (fnPos p (done.length + i))) := by
+      At E (fnPos p (done.length + i)) (fn.code (fnPos p) (sitePos p) (fnPos p (done.length + i))) := by
   intro rest
   induction rest with
   | nil => intro done _ _ i fn h; simp at h
@@ -65,7 +65,8 @@ theorem frame_le {fn : Fn} : ∀ {p : Prog}, fn ∈ p → fn.frame ≤ p.frame :
     · exact Nat.le_trans (ih h) (Nat.le_max_right _ _)
 
 theorem size_fnsCode : ∀ (rest done : Prog), p = done ++ rest →
-    fnPos p done.length + sizeAll (fnsCode (fnPos p) rest (fnPos p done.length)) = fnPos p p.length := by
+    fnPos p done.length + sizeAll (fnsCode (fnPos p) (sitePos p) rest (fnPos p done.length)) =
+      fnPos p p.length := by
   intro rest
   induction rest with
   | nil => intro done hp; simp only [fnsCode, sizeAll, hp, List.append_nil, Nat.add_zero]
@@ -79,11 +80,38 @@ theorem size_fnsCode : ∀ (rest done : Prog), p = done ++ rest →
     simp only [fnsCode, sizeAll_append, size_fnCode]
     omega
 
-/-- The six sections of the program image. -/
-theorem sections {arity main : Nat} (h : At E 0 (programCode (fnPos p) p main arity)) :
+theorem size_stubsCode (base : Nat) : ∀ (all : List Site) (i : Nat),
+    sizeAll (stubsCode base all i) = 15 * all.length
+  | [], _ => rfl
+  | (_, t) :: rest, i => by
+    simp only [stubsCode, stubCode, List.cons_append, List.nil_append, sizeAll, size, size_stubsCode base rest,
+      List.length_cons]
+    omega
+
+/-- The stub with a number behind those in front of it. -/
+theorem stub_at {base : Nat} : ∀ (all : List Site) (i : Nat), At E (base + 15 * i) (stubsCode base all i) →
+    ∀ (j pos : Nat) (t : Trap), all[j]? = some (pos, t) →
+      ∃ is, At E (base + 15 * (i + j)) (stubCode base (i + j) t ++ is)
+  | [], _, _, _, _, _, h => by simp at h
+  | (q, u) :: rest, i, at_, j, pos, t, h => by
+    cases j with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨_, rfl⟩ := h
+      exact ⟨_, at_⟩
+    | succ j =>
+      have at' : At E (base + 15 * i + 15) (stubsCode base rest (i + 1)) := at_.right
+      have e : base + 15 * i + 15 = base + 15 * (i + 1) := by omega
+      rw [e] at at'
+      have := stub_at rest (i + 1) at' j pos t (by simpa using h)
+      rwa [show i + 1 + j = i + (j + 1) by omega] at this
+
+/-- The seven sections of the program image. -/
+theorem sections {arity main : Nat} (h : At E 0 (programCode (fnPos p) (p.sites (fnPos p)) p main arity)) :
     At E 0 (enterCode arity (fnPos p main)) ∧ At E 109 finishCode ∧
-      At E 173 (allTraps.flatMap trapCode) ∧ At E 278 suspendCode ∧ At E 321 resumeCode ∧
-      At E 423 (fnsCode (fnPos p) p 423) := by
+      At E 173 (allTraps.flatMap trapCode) ∧ At E 376 suspendCode ∧ At E 419 resumeCode ∧
+      At E 521 (fnsCode (fnPos p) (sitePos p) p 521) ∧
+      At E (fnPos p p.length) (stubsCode (fnPos p p.length) (p.sites (fnPos p)).all.toList 0) := by
   have e₂ : sizeAll finishCode = 64 := rfl
   have e₄ : sizeAll suspendCode = 43 := rfl
   have e₅ : sizeAll resumeCode = 102 := rfl
@@ -97,7 +125,35 @@ theorem sections {arity main : Nat} (h : At E 0 (programCode (fnPos p) p main ar
   rw [e₄] at h₄
   have h₅ := h₄.right
   rw [e₅] at h₅
-  exact ⟨h.left, h₁.left, h₂.left, h₃.left, h₄.left, h₅⟩
+  have h₆ : At E (173 + 203 + 43 + 102 + sizeAll (fnsCode (fnPos p) (sitePos p) p 521))
+    (stubsCode (fnPos p p.length) (p.sites (fnPos p)).all.toList 0) := h₅.right
+  have e₆ := size_fnsCode (p := p) p [] rfl
+  simp only [List.length_nil] at e₆
+  have e₇ : 173 + 203 + 43 + 102 + sizeAll (fnsCode (fnPos p) (sitePos p) p 521) = fnPos p p.length := e₆
+  rw [e₇] at h₆
+  exact ⟨h.left, h₁.left, h₂.left, h₃.left, h₄.left, h₅.left, h₆⟩
+
+/-- Every branch to a trap ends at the code for this trap, whatever the search returns. -/
+theorem site_at {arity main : Nat} (h : At E 0 (programCode (fnPos p) (p.sites (fnPos p)) p main arity))
+    (small : fnPos p p.length + 15 * (p.sites (fnPos p)).all.size < 2 ^ 31) (t : Trap) (pos : Nat) :
+    SiteAt E t (sitePos p t pos) := by
+  have direct : SiteAt E t (trapPos t) := ⟨trapPos_lt t, .inl rfl⟩
+  simp only [sitePos, Sites.trapAt]
+  generalize (p.sites (fnPos p)).search pos 64 0 (p.sites (fnPos p)).all.size = i
+  split
+  · rename_i q other hi
+    split
+    · rename_i same
+      subst same
+      have lt : i < (p.sites (fnPos p)).all.size := (Array.getElem?_eq_some_iff.mp hi).1
+      have at_ := stub_at (p.sites (fnPos p)).all.toList 0 (sections h).2.2.2.2.2.2 i q other (by simpa using hi)
+      rw [Nat.zero_add] at at_
+      obtain ⟨is, at_⟩ := at_
+      refine ⟨?_, .inr ⟨_, is, at_⟩⟩
+      show fnPos p p.length + 15 * i < 2 ^ 31
+      omega
+    · exact direct
+  · exact direct
 
 /-- User addresses end here. Below this bound every address is canonical with 48-bit and with
 57-bit virtual addresses, so the processor accepts it. -/
@@ -166,33 +222,35 @@ structure Returned (E : Env) (K : Nat) (out : Outcome) (m m' : Mach) : Prop wher
 
 theorem global_of_call {main : Nat} {fn : Fn} {args answers : List Word} {fuel depth : Word} {m : Mach}
     (h : HostCall E p K main fn args answers fuel depth m) :
-    Global E p K ∧ At E 0 (programCode (fnPos p) p main fn.arity) := by
+    Global E p K ∧ At E 0 (programCode (fnPos p) (p.sites (fnPos p)) p main fn.arity) := by
   have hc := h.code
   simp only [assemble, assembleAt, h.entry] at hc
   split at hc
   · rename_i hfit
     have hcode := Option.some.inj hc
     simp only [Prog.fits, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hfit
-    have at_ : At E 0 (programCode (fnPos p) p main fn.arity) := ⟨[], by simp [hcode]⟩
-    have atFns : At E (fnPos p 0) (fnsCode (fnPos p) p (fnPos p 0)) := by
-      exact (sections at_).2.2.2.2.2
+    have at_ : At E 0 (programCode (fnPos p) (p.sites (fnPos p)) p main fn.arity) := ⟨[], by simp [hcode]⟩
+    have atFns : At E (fnPos p 0) (fnsCode (fnPos p) (sitePos p) p (fnPos p 0)) := by
+      exact (sections at_).2.2.2.2.2.1
+    have small : fnPos p p.length + 15 * (p.sites (fnPos p)).all.size < 2 ^ 31 := hfit.2
     have stack : E.stackBase + 8 * E.slots ≤ 2 ^ 64 := Nat.le_trans h.stack (by decide)
     have ctxFit : E.ctxBase.toNat + E.ctx.length < 2 ^ 64 := Nat.lt_of_le_of_lt h.ctxFit (by decide)
     refine ⟨{
-      small := ?_, fnAt := ?_, fnFit := ?_, stack := stack, block := h.block, ctxFit := ctxFit
+      small := ?_, fnAt := ?_, siteAt := site_at at_ small, fnFit := ?_, stack := stack, block := h.block, ctxFit := ctxFit
       finishAt := (sections at_).2.1, suspendAt := (sections at_).2.2.2.1
       resumeAt := (sections at_).2.2.2.2.1 }, at_⟩
     · have hsize := size_fnsCode (p := p) p [] rfl
       simp only [List.length_nil] at hsize
-      have : E.code.length = fnPos p 0 + sizeAll (fnsCode (fnPos p) p (fnPos p 0)) := by
+      have : E.code.length = fnPos p 0 + sizeAll (fnsCode (fnPos p) (sitePos p) p (fnPos p 0)) +
+          15 * (p.sites (fnPos p)).all.size := by
         rw [← hcode, encodeAll_length]
-        simp only [programCode, sizeAll_append, size_traps]
+        simp only [programCode, sizeAll_append, size_traps, size_stubsCode, Array.length_toList]
         have e2 : sizeAll finishCode = 64 := rfl
-        have e3 : fnPos p 0 = 423 := rfl
-        have e4 : fnBase = 423 := rfl
+        have e3 : fnPos p 0 = 521 := rfl
+        have e4 : fnBase = 521 := rfl
         have e5 : sizeAll suspendCode = 43 := rfl
         have e6 : sizeAll resumeCode = 102 := rfl
-        rw [size_enter, e2, e3, e4, e5, e6]; omega
+        rw [size_enter, e2, e3, e4, e5, e6]; simp only [sitePos]; omega
       omega
     · intro f g hg
       have := fns_at (E := E) p [] rfl atFns f g hg
@@ -203,16 +261,16 @@ theorem global_of_call {main : Nat} {fn : Fn} {args answers : List Word} {fuel d
       exact ⟨this.1.1, this.1.2, this.2, frame_le hmem⟩
   · cases hc
 
-theorem trap_at {arity main : Nat} (at_ : At E 0 (programCode (fnPos p) p main arity)) (t : Trap) :
-    ∃ is, At E (trapPos t) (.movImm .rax (BitVec.ofNat 64 t.code) ::
-      .jmp (rel finishPos (trapPos t + 15)) :: is) := by
-  have a₀ : At E 173 [_, _, _, _, _, _, _, _, _, _, _, _, _, _] := (sections at_).2.2.1
-  have a₁ : At E 188 _ := a₀.tail.tail
-  have a₂ : At E 203 _ := a₁.tail.tail
-  have a₃ : At E 218 _ := a₂.tail.tail
-  have a₄ : At E 233 _ := a₃.tail.tail
-  have a₅ : At E 248 _ := a₄.tail.tail
-  have a₆ : At E 263 _ := a₅.tail.tail
+theorem trap_at {arity main : Nat}
+    (at_ : At E 0 (programCode (fnPos p) (p.sites (fnPos p)) p main arity)) (t : Trap) :
+    ∃ is, At E (trapPos t) (trapCode t ++ is) := by
+  have a₀ : At E 173 (trapCode .overflow ++ _) := (sections at_).2.2.1
+  have a₁ : At E 202 (trapCode .divZero ++ _) := a₀.right
+  have a₂ : At E 231 (trapCode .shift ++ _) := a₁.right
+  have a₃ : At E 260 (trapCode .bounds ++ _) := a₂.right
+  have a₄ : At E 289 (trapCode .fuel ++ _) := a₃.right
+  have a₅ : At E 318 (trapCode .depth ++ _) := a₄.right
+  have a₆ : At E 347 (trapCode .contract ++ _) := a₅.right
   cases t
   · exact ⟨_, a₀⟩
   · exact ⟨_, a₁⟩
@@ -307,13 +365,23 @@ theorem compiler_correct {main : Nat} {fn : Fn} {args answers : List Word} {fuel
         simp only [Option.some.injEq] at he
         subst he
         obtain ⟨is, b₀⟩ := trap_at at_ tr
-        let u₁ := (m₃.set .rax (BitVec.ofNat 64 tr.code)).goto (trapPos tr + 10)
-        have t₁ : Reach E m₃ u₁ := .one b₀ post₃ rfl
-        have t₂ := jmp_to (m := u₁) (b₀.tail : At E (trapPos tr + 10) _) G.small rfl rfl
-          (show finishPos < 2 ^ 31 by decide)
+        have b₁ : At E (trapPos tr + 7) _ := b₀.tail
+        have b₂ : At E (trapPos tr + 14) _ := b₁.tail
+        have b₃ : At E (trapPos tr + 24) _ := b₂.tail
+        let u₁ := (m₃.write (K + 13) (m₃.regs .rcx)).goto (trapPos tr + 7)
+        let u₂ := (u₁.write (K + 14) (m₃.regs .rbp)).goto (trapPos tr + 14)
+        let u₃ := (u₂.set .rax (BitVec.ofNat 64 tr.code)).goto (trapPos tr + 24)
+        have t₁ : Reach E m₃ u₁ := run_store G (b := .r15) (i := 13) (by decide) post₃ r15₃ b₀
+        have t₂ : Reach E u₁ u₂ := run_store G (q := u₁) (b := .r15) (i := 14) (by decide) rfl r15₃ b₁
+        have t₃ : Reach E u₂ u₃ := .one b₂ rfl rfl
+        have t₄ := jmp_to (m := u₃) b₃ G.small rfl rfl (show finishPos < 2 ^ 31 by decide)
+        have low : ∀ j, j ≠ K + 13 → j ≠ K + 14 → u₃.mem j = m₃.mem j := by
+          intro j h13 h14
+          simp [u₃, u₂, u₁, Mach.write, Mach.set, Mach.goto, h13, h14]
         obtain ⟨m', r', ret', saved', status', left', _, _, above'⟩ :=
-          finish (u := u₁.goto finishPos) (left := s'.fuel) (t₁.trans t₂) rfl r15₃ rbx₃
-            (session₃.same (fun _ _ _ => rfl) rfl rfl) (fun _ _ => rfl)
+          finish (u := u₃.goto finishPos) (left := s'.fuel) (t₁.trans (t₂.trans (t₃.trans t₄))) rfl r15₃ rbx₃
+            (session₃.same (fun j _ _ => low j (by omega) (by omega)) rfl rfl)
+            (fun j hj => by simp only [blockWords] at hj; exact low j (by omega) (by omega))
         exact ⟨m', r', ret'.1, ret'.2, saved', ⟨status', left'⟩, above'⟩
       | ask f ws =>
         simp only [Option.some.injEq] at he
