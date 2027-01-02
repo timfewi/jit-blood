@@ -281,7 +281,7 @@ test "operators with a second meaning are refused" {
 }
 
 test "numbers in an if take their type from the outside or the left" {
-    let message = "give the numbers in this `if` a type, for example 5u64"
+    let message = "give the numbers in this `if` or `match` a type, for example 5u64"
     let choice = "(if b { 1 } else { 2 })"
     for expression in ["$choice == 1u64", "$choice + 1 == 3u64", "1 + $choice == 3u64", "($choice + 5u64).to_u8() == 1", "(if b { $choice } else { 3 }) < 1u64"] {
         assert refusal("fn main(b: bool) -> bool { $expression }").ends_with(message)
@@ -296,7 +296,7 @@ test "numbers in an if take their type from the outside or the left" {
 }
 
 test "a number that is more than a literal takes no type from the other branch" {
-    let message = "a number in this `if` has no type; write for example 0u64"
+    let message = "a number in this `if` or `match` has no type; write for example 0u64"
     for number in ["1 + 2", "let y = 1u8; 0", "if d.len() > 1 { 1 } else { 0 }", "if d.len() > 1 { return } else { 0 }"] {
         let value = "(if d.len() > 3 { n } else { $number })"
         for use in ["$value > 1", "1 < $value", "$value + n == n", "1 + $value == n", "~$value == n", "(if n > 1 { $value } else { 1 }) > 1", "d[$value] > 1", "d[1 + $value] > 1", "d[$value..].len() > 1", "d[n..$value].len() > 1", "d[..=$value].len() > 1"] {
@@ -2335,10 +2335,10 @@ test "what Blood allows for enums and the JIT does not is refused with a reason"
     for case in [
         ("enum E { A, B(E) }\nfn main() { }", "belongs to itself"), ("enum E { A }\nfn f() fails { E } { }\nfn main() { }", "only a struct can be an error here"), ("enum E { A(Vec<u64>) }\nfn main() { }", "a field cannot be a `[u8]` or a `Vec`")
         ("enum E { A, B(u64) }\nstruct S { e: E = .B(1) }\nfn main() { }", "only a variant without fields is supported as a default"), ("${ITEMS}fn main(t: Tint) { }\nfn f(o: Option<Tint>) { }", "an `Option` can only hold a u64, u8 or bool")
-        ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Count(n); match i { .Count(5) => 1, _ => 2 } }", "expected a name"), ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Count(n); match i { .Count(x) if x > 1 => 1, _ => 2 } }", "expected `=>`")
-        ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Both(.Off, .None); match i { .Both(.Off, _) => 1, _ => 2 } }", "expected a name"), ("${ITEMS}fn main(n: u64) -> u64 { match n { 1 => 1, _ => 2 } }", "only an `Option` or an enum can be matched")
-        ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Word(\"a\"); let s = match i { .Word(w) => w, _ => \"b\" }; s.len() }", "write `.clone()` behind it"), ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Word(\"a\"); let j = i; j.size() }", "write `.clone()` behind it")
-        ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Word(\"a\"); match i { .Word(w) => { i.fill(\"b\"); w.len() }, _ => 2 } }", "write `.clone()` in front of the change"), ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Word(\"a\"); match i { .Word(w) => { let k = w.len(); i.fill(\"b\"); k }, _ => 2 } }", "accepted")
+        ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Count(n); match i { .Count(5) => 1, _ => 2 } }", "expected a name"), ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Count(n); match i { .Count(x) if x > 1 => 1, _ => 2 } }", "an arm cannot have a condition here; write an `if` behind the `=>`")
+        ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Both(.Off, .None); match i { .Both(.Off, _) => 1, _ => 2 } }", "expected a name"), ("${ITEMS}fn main(n: u64) -> u64 { let v: Vec<u64> = [n]; match v { _ => 2 } }", "only an `Option`, an enum, a number, a `bool` or a `str` can be matched")
+        ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Word(\"a\"); let s = match i { .Word(w) => w, _ => \"b\" }; s.len() }", "this text ends with the name from the pattern that it belongs to"), ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Word(\"a\"); let j = i; j.size() }", "write `.clone()` behind it")
+        ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Word(\"a\"); match i { .Word(w) => { i.fill(\"b\"); w.len() }, _ => 2 } }", "write `.clone()` in front of that"), ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Word(\"a\"); match i { .Word(w) => { let k = w.len(); i.fill(\"b\"); k }, _ => 2 } }", "accepted")
         ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Word(\"a\"); match i { .Word(w) => { i = .Empty; 3 }, _ => 2 } }", "accepted"), ("${ITEMS}fn main(n: u64) -> u64 { let i: Item = .Word(\"a\"); for _ in 0..2 { match i { .Word(w) => { let _ = w.len(); i = .Empty }, _ => () } }; i.size() }", "accepted")
     ] {
         let (source, expected) = case
@@ -2358,6 +2358,66 @@ test "what Blood allows for enums and the JIT does not is refused with a reason"
 
 /// An enum with 200 variants that each hold the type `of`.
 priv fn wide_enum(i: u64, of: str) -> str { "@derive(Eq)\nenum E$i { ${std.text.join(["V$k($of)" for k in 0..200], ", ")} }\n" }
+
+test "a match compares numbers, bools and strings with its patterns" {
+    let head = "const LIMIT: u64 = 40\nconst low: u8 = 'a'\nfn next(mut n: u64) -> u64 {\n    n += 1\n    n\n}\n"
+    let wrong: Vec<str> = []
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for (body, expected) in [
+                ("match n { 7 => 1, _ => 2 }", 1u64), ("match n { 0 | 7 | 7 => 1, _ => 2 }", 1), ("match n { 1 |\n 7 => 1, _ => 2 }", 1), ("match n * 6 - 2 { LIMIT => 1, _ => 2 }", 1), ("match n { LIMIT | std.u64.MAX => 1, 0 => 2, x => x * 3 }", 21)
+                ("match n.to_u8() + 90 { 'a' => 1, 'b' => 2, _ => 3 }", 1), ("match n.to_u8() + 91 { low => low.to_u64() }", 98), ("match n > 3 { true => 1, false => 2 }", 1), ("match n > 7 { true => 1, x => if x { 2 } else { 3 } }", 3)
+                ("match \"$$n\" { \"\" => 1, \"7\" => 2, _ => 3 }", 2), ("match \"$$n\" { \"77\" | r\"\\x37\" => 1, \"\\x37\" => 2, _ => 3 }", 2), ("match \"$$n$$$$\" { \"7\" => 1, \"7$$$$\" => 2, _ => 3 }", 2), ("match \"a$$n\" { s => s.len() }", 2)
+                ("let m = n; let k = match next(mut m) { 7 => 1, 8 => m, _ => 3 }; k * 10 + m", 88), ("let m = n; match m { 7 => m = 1, x => m = x + 1 }; match m { 1 => m += 4, _ => () }; m", 5), ("let m = n; match m { x => { m = 1; x * 10 + m } }", 71)
+                ("let s = \"a$$n\"; match s { \"a7\" => s.push(\"b\"), _ => s.clear() }; match s { \"a7b\" => 1, _ => 2 }", 1), ("let sum: u64 = 0; for i in 0..n { match i { 1 | 2 => continue, 5 => break, _ => sum += i } }; sum", 7)
+                ("match n { 7 => match n { 7 => 5, _ => 6 }, x => x }", 5), ("let x: u64 = match n { 0 => if n == 1 { 2 } else { 3 }, 7 => if n > 3 { 4 } else { 5 }, _ => n }; x", 4), ("(match n { 7 => \"abc\", _ => \"\" }).len()", 3)
+                ("let o: Option<u64> = match n { 7 => .Some(4), _ => .None }; o ?? 1", 4), ("let o: Option<u64> = .Some(n); match o ?? 1 { 7 => 4, _ => 1 }", 4), ("match n { 0 => 1 / n, 7 => 2, _ => 1 / (n - n) }", 2), ("while match n { 7 => false, _ => true } { }; 1", 1)
+            ] {
+                let source = "${head}fn main(n: u64) -> u64 { $body }"
+                let found = refusal(source)
+                if found != "accepted" { wrong.push("$body: $found") } else if outcome(source, [7])? != .Returned(expected) { wrong.push("$body: another result") }
+            }
+        }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "a match lists at most 256 values" {
+    let head = "fn main(n: u64) -> u64 {\n    match n {\n        "
+    let wide = "$head${std.text.join(["$i" for i in 0..256], " | ")} => 1\n        _ => 2\n    }\n}"
+    assert refusal(wide) == "accepted" && refusal(wide.replace("0 | 1 |", "0 | 1 | 1_000 |")).contains("a `match` can list at most 256 values")
+    let long = "$head${std.text.join(["$i => $i * 3" for i in 0..256], "\n        ")}\n        _ => 2\n    }\n}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            assert outcome(long, [255])? == .Returned(765) && outcome(long, [256])? == .Returned(2)
+            let bytes = "fn main(n: u64) -> u64 {\n    match n.to_u8() {\n        ${std.text.join(["$i => $i * 3" for i in 0..256], "\n        ")}\n    }\n}"
+            assert outcome(bytes, [255])? == .Returned(765) && outcome(bytes, [0])? == .Returned(0)
+            assert refusal(bytes.replace("255 =>", "_ =>")) == "accepted" && refusal(bytes.replace("        254 => 254 * 3\n", "")).contains("does not handle every u8")
+        }
+    }
+}
+
+test "patterns that the JIT refuses have a reason" {
+    let wrong: Vec<str> = []
+    for (body, expected) in [
+        ("match n { x if x > 1 => 1, _ => 2 }", "an arm cannot have a condition here; write an `if` behind the `=>`"), ("match n { 1 if n > 1 => 1, _ => 2 }", "an arm cannot have a condition here"), ("match n { (1) => 1, _ => 2 }", "expected a literal, a constant, a name or `_`")
+        ("match n { 0 | _ => 1 }", "a name or `_` stands alone in a pattern"), ("if n is 1 { 1 } else { 2 }", "a condition must be a bool"), ("let d: [u8] = \"a\"; match d { _ => 1 }", "a `[u8]` cannot be matched; compare it with `==`")
+        ("let s = \"a$$n\"; let v: [u8] = s; match s { \"a\" => 1, _ => 2 } + v.len()", "another pattern looked at"), ("let w = W.One(\"a$$n\"); let .One(a) = w else { return 1 }; let .Two = w else { return a.len() }; 2", "another pattern looked at")
+        ("let w = W.One(\"a$$n\"); let .One(a) = w else { return 1 }; let .Two = w else { return 3 }; 2", "accepted"), ("let s = \"a$$n\"; let v: [u8] = s; let r: u64 = 0; for _ in 0..2 { r += v.len(); match s { x => { r += x.len() } } }; r", "accepted")
+        ("let o: Option<u64> = .Some(n); match o { .Some(LIMIT) => 1, _ => 2 }", "a name with a capital letter in front is a constant"), ("let o: Option<u64> = .Some(n); if o is .Some(LIMIT) { 1 } else { 2 }", "a name with a capital letter in front is a constant")
+        ("let o: Option<u64> = .Some(n); let .Some(LIMIT) = o else { return 1 }; 2", "a name with a capital letter in front is a constant"), ("match T.A(n) { .A(LIMIT) => 1, _ => 2 }", "a name with a capital letter in front is a constant")
+        ("match (T.F { X: n, y: n }) { .F { X: LIMIT, y } => y, _ => 2 }", "a name with a capital letter in front is a constant"), ("if T.A(n) is .A(LIMIT) { 1 } else { 2 }", "a name with a capital letter in front is a constant")
+        ("match (T.F { X: n, y: n }) { .F { X, y: _Y } => X + _Y, _ => 2 }", "accepted"), ("let X = n; for I in 0..n { X += I }; X", "accepted"), ("match n { LIMIT => 1, _ => 2 }", "accepted")
+        ("let v: [u8] = match \"ab\" { x => { let t: [u8] = x; t } }; v.len()", "this text ends with the name from the pattern that it belongs to"), ("let v: [u8] = match W.One(\"ab\") { .One(x) => { let t: [u8] = x; t }, _ => \"b\" }; v.len()", "this text ends with the name from the pattern that it belongs to")
+        ("let s = \"a$$n\"; match s { x => { x.push(\"b\"); x.len() } }", "this text cannot change"), ("let s = \"a$$n\"; let t = match s { \"a\" => \"b\", x => x }; t.len()", "this text ends with the name from the pattern that it belongs to")
+        ("let s = \"a$$n\"; let t = match s { \"a\" => \"b\".clone(), x => x.clone() }; t.len()", "accepted"), ("let s = \"a$$n\"; let v: [u8] = s; match s.clone() { \"a\" => 1, _ => v.len() }", "accepted"), ("let s = \"a$$n\"; match s { \"a\" => 1, _ => s.len() }", "accepted")
+        ("${std.text.join(["let s$i = \"a$$n\"; " for i in 0..70], "")}let k: u64 = match s0 { \"a\" => 1, _ => 2 }; k + s64.len() + match s64 { \"a\" => 1, _ => 2 }", "accepted")
+    ] {
+        let found = refusal("const LIMIT: u64 = 7\nenum W { One(str), Two }\nenum T { A(u64), F { X: u64, y: u64 }, N }\nfn main(n: u64) -> u64 { $body }")
+        if !found.contains(expected) { wrong.push("$body: $found") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
 
 test "large enums stop early" {
     let nested = std.text.join([wide_enum(i, if i == 7 { "u64" } else { "E${i + 1}" }) for i in 0..8], "")

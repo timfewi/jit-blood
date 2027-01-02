@@ -42,6 +42,8 @@ const VALUES: str = "@derive(Eq)\nstruct Pair { a: u64, b: bool }\n\n@derive(Cop
 
 const VALUE_KINDS: [Kind; 7] = [.Pair, .Spot, .Owner, .Step, .Tint, .Shape, .Mode]
 const ENUM_KINDS: [Kind; 4] = [.Step, .Tint, .Shape, .Mode]
+/// What a `match` can compare with literals.
+const PLAIN_KINDS: [Kind; 4] = [.U64, .U8, .Bool, .Name]
 
 /// The fields of a struct, or nothing for another kind.
 priv fn fields(k: Kind) -> Vec<(str, Kind)> {
@@ -136,6 +138,8 @@ priv struct Variable {
     mutable: bool
     /// Whether the function can return this list or `str` itself.
     own: bool = false
+    /// Whether another variable can show a text of this one.
+    shown: bool = false
 }
 
 /// `changes` has the positions of the `mut` parameters.
@@ -462,10 +466,21 @@ priv fn wide(case: Case) -> str {
     filled(case, ["_" for _ in 0..case.fields.len()])
 }
 
+/// A value for a pattern. Blood can move a variable there, so one with a text is cloned if
+/// something else may show it.
+priv fn Generator.source(mut g: Generator, k: Kind, depth: u64) -> str {
+    if !has_text(k) && k != .Name { return if is_enum(k) { g.lent(k, depth) } else { g.expression(k, depth) } }
+    let x = if k == .Name { g.name(depth) } else { g.lent(k, depth) }
+    for v in g.variables {
+        if v.id == x && (v.shown || g.calm > 0) { return "$x.clone()" }
+    }
+    x
+}
+
 /// A question about the variant of an enum. The caller forgets the variables that it binds.
 priv fn Generator.matched(mut g: Generator, depth: u64) -> str {
     let k = ENUM_KINDS[g.pick(ENUM_KINDS.len())]
-    let source = g.lent(k, depth)
+    let source = g.source(k, depth)
     let all = cases(k)
     let first = g.pick(all.len())
     if g.chance(20) {
@@ -496,27 +511,80 @@ priv fn Generator.arms_of(mut g: Generator, k: Kind, source: str, wanted: Option
             pattern = g.pattern(k, case, source, false)
             i += 1
         }
-        if wanted is .Some(value) {
-            arms.push("$pattern => ${g.expression(value, depth)}")
-        } else {
-            g.indent += 1
-            g.line("$pattern => {")
-            g.body(2)
-            g.line("}")
-            g.indent -= 1
-        }
+        if g.arm(pattern, wanted, depth) is .Some(arm) { arms.push(arm) }
         g.variables.truncate(scope)
         g.unlock(kept)
     }
     arms
 }
 
-/// Which variables can change.
-priv fn Generator.changeable(g: Generator) -> Vec<bool> { [v.mutable for v in g.variables] }
+/// An arm with a value of the kind `wanted`. An arm with a block is written at once.
+priv fn Generator.arm(mut g: Generator, pattern: str, wanted: Option<Kind>, depth: u64) -> Option<str> {
+    if wanted is .Some(value) { return .Some("$pattern => ${g.expression(value, depth)}") }
+    g.indent += 1
+    g.line("$pattern => {")
+    g.body(2)
+    g.line("}")
+    g.indent -= 1
+    .None
+}
 
-/// Lets the variables change again that `kept` lists.
-priv fn Generator.unlock(mut g: Generator, kept: Vec<bool>) {
-    for i in 0..kept.len() { g.variables[i].mutable = kept[i] }
+/// Different values of a plain kind as patterns.
+priv fn literals(k: Kind) -> Vec<str> {
+    match k {
+        .Bool => ["true", "false"]
+        .U8 => ["0", "1", "2u8", "7", "'a'", "'b'", "','", "'\\n'", "0xff", "std.u8.MAX"]
+        .Name => ["\"\"", "\"a\"", "\"b\"", "\"ab\"", "\",\"", "r\" \"", "\"a,b\"", "\"\\n\"", "\"\\x41\"", "\"0\"", "\"true\"", "\"$$$$\""]
+        _ => ["0", "1", "2u64", "3", "0x7", "8", "'a'", "64", "255", "18_446_744_073_709_551_615", "cases.WORD"]
+    }
+}
+
+/// The arms of a `match` for a number, a `bool` or a `str`, like those of `Generator.arms_of`. A
+/// constant can have the value of a literal, so it follows one in the same arm.
+priv fn Generator.plain_arms(mut g: Generator, k: Kind, source: str, wanted: Option<Kind>, depth: u64) -> Vec<str> {
+    let all = literals(k)
+    let arms: Vec<str> = []
+    let first = g.pick(all.len())
+    let limit = g.pick(4)
+    let used: u64 = 0
+    let is_open = true
+    while is_open {
+        let scope = g.variables.len()
+        let kept = g.changeable()
+        let pattern = "_"
+        let value = all[(first + used) % all.len()].clone()
+        let is_rest = used >= limit || used >= all.len() || value.contains(".")
+        if !is_rest {
+            pattern = value
+            used += 1
+            while used < all.len() && g.chance(30) {
+                let other = all[(first + used) % all.len()].clone()
+                pattern.push(" | $other")
+                used = if other == "cases.WORD" { all.len() } else { used + 1 }
+            }
+        } else if g.chance(50) {
+            pattern = g.name_variable()
+            if k == .Name { g.lock(source) }
+            g.variables.push(Variable { id: pattern.clone(), kind: k, mutable: false })
+        }
+        if g.arm(pattern, wanted, depth) is .Some(arm) { arms.push(arm) }
+        g.variables.truncate(scope)
+        g.unlock(kept)
+        is_open = !is_rest && !(k == .Bool && used == all.len())
+    }
+    arms
+}
+
+/// Which variables can change and which ones another variable shows.
+priv fn Generator.changeable(g: Generator) -> Vec<(bool, bool)> { [(v.mutable, v.shown) for v in g.variables] }
+
+/// Forgets the locks since `kept`.
+priv fn Generator.unlock(mut g: Generator, kept: Vec<(bool, bool)>) {
+    for i in 0..kept.len() {
+        let (mutable, shown) = kept[i]
+        g.variables[i].mutable = mutable
+        g.variables[i].shown = shown
+    }
 }
 
 /// A value that depends on the variant of an enum.
@@ -531,20 +599,28 @@ priv fn Generator.chosen(mut g: Generator, k: Kind, depth: u64) -> str {
         g.unlock(kept)
         return "(if $question$more { $x } else { ${g.expression(k, depth - 1)} })"
     }
-    let kind = ENUM_KINDS[g.pick(ENUM_KINDS.len())]
-    let source = g.lent(kind, depth - 1)
-    let arms = g.arms_of(kind, source, .Some(k), depth - 1)
+    let is_plain = g.chance(50)
+    let kind = if is_plain { PLAIN_KINDS[g.pick(PLAIN_KINDS.len())] } else { ENUM_KINDS[g.pick(ENUM_KINDS.len())] }
+    let source = g.source(kind, depth - 1)
+    let arms = if is_plain { g.plain_arms(kind, source, .Some(k), depth - 1) } else { g.arms_of(kind, source, .Some(k), depth - 1) }
     "(match $source { ${std.text.join(arms, ", ")} })"
 }
 
-/// A statement that takes an enum apart.
+/// A statement that looks at an enum, a number, a `bool` or a `str`.
 priv fn Generator.part(mut g: Generator) {
+    if g.chance(35) {
+        let k = PLAIN_KINDS[g.pick(PLAIN_KINDS.len())]
+        let source = g.source(k, 2)
+        g.line("match $source {")
+        let _ = g.plain_arms(k, source, .None, 0)
+        return g.line("}")
+    }
     let k = ENUM_KINDS[g.pick(ENUM_KINDS.len())]
     let form = g.pick(4)
     if form == 0 {
         let leave = if g.loops > 0 && g.chance(50) { "break" } else { "return ${g.declared(g.result, 1)}" }
         let all = cases(k)
-        let source = g.lent(k, 2)
+        let source = g.source(k, 2)
         g.line("let ${g.pattern(k, all[g.pick(all.len())], source, true)} = $source else { $leave }")
         return
     }
@@ -573,7 +649,7 @@ priv fn Generator.part(mut g: Generator) {
             g.body(2)
         }
     } else {
-        let source = g.lent(k, 2)
+        let source = g.source(k, 2)
         g.line("match $source {")
         let _ = g.arms_of(k, source, .None, 0)
     }
@@ -932,7 +1008,7 @@ priv fn Generator.text(mut g: Generator, depth: u64) -> str {
 /// A `str` that the function returns. It can give away its own variables where no other
 /// operand waits.
 priv fn Generator.returned(mut g: Generator, depth: u64) -> str {
-    let kept = [Variable { id: v.id.clone(), kind: v.kind, mutable: v.mutable, own: v.own, copied: v.copied } for v in g.variables if v.kind == .Grown && v.own]
+    let kept = [Variable { id: v.id.clone(), kind: v.kind, mutable: v.mutable, own: v.own, copied: v.copied, shown: v.shown } for v in g.variables if v.kind == .Grown && v.own]
     if kept.is_empty() || g.calm + g.still + g.holes > 0 || g.chance(20) { return g.new_text(depth) }
     let v: view Variable = kept[g.pick(kept.len())]
     if depth == 0 || g.chance(50) { return "${v.id}" }
@@ -950,10 +1026,17 @@ priv fn Generator.is_changed(g: Generator, id: str) -> bool {
     false
 }
 
-/// Keeps a variable and its fields from changing.
+/// Keeps a variable and its fields from changing while another one shows a text of it. Another
+/// source, such as a clone, belongs to no variable.
 priv fn Generator.lock(mut g: Generator, id: str) {
+    let is_known = false
+    for v in g.variables { is_known = is_known || v.id == id }
+    if !is_known { return }
     for i in 0..g.variables.len() {
-        if root(g.variables[i].id) == root(id) { g.variables[i].mutable = false }
+        if root(g.variables[i].id) == root(id) {
+            g.variables[i].mutable = false
+            g.variables[i].shown = true
+        }
     }
 }
 
@@ -1119,8 +1202,8 @@ priv fn Generator.arguments(mut g: Generator, index: u64, passed: Vec<str>, dept
     let count = g.callables[index].params.len()
     let changes = g.callables[index].changes.clone()
     let changed = [root(id) for id in passed if id != ""]
-    let all = [Variable { id: v.id.clone(), kind: v.kind, mutable: v.mutable, own: v.own, copied: v.copied } for v in g.variables]
-    if g.changes_words(index) { g.variables = [Variable { id: v.id.clone(), kind: v.kind, mutable: v.mutable, own: v.own, copied: v.copied } for v in all if !changed.contains(root(v.id))] }
+    let all = [Variable { id: v.id.clone(), kind: v.kind, mutable: v.mutable, own: v.own, copied: v.copied, shown: v.shown } for v in g.variables]
+    if g.changes_words(index) { g.variables = [Variable { id: v.id.clone(), kind: v.kind, mutable: v.mutable, own: v.own, copied: v.copied, shown: v.shown } for v in all if !changed.contains(root(v.id))] }
     for i in 0..count {
         let k = g.callables[index].params[i]
         let part = if changes.contains(i) {
@@ -1653,7 +1736,7 @@ priv fn Generator.repeat(mut g: Generator) {
 priv fn Generator.statement(mut g: Generator) {
     if g.statements == 0 { return }
     g.statements -= 1
-    if !g.apart && g.chance(10) { return g.part() }
+    if !g.apart && g.chance(13) { return g.part() }
     match g.pick(22) {
         18 | 19 | 20 | 21 => g.grow()
         16 | 17 => { if g.apart { g.assign() } else { g.change() } }
@@ -1719,6 +1802,7 @@ priv fn Generator.statement(mut g: Generator) {
                 let other = g.viewed()
                 let shown = g.bind(.Shown, false)
                 g.line("let $shown: [u8] = ${if g.chance(50) { "$id" } else { "if $c { $id } else { $other }" }}")
+                g.lock(id)
             }
         }
         0 | 1 | 2 => {

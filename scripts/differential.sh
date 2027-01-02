@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs random programs and the fixed cases in tests/order, tests/texts, tests/numbers,
 # tests/options, tests/errors, tests/literals, tests/lists, tests/hosts, tests/builds,
-# tests/structs and tests/enums through the JIT, the official compiler and the Lean interpreter.
+# tests/structs, tests/enums and tests/matches through the JIT, the official compiler and the
+# Lean interpreter.
 # The official compiler sees the functions of the host as part of the program and writes a trace of every
 # call to them, which has to match the requests and answers in the certificate, and of the
 # fields if the entry function fails. Every invocation gets its own directory below the work
@@ -1084,6 +1085,9 @@ check_group() {
   elif [ "$seed" = enums ]; then
     cp "$root"/tests/enums/* "$dir/" || return 1
     expected=100
+  elif [ "$seed" = matches ]; then
+    cp "$root"/tests/matches/* "$dir/" || return 1
+    expected=116
   elif ! "$fuzz" "$seed" "$dir" || [ ! -s "$dir/runs.txt" ]; then
     echo "seed $seed: the generator failed"
     return 1
@@ -1753,5 +1757,5 @@ if ! check_errors; then
   exit 1
 fi
 
-{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo hosts && echo builds && echo structs && echo enums && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
+{ echo order && echo texts && echo numbers && echo options && echo errors && echo literals && echo lists && echo hosts && echo builds && echo structs && echo enums && echo matches && seq "$first" $((first + groups - 1)); } | xargs -P "${JOBS:-8}" -I{} bash -c 'check_group {}'
 rm -r "$work"

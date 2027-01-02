@@ -134,18 +134,19 @@ A refused program never runs. Limits keep hostile sources from exhausting the ho
 source, 128 levels of nesting, where a parenthesis counts twice, a depth of 1000 for lowered
 expressions, where one `u8` operator can add three, 64 parameters, 1024 variables in scope,
 where a `for` loop takes up to three more than its own, 16 parts in a name, 16 fields of a
-struct or variant, 256 variants, 16 words of a struct or enum, 16 of them inside of each
-other, 128 words of all parameters, 16 words that a function hands over in one way out as
-described below, 128 bytes of a name, 16 errors of a function, 16 MiB for the errors of all
-host functions and about two million nodes of the lowered program. A function counts again
-for each parameter that takes the whole context instead of another text. In functions that
-return a `[u8]`, the JIT follows where the texts come from. The places where a variable can
-change and the ways between them have a limit of the same size each. Every loop takes up to
-one place and two ways for each `[u8]` variable in scope that can change, and a `break`,
-`continue` or branch after a change takes more. A call that returns a text, also one of the
-host, takes up to one place and two ways for each of its text arguments. The largest sources
-measured so far needed about one second and less than 300 MB to compile. A host with less
-memory should accept shorter sources. The thread that compiles needs 1 MiB of native stack.
+struct or variant, 256 variants, 256 values in the patterns of a `match`, 16 words of a
+struct or enum, 16 of them inside of each other, 128 words of all parameters, 16 words that
+a function hands over in one way out as described below, 128 bytes of a name, 16 errors of a
+function, 16 MiB for the errors of all host functions and about two million nodes of the
+lowered program. A function counts again for each parameter that takes the whole context
+instead of another text. In functions that return a `[u8]`, the JIT follows where the texts
+come from. The places where a variable can change and the ways between them have a limit of
+the same size each. Every loop takes up to one place and two ways for each `[u8]` variable
+in scope that can change, and a `break`, `continue` or branch after a change takes more. A
+call that returns a text, also one of the host, takes up to one place and two ways for each
+of its text arguments. The largest sources measured so far needed about one second and less
+than 300 MB to compile. A host with less memory should accept shorter sources. The thread
+that compiles needs 1 MiB of native stack.
 
 Running needs memory of its own. Every nested call takes a frame, so a small recursive
 program can fill `8 * (arity + frame * (depth + 1))` bytes of stack, where `frame` is the
@@ -165,6 +166,10 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
 - Strings `"..."` and `b"..."` with their escapes, raw ones like `r"..."` and `r#"..."#`, and
   `"""` with a text of whole lines, which lose the indentation of the closing `"""`. In
   `"..."` and `"""` holes like `$name` and `${n + 1}` show a `str`, `u64`, `u8` or `bool`
+- `match` for a `u64`, `u8`, `bool` or `str`. A pattern is a literal, a constant that is no
+  text and starts with an uppercase letter or has a dot in its name, several of these as in
+  `1 | LIMIT`, or a name or `_` for all other values. The arms have to handle every value, and
+  no arm can repeat what those above it handle
 - For an `Option` `.Some(x)` and `.None`, `x ?? y`, also with `return`, `break` or
   `continue` as `y`, `x is .Some(name)` between the `&&` of an `if` or `while`,
   `let .Some(name) = x else { ... }`, `match` with one arm for each case, `==`, `!=`,
@@ -218,11 +223,11 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
 
 There are no arrays, maps, signed or floating-point numbers, effects or imports yet, no
 `Option` or `Vec` of anything but `u64`, `u8` and `bool`, no fields of the types `[u8]` and
-`Vec`, no enums as errors or with values of themselves inside, no `match` for numbers,
-strings or `bool`, no conditions, values or further patterns inside of a pattern and no
-errors with other fields than `u64`, `u8` and `bool`. A file with `test` blocks is refused,
-because the JIT could not check them. A carriage return is accepted only in front of a line
-feed, because Blood ends a line, and with it a comment, at any other one as well.
+`Vec`, no enums as errors or with values of themselves inside, no conditions behind a
+pattern, no values or further patterns inside of one and no errors with other fields than
+`u64`, `u8` and `bool`. A file with `test` blocks is refused, because the JIT could not
+check them. A carriage return is accepted only in front of a line feed, because Blood ends a
+line, and with it a comment, at any other one as well.
 
 The JIT refuses some programs with texts that Blood accepts. It asks for a declared type in
 `let s: [u8] = b"ab"`. Blood moves the text of a variable in `let t = s` or `t = s`, which
@@ -263,7 +268,18 @@ All of this holds for enums as well. A name in a pattern gets a copy of its fiel
 can change the enum. Only a text is not copied: behind `.Word(w)` or `.One(p)` with a text
 in `p`, that name still shows the text of the enum. It cannot change, move into another
 variable or be used once the enum may have changed, so write `let k = w.clone()` in front of
-the change.
+the change. The same holds for `w` in `match s { "a" => 1, w => w.len() }` with a `str`.
+
+Blood moves a variable with a text into the last `match`, `is` or `let ... else` that looks
+at it, unless it is a parameter, and lets nothing else that shows this text live on behind
+it. The JIT does not search for the last one. So after `let v: [u8] = s` and
+`match s { ... }` it refuses `v`, and after two patterns for one variable the names of the
+first, which `match s.clone()` avoids. The text of such a name cannot leave its arm or block
+either, so write `w => w.clone()`. Only a `[u8]` that shows the text of a parameter can.
+
+A name that starts with a capital letter is a constant in a pattern. The JIT compares a whole
+value with it, as in `match n { LIMIT => 1, _ => 2 }`, but refuses it inside of a pattern, as
+in `.Some(LIMIT)` or `P { a: LIMIT, .. }`.
 
 A list belongs to one variable. Blood moves it in `let w = v` or `w = v`, which the JIT
 refuses, so write `v.clone()`. A function returns the list of a variable only with
@@ -487,12 +503,13 @@ operands compete. Others cover [texts](tests/texts/cases.blood),
 [numbers](tests/numbers/cases.blood), [options](tests/options/cases.blood),
 [errors](tests/errors/cases.blood), [literals](tests/literals/cases.blood),
 [lists](tests/lists/cases.blood), [failing hosts](tests/hosts/cases.blood), [built
-texts](tests/builds/cases.blood), [structs](tests/structs/cases.blood) and
-[enums](tests/enums/cases.blood). All of them also call functions of a host file, which the
-official compiler compiles as a part of the program. A second official build traces these
-calls, and their order and arguments have to match the requests of the JIT. The JIT has
-matched the official compiler in all of them. For example, Blood reads a left operand
-`ctx[i]` after the right operand, which the lowering reproduces.
+texts](tests/builds/cases.blood), [structs](tests/structs/cases.blood),
+[enums](tests/enums/cases.blood) and [values in patterns](tests/matches/cases.blood). All of
+them also call functions of a host file, which the official compiler compiles as a part of
+the program. A second official build traces these calls, and their order and arguments have
+to match the requests of the JIT. The JIT has matched the official compiler in all of them.
+For example, Blood reads a left operand `ctx[i]` after the right operand, which the lowering
+reproduces.
 
 ## Layout
 

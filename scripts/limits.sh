@@ -355,6 +355,14 @@ certify wide_structs 1 14665 0 7 0 accepted 7
 } >"$work/wide_enums.blood"
 certify wide_enums 1 1798 0 147 0 accepted 7
 awk 'BEGIN {
+  long = sprintf("%200s", "")
+  gsub(/ /, "x", long)
+  print "fn main(n: u64) -> u64 {\n    match word(n) {"
+  for (i = 0; i < 256; i++) printf "        \"%s%d\" => %d\n", long, i, i
+  printf "        _ => 999\n    }\n}\nfn word(n: u64) -> str { if n == 7 { \"%s255\" } else { \"\" } }\n", long
+}' >"$work/wide_matches.blood"
+certify wide_matches 4 28700 0 255 94512 accepted 7
+awk 'BEGIN {
   for (e = 0; e < 8; e++) {
     printf "@derive(Eq)\nenum E%d { ", e
     for (v = 0; v < 200; v++) printf "V%d(%s)%s", v, e == 7 ? "u64" : "E" e + 1, v < 199 ? ", " : " }\n"
