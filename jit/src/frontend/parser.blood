@@ -6,7 +6,7 @@ namespace jit_blood
 /// type makes it a `[u8]`. `Struct` has the position of a struct or an enum in `Parser.errors`.
 /// `Never` marks code that does not continue.
 @derive(Copy, Eq)
-pub enum Type { U64, U8, Bool, Bytes, Text, Unit, Literal, Choice, Array, Mixed, Never, MaybeU64, MaybeU8, MaybeBool, ListU64, ListU8, ListBool, Struct(u64) }
+pub enum Type { U64, U8, Bool, Bytes, Text, Unit, Literal, Choice, Array, Mixed, Never, MaybeU64, MaybeU8, MaybeBool, ListU64, ListU8, ListBool, ListText, Struct(u64) }
 
 /// The type inside of an `Option`, or none for any other type.
 pub fn Type.payload(t: Type) -> Option<Type> {
@@ -24,6 +24,7 @@ pub fn Type.element(t: Type) -> Option<Type> {
         .ListU64 => .Some(.U64)
         .ListU8 => .Some(.U8)
         .ListBool => .Some(.Bool)
+        .ListText => .Some(.Text)
         _ => .None
     }
 }
@@ -59,6 +60,7 @@ pub fn Type.name(t: Type) -> str {
         .ListU64 => "Vec<u64>"
         .ListU8 => "Vec<u8>"
         .ListBool => "Vec<bool>"
+        .ListText => "Vec<str>"
         .Struct(_) => "a struct or an enum"
     }
 }
@@ -82,6 +84,8 @@ priv struct Value {
     bare: bool = false
     /// A `bare` `str` that may be the text of a parameter.
     borrows: bool = false
+    /// A text that may be that of a `str` constant.
+    is_constant: bool = false
     /// A `str` that no variable holds yet, so it is no part of another one.
     is_new: bool = false
     /// A text or a struct with texts that only a struct variable or a `mut` parameter can own.
@@ -310,12 +314,16 @@ pub struct Module {
     priv host_raises: Vec<Vec<u64>>
     /// Where each line of the source starts.
     priv lines: Vec<u32> = []
+    /// Whether the program makes lists of texts.
+    priv keeps_texts: bool = false
 }
 
 priv struct Parser {
     source: str
     /// See `Module.lines`.
     lines: Vec<u32>
+    /// See `Module.keeps_texts`.
+    keeps_texts: bool
     /// The nodes of the last operator or index, which computes the value of an expression. In
     /// parentheses Blood lets it start at the parenthesis, but not the operands.
     outermost: u64
@@ -588,12 +596,12 @@ priv fn Parser.width(p: Parser, ty: Type) -> u64 {
 priv fn Parser.is_enum(p: Parser, ty: Type) -> bool { if ty is .Struct(index) { !p.layouts[index].cases.is_empty() } else { false } }
 
 /// Whether a value is or has a text.
-priv fn Parser.has_text(p: Parser, ty: Type) -> bool { if ty is .Struct(index) { p.layouts[index].has_text } else { ty.holds_text() } }
+priv fn Parser.has_text(p: Parser, ty: Type) -> bool { if ty is .Struct(index) { p.layouts[index].has_text } else { ty == .ListText || ty.holds_text() } }
 
 /// The type of a list, starting behind `Vec` or `Vec.new`.
 priv fn Parser.list_type(mut p: Parser) -> Type fails { SourceError } {
     p.expect("<")?
-    let list: Type = if p.take("u64") { .ListU64 } else if p.take("u8") { .ListU8 } else if p.take("bool") { .ListBool } else { fail p.error("a `Vec` can only hold u64, u8 or bool values") }
+    let list: Type = if p.take("u64") { .ListU64 } else if p.take("u8") { .ListU8 } else if p.take("bool") { .ListBool } else if p.take("str") { .ListText } else { fail p.error("a `Vec` can only hold u64, u8, bool or str values") }
     p.expect(">")?
     list
 }
@@ -1099,7 +1107,7 @@ priv fn Parser.unit(mut p: Parser) -> Value { p.add(.Lit(0), .Unit) }
 /// Gives `v` the type `expected` or refuses.
 priv fn Parser.unify(mut p: Parser, v: Value, expected: Type) -> Value fails { SourceError } {
     if v.ty == expected && v.ty.is_struct() { return v }
-    if v.ty == expected || v.ty == .Never || v.ty == .Array && expected == .Bytes { return Value { node: v.node, ty: expected, from: v.from, origin: v.origin, bare: v.bare && expected == .Text, borrows: v.borrows, place: v.place } }
+    if v.ty == expected || v.ty == .Never || v.ty == .Array && expected == .Bytes { return Value { node: v.node, ty: expected, from: v.from, origin: v.origin, bare: v.bare && expected == .Text, borrows: v.borrows, is_constant: v.is_constant, place: v.place } }
     if v.ty.is_open() && (expected == .U64 || expected == .U8) {
         if p.program.depths[v.node] > DEPTH_LIMIT { fail p.error_in(v, "this expression has too many operators") }
         return Value { node: p.settle(v.node, expected, v.from)?, ty: expected, from: v.from }
@@ -1250,6 +1258,7 @@ priv fn Parser.call(mut p: Parser, written: str, at: Token) -> Value fails { Sou
         return p.library_call(function, .None)?
     }
     if written == "std.num.parse_u64" { return p.library_call("parse_u64", .None)? }
+    if written == "std.text.join" { return p.library_call("text_join", .None)? }
     if written == "std.text.from_utf8_slice" { return p.library_call("to_str", .None)? }
     let name = p.local_name(written)
     if p.function_names.find(name) is .Some(signature) {
@@ -1325,7 +1334,7 @@ priv fn Parser.arguments(mut p: Parser, params: [Type], receiver: Option<Value>,
         if changed.contains(i) {
             let value = p.changed_variable(params[i])?
             values.push(value)
-            if !params[i].is_list() { passed |= variable_bit(p.changed_binding(value)?) }
+            if p.has_text(params[i]) || !params[i].is_list() { passed |= variable_bit(p.changed_binding(value)?) }
         } else {
             if p.sees("mut") { fail p.error("this parameter is not `mut`, so write the argument without it") }
             let lent = p.lender
@@ -1361,7 +1370,7 @@ priv fn Parser.arguments(mut p: Parser, params: [Type], receiver: Option<Value>,
         p.check_overlap(values, i, changed)?
     }
     for i in changed {
-        if i >= values.len() || values[i].ty.is_list() { continue }
+        if i >= values.len() || values[i].ty.is_list() && !p.has_text(values[i].ty) { continue }
         let b = p.changed_binding(values[i])?
         if p.lender.variables & variable_bit(b) != 0 { fail p.error_in(values[i], "`${p.bindings[b].name}` is passed `mut` while its text is in use") }
         p.check_lent_option(values[i].ty, values[i].from)?
@@ -1396,6 +1405,7 @@ priv fn Parser.check_overlap(p: Parser, values: Vec<Value>, changed: u64, all: V
 /// The variable that a value passed `mut` belongs to.
 priv fn Parser.changed_binding(p: Parser, v: Value) -> u64 fails { SourceError } {
     if v.place is .Some(slot) && p.binding_of(slot) is .Some(b) { return b }
+    if v.ty.is_list() && p.program.nodes[v.node] is .Var(own) && p.binding_of(own) is .Some(list) { return list }
     fail p.error_in(v, "only a variable or its field can change here")
 }
 
@@ -1524,6 +1534,7 @@ priv fn Parser.invoke(mut p: Parser, signature: u64, arguments: [Value]) -> Valu
     if p.signatures[signature].raises.is_empty() { v.node = p.gathered(v.node, 0, v.ty) }
     if v.ty == .Text { return new_text(v) }
     if v.ty.is_struct() { return new_struct(v) }
+    if v.ty.is_list() { return fresh_list(v) }
     if v.ty == .Bytes { v.origin = if signature < p.own { p.passed(signature, arguments) } else { arguments[0].origin } }
     v
 }
@@ -1531,6 +1542,16 @@ priv fn Parser.invoke(mut p: Parser, signature: u64, arguments: [Value]) -> Valu
 priv fn new_struct(v: Value) -> Value { Value { node: v.node, ty: v.ty, from: v.from, is_new: true, origin: SOMEWHERE } }
 
 priv fn new_text(v: Value) -> Value { Value { node: v.node, ty: .Text, from: v.from, is_new: true, origin: SOMEWHERE } }
+
+/// The same for a list of texts. Other lists stay as they are.
+priv fn fresh_list(v: Value) -> Value {
+    let list = v
+    if v.ty == .ListText {
+        list.is_new = true
+        list.origin = SOMEWHERE
+    }
+    list
+}
 
 /// Starts to record the `str` variables that change and returns those from before, which
 /// `Parser.check_lent` takes back.
@@ -1825,7 +1846,7 @@ priv fn Parser.named(mut p: Parser) -> Value fails { SourceError } {
         if p.constant(name) is .Some(c) {
             if c.ty == .Text { p.lender = p.lender.with_constant() }
             let written = p.program.add(.Lit(c.value))
-            return Value { node: p.program.unfolded(written), ty: c.ty, from: start.from, origin: if c.ty.is_text() { SOMEWHERE } else { NOWHERE } }
+            return Value { node: p.program.unfolded(written), ty: c.ty, from: start.from, is_constant: c.ty == .Text, origin: if c.ty.is_text() { SOMEWHERE } else { NOWHERE } }
         }
         if !p.sees(".") || p.token().first_on_line { break }
         p.at += 1
@@ -2095,7 +2116,8 @@ priv fn Parser.new_list(mut p: Parser, from: u64) -> Value fails { SourceError }
     p.expect(")")?
     if !ty.is_list() { fail error_at(p.source, from, "this list has no type here; write for example `Vec.new<u64>()`") }
     p.creations += 1
-    Value { node: p.request(LIST_NEW, []), ty, from, loose }
+    p.keeps_texts = p.keeps_texts || ty == .ListText
+    fresh_list(Value { node: p.request(LIST_NEW, []), ty, from, loose })
 }
 
 /// Whether Blood checks the bounds of this element behind the values that follow it.
@@ -2119,15 +2141,18 @@ priv fn Parser.list_literal(mut p: Parser) -> Value fails { SourceError } {
     let outer = p.angles
     p.angles = .Absent
     p.creations += 1
+    p.keeps_texts = p.keeps_texts || ty == .ListText
     let slot = p.hidden_slot()
     let create = p.request(LIST_NEW, [])
     let steps: Vec<u64> = [p.program.add(.Set(slot, create))]
     let waiting: Option<Value> = .None
     let more = !p.sees("]")
     while more {
+        p.lender = Lender { }
         let v = p.expression_for(item)?
         if v.ty == .Never { fail p.error_in(v, "an element needs a value") }
         let element = p.unify(v, item)?
+        p.check_owned(v)?
         p.check_waiting(waiting, v, element.node)?
         if waiting is .None && p.waits(v) { waiting = .Some(v) }
         let list = p.program.add(.Var(slot))
@@ -2142,7 +2167,7 @@ priv fn Parser.list_literal(mut p: Parser) -> Value fails { SourceError } {
     p.check_room(steps.len() + 1)?
     let setup = p.join(steps, 0, steps.len())
     let last = p.program.add(.Var(slot))
-    Value { node: p.program.add(.Seq(setup, last)), ty, from: start, loose: true }
+    fresh_list(Value { node: p.program.add(.Seq(setup, last)), ty, from: start, loose: true })
 }
 
 priv fn Parser.list_length(mut p: Parser, list: u64) -> u64 { p.request(LIST_LENGTH, [list]) }
@@ -2159,14 +2184,24 @@ priv fn Parser.list_item(mut p: Parser, list: u64, index: u64) -> u64 {
 priv fn Parser.list_element(mut p: Parser, list: Value) -> Value fails { SourceError } {
     p.check_list_type(list)?
     if p.sees("..") || p.sees("..=") { fail p.error("a list has no slices; use a loop") }
+    let lent = if p.has_text(list.ty) { p.lender } else { Lender { } }
+    let earlier = p.watch()
     let (index, inner) = p.waiting_position()?
+    p.check_lent(lent, earlier)?
     if !p.take("]") { fail p.error("expected `]`; a list has no slices") }
     p.outermost = p.program.nodes.len()
     let steps: Vec<u64> = []
     let base = p.hold(list.node, mut steps)
     let place = p.hold(index, mut steps)
     let item = p.list_item(base, place)
-    p.waiting(p.late(steps, base, place, item, .List, inner), item, list.ty.element() ?? .Unit)
+    let v = p.waiting(p.late(steps, base, place, item, .List, inner), item, list.ty.element() ?? .Unit)
+    if v.ty == .Text {
+        v.bare = true
+        v.borrows = true
+        v.fixed = true
+        v.origin = if list.origin == NOWHERE { SOMEWHERE } else { list.origin }
+    }
+    v
 }
 
 /// `list[i] = x` or `list[i] op= x`, or nothing if the statement is an expression. The bounds
@@ -2191,6 +2226,7 @@ priv fn Parser.element_assignment(mut p: Parser) -> Option<Value> fails { Source
     }
     if op is .None && !p.is_text(p.tokens[end], "=") { return .None }
     if !p.bindings[b].mutable { fail error_at(p.source, t.from, "`${p.text(t)}` cannot be changed") }
+    if element == .Text && op is .Some(_) { fail p.value_error("a `str` has no operators besides `==` and `!=`") }
     p.at += 2
     let (index, _) = p.waiting_position()?
     p.expect("]")?
@@ -2200,6 +2236,8 @@ priv fn Parser.element_assignment(mut p: Parser) -> Option<Value> fails { Source
     let writes = p.list_writes
     let v = p.expression_for(if op is .Some(_) { .Unit } else { element })?
     if v.ty == .Never { fail p.error_in(v, "an assignment needs a value") }
+    p.check_owned(v)?
+    if element == .Text { p.change_text(b, t.from)? }
     p.keep_element(v)
     let settled = p.unify(v, element)?
     if op is .Some(o) { p.check_divisor(o, settled.node, settled.from)? }
@@ -2233,36 +2271,42 @@ priv fn Parser.list_method(mut p: Parser, list: Value) -> Value fails { SourceEr
     if !changes && method != "len" && method != "is_empty" && method != "get" && method != "contains" && method != "clone" { fail p.no_member(method, list.ty) }
     p.check_list_type(list)?
     if p.token().first_on_line { fail p.error("this belongs on the line above") }
-    if changes {
-        let known = list.bare && p.program.nodes[list.node] is .Var(slot) && p.binding_of(slot) is .Some(_)
-        if !known { fail p.error_in(list, "this list cannot be changed") }
-    }
+    let changed: Option<u64> = if changes && list.bare && p.program.nodes[list.node] is .Var(slot) { p.binding_of(slot) } else { .None }
+    if changes && changed is .None { fail p.error_in(list, "this list cannot be changed") }
+    let element = list.ty.element() ?? .Unit
     if method == "clone" { p.creations += 1 }
     if method == "pop" || method == "get" || method == "contains" || method == "clone" {
-        let v = p.list_call("list_$method", list)?
-        if changes { p.list_writes += 1 }
+        if element == .Text && (method == "pop" || method == "get") && p.wanted == .Bytes { fail p.error_in(list, "Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first") }
+        let v = p.list_call(method, list)?
+        if changed is .Some(b) {
+            p.list_writes += 1
+            if element == .Text { p.change_text(b, list.from)? }
+        }
         return v
     }
-    let element = list.ty.element() ?? .Unit
     p.expect("(")?
     if method == "push" || method == "truncate" {
         let outer = p.angles
         p.angles = .Absent
         let ty: Type = if method == "push" { element } else { .U64 }
+        p.lender = Lender { }
         let v = p.expression_for(ty)?
         if v.ty == .Never { fail p.error_in(v, "an argument must have a value") }
+        if v.ty == .Text && !v.is_new && (v.bare || v.is_constant || p.lender.level > CONSTANT) { fail p.error_in(v, "`push` needs a text of its own; write `.clone()` behind this one") }
         p.keep_element(v)
         let settled = p.unify(v, ty)?
         p.angles = outer
         let _ = p.take(",")
         p.expect(")")?
         p.list_writes += 1
+        if element == .Text && changed is .Some(b) { p.change_text(b, list.from)? }
         return Value { node: p.request(if method == "push" { LIST_PUSH } else { LIST_SHRINK }, [list.node, settled.node]), ty: .Unit, from: list.from }
     }
     p.expect(")")?
     let zero = p.program.add(.Lit(0))
     if method == "clear" {
         p.list_writes += 1
+        if element == .Text && changed is .Some(b) { p.change_text(b, list.from)? }
         return Value { node: p.request(LIST_SHRINK, [list.node, zero]), ty: .Unit, from: list.from }
     }
     let length = p.list_length(list.node)
@@ -2270,18 +2314,26 @@ priv fn Parser.list_method(mut p: Parser, list: Value) -> Value fails { SourceEr
     p.add(.Bin(.Compare(.Equal), length, zero), .Bool)
 }
 
-/// Calls a library function for lists, which is written for numbers and takes all elements.
+/// The library function for lists of this type. Those with a name like `list_get` are written
+/// for numbers and take all elements. Texts need others if they are compared or a list is made.
+priv fn Parser.list_function(mut p: Parser, name: str, ty: Type) -> u64 fails { SourceError } {
+    let is_general = name == "get" || name == "pop"
+    p.library_signature(if ty == .ListText && !is_general { "texts_$name" } else { "list_$name" })?
+}
+
+/// Calls the library function for a method of lists.
 priv fn Parser.list_call(mut p: Parser, name: str, list: Value) -> Value fails { SourceError } {
-    let signature = p.library_signature(name)?
+    let signature = p.list_function(name, list.ty)?
     let element = list.ty.element() ?? .Unit
     let params: Vec<Type> = [list.ty]
-    if name == "list_contains" { params.push(element) }
-    if name == "list_get" { params.push(.U64) }
+    if name == "contains" { params.push(element) }
+    if name == "get" { params.push(.U64) }
     let failures = p.failures
     let values = p.arguments(params, .Some(list), [])?
     let v = p.invoke(signature, values)
     if v.ty == .ListU64 { v.ty = list.ty }
     if v.ty == .U64 { v.ty = element }
+    if v.ty == .Text { v = new_text(v) }
     if p.signatures[signature].raises.len() > 0 { p.raised = .Some(Raised { callee: signature, clean: p.failures == failures }) }
     v
 }
@@ -2292,7 +2344,7 @@ priv fn Parser.compare_lists(mut p: Parser, op: BinOp, left: Value, right: Value
     p.check_list_type(left)?
     p.check_list(right)?
     let other = p.unify(right, left.ty)?
-    let same = p.invoke(p.library_signature("list_eq")?, [left, other])
+    let same = p.invoke(p.list_function("eq", left.ty)?, [left, other])
     if op == .Compare(.Equal) { return same }
     let no = p.program.add(.Lit(0))
     p.add(.Bin(.Compare(.Equal), same.node, no), .Bool)
@@ -2303,12 +2355,15 @@ priv fn Parser.each_item(mut p: Parser, name: str, list: Value) -> Value fails {
     p.check_list_type(list)?
     let scope = p.bindings.len()
     let locked: Option<u64> = if p.program.nodes[list.node] is .Var(slot) { p.binding_of(slot) } else { .None }
+    if locked is .Some(_) { p.note_matched(list) }
+    let lender = p.lender
     if locked is .Some(b) { p.bindings[b].mutable = false }
     let setup: Vec<u64> = []
     let base = p.hold(list.node, mut setup)
     let counter = p.hidden_slot()
     let limit = p.hidden_slot()
     let visible = p.bind(name, list.ty.element() ?? .Unit, false)?
+    if list.ty == .ListText { p.note_part(lender, list.origin) }
     p.enter_loop()
     let (read, _) = p.loop_body(true)?
     let body = p.releasing(read)
@@ -2745,7 +2800,11 @@ priv fn Parser.text_method(mut p: Parser, text: Value) -> Value fails { SourceEr
     if !copies && !reads { return p.library_call(method, .Some(text))? }
     p.expect("(")?
     p.expect(")")?
-    if copies { return new_text(text) }
+    if copies {
+        let copy = new_text(text)
+        copy.late = text.late
+        return copy
+    }
     let length = Value { node: p.program.length(text.node), ty: .U64, from: text.from }
     if method == "len" { return length }
     let zero = p.program.add(.Lit(0))
@@ -3260,7 +3319,7 @@ priv fn Parser.rescued(mut p: Parser, call: Raised, v: Value) -> Value fails { S
     let c = p.succeeds(v.node)
     let result = p.received(v.ty)
     let origin = p.either(v.origin, other.origin)
-    Value { node: p.program.add(.Ite(c, result, other.node)), ty: v.ty, from: v.from, origin, source: .Branches, bare: (v.ty == .Text || v.ty.is_struct()) && other.bare, borrows: other.borrows }
+    Value { node: p.program.add(.Ite(c, result, other.node)), ty: v.ty, from: v.from, origin, source: .Branches, bare: (v.ty == .Text || v.ty.is_struct()) && other.bare, borrows: other.borrows, is_constant: other.is_constant }
 }
 
 /// The `?` of the arm `_ => ?`.
@@ -3579,7 +3638,7 @@ priv fn Parser.check_copied(p: Parser, b: u64, from: u64) fails { SourceError } 
 /// Refuses a value of a branch that Blood would move out of a struct variable or a `mut`
 /// parameter.
 priv fn Parser.check_fixed(p: Parser, v: Value) fails { SourceError } {
-    if v.fixed { fail p.error_in(v, "the text of a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it") }
+    if v.fixed { fail p.error_in(v, "the text of a list, a struct variable or a `mut` parameter cannot move from here; write `.clone()` behind it") }
 }
 
 /// The arms behind `catch`. Each error of the call has one, or the last arm is for all others.
@@ -3634,6 +3693,7 @@ priv fn Parser.caught(mut p: Parser, call: Raised, v: Value) -> Value fails { So
             whole.loose = whole.loose || p.waits_for_type(arm)
             whole.bare = whole.bare || (v.ty == .Text || v.ty.is_struct()) && arm.bare
             whole.borrows = whole.borrows || arm.borrows
+            whole.is_constant = whole.is_constant || arm.is_constant
             if v.ty == .Bytes && arm.ty.holds_text() && arm.ty != .Bytes { whole.ty = .Mixed } else { arm = p.unify(arm, v.ty)? }
         }
         errors.push(error)
@@ -3887,6 +3947,7 @@ priv fn Parser.join_branches(mut p: Parser, c: u64, first: Value, second: Value,
     v.loose = loose && !ty.is_open()
     v.bare = x.bare || y.bare
     v.borrows = x.borrows || y.borrows
+    v.is_constant = x.is_constant || y.is_constant
     v.source = .Branches
     v.origin = origin
     v
@@ -4077,7 +4138,7 @@ priv fn Parser.join_arms(mut p: Parser, v: Value, slot: u64, setup: u64, arms: A
     if i == 0 {
         p.check_fixed(whole)?
         p.note_move(whole)
-        whole = Value { node: whole.node, ty: if whole.ty.is_open() { .Choice } else { whole.ty }, from: v.from, loose: p.waits_for_type(whole), bare: whole.bare, borrows: whole.borrows, source: .Branches, origin: whole.origin }
+        whole = Value { node: whole.node, ty: if whole.ty.is_open() { .Choice } else { whole.ty }, from: v.from, loose: p.waits_for_type(whole), bare: whole.bare, borrows: whole.borrows, is_constant: whole.is_constant, source: .Branches, origin: whole.origin }
         p.nesting -= 1
     }
     p.nesting += arms.values.len().saturating_sub(2)
@@ -4520,6 +4581,7 @@ priv fn Parser.assignment(mut p: Parser) -> Option<Value> fails { SourceError } 
         let elements = p.unify(v, ty)?
         let target = p.program.add(.Var(slot))
         p.list_writes += 1
+        if ty == .ListText { p.change_text(b, t.from)? }
         return .Some(Value { node: p.request(LIST_MOVE, [target, elements.node]), ty: .Unit, from: t.from })
     }
     if ty.is_struct() {
@@ -4621,6 +4683,7 @@ priv fn Parser.block(mut p: Parser) -> Value fails { SourceError } {
     let loose = false
     let bare = false
     let borrows = false
+    let is_constant = false
     let fixed = false
     let origin = NOWHERE
     let last_from = p.token().from
@@ -4651,6 +4714,7 @@ priv fn Parser.block(mut p: Parser) -> Value fails { SourceError } {
         loose = v.loose
         bare = v.bare
         borrows = v.borrows
+        is_constant = v.is_constant
         fixed = v.fixed && !(p.nesting == 1 && p.owns_struct(v))
         origin = v.origin
         last_from = start
@@ -4678,7 +4742,7 @@ priv fn Parser.block(mut p: Parser) -> Value fails { SourceError } {
     p.check_room(nodes.len())?
     if gives && bare { p.move_texts(last_from)? }
     p.lender = if p.has_text(last) { p.lender.joined(lender) } else { lender }
-    Value { node: p.join(nodes, 0, nodes.len()), ty: last, from: last_from, loose, bare, borrows, fixed, origin }
+    Value { node: p.join(nodes, 0, nodes.len()), ty: last, from: last_from, loose, bare, borrows, is_constant, fixed, origin }
 }
 
 /// The node for a result of the current function. A unit result is always zero, not the last
@@ -4745,8 +4809,8 @@ priv fn Parser.define(mut p: Parser, index: u64, whole: Option<u64>) fails { Sou
         } else {
             let is_changed = p.signatures[index].changes.contains(i)
             let slot = p.bind(name, ty, is_changed)?
+            if is_changed && p.has_text(ty) { p.bindings[i].lender = Lender { variables: variable_bit(i) } }
             if is_changed && !ty.is_list() {
-                if p.has_text(ty) { p.bindings[i].lender = Lender { variables: variable_bit(i) } }
                 for word in 0..p.width(ty) { p.returned.push(slot + word) }
             }
         }
@@ -4872,7 +4936,7 @@ priv fn may_append(source: str, tokens: [Token]) -> bool {
         if t.kind == .Text { has_text = true }
         if t.kind != .Name { continue }
         let name = source[t.from..t.to]
-        if name == "push" || name == "push_byte" || name == "push_u64" { appends = true }
+        if name == "push" || name == "push_byte" || name == "push_u64" || name == "join" { appends = true }
         if name == "str" || name == "to_str" || name == "from_utf8_slice" { has_text = true }
     }
     appends && has_text
@@ -4908,6 +4972,7 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
     let p = Parser {
         source: source.clone()
         lines: line_starts(source)
+        keeps_texts: false
         outermost: 0
         tokens: move list
         texts: move texts
@@ -4997,6 +5062,6 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
     let results = [p.signatures[i].result for i in 0..p.own]
     let raises = [p.signatures[i].raises.clone() for i in 0..p.own]
     let changes = [p.signatures[i].changes.clone() for i in 0..p.own]
-    let Parser { program, texts, hosts: kept, errors: all, host_raises: raised, lines, .. } = move p
-    Module { program: move program, texts: move texts, hosts: move kept, parameters, results, lends: move lends, changes, errors: move all, raises, host_raises: move raised, lines: move lines }
+    let Parser { program, texts, hosts: kept, errors: all, host_raises: raised, lines, keeps_texts, .. } = move p
+    Module { program: move program, texts: move texts, hosts: move kept, parameters, results, lends: move lends, changes, errors: move all, raises, host_raises: move raised, lines: move lines, keeps_texts }
 }

@@ -1,0 +1,313 @@
+namespace cases
+
+const COLON: str = ":"
+
+pub fn builds(n: u64) -> str {
+    let v: Vec<str> = []
+    for i in 0..n { v.push("item $i") }
+    v.push("")
+    v.push(COLON.clone())
+    std.text.join(v, ", ")
+}
+
+pub fn literals(n: u64) -> str {
+    let v: Vec<str> = ["a", "b$n", COLON, COLON.clone(), if n == 1 { "one" } else { "more $n" }, match n { 2 => "two", _ => COLON }]
+    v.push(if n > 2 { "big" } else { "$n" })
+    v.push(match n { 0 => "zero", 1 => name(n), _ => "$n$n" })
+    std.text.join(v, "|")
+}
+
+pub fn edits(n: u64) -> str {
+    let v: Vec<str> = ["zero", "one", "two", "three"]
+    v[n] = "new $n"
+    v[v.len() - 1] = "${v[n]}${v[0]}"
+    v[0] = v[1].clone()
+    let last = v.pop() ?? "none"
+    v.truncate(n)
+    let first = v.get(0) ?? "nothing"
+    "${std.text.join(v, "-")} $last $first"
+}
+
+fn total(v: Vec<str>) -> u64 {
+    let k: u64 = 0
+    for x in v { k += x.len() }
+    k
+}
+
+fn add(mut v: Vec<str>, n: u64) -> u64 {
+    v.push("added $n")
+    v.len()
+}
+
+fn made(n: u64) -> Vec<str> {
+    let v: Vec<str> = []
+    for i in 0..n { v.push("${i * i}") }
+    v
+}
+
+pub fn passes(n: u64) -> u64 {
+    let v = made(n)
+    let size = add(mut v, n) + add(mut v, 7)
+    let w = v.clone()
+    v.clear()
+    size * 10_000 + total(w) * 100 + total(v) + total(made(n)) + total([]) + total(["x", "y$n"])
+}
+
+fn longest(v: Vec<str>) -> [u8] {
+    let best: u64 = 0
+    for i in 1..v.len() {
+        if v[i].len() > v[best].len() { best = i }
+    }
+    v[best]
+}
+
+fn found(v: Vec<str>, first: str) -> [u8] {
+    for x in v {
+        if x.starts_with(first) { return x }
+    }
+    "none"
+}
+
+pub fn shows(n: u64) -> str {
+    let v: Vec<str> = ["a", "bcd", "efgh"]
+    let t: [u8] = v[n]
+    let u = longest(v)
+    let size = t.len() * 10 + u.len() + found(v, "b").len()
+    let x = found(v, "e$n")
+    "${size + x.len()} ${longest(v).len()} ${v[2]}"
+}
+
+pub fn first_line(n: u64) -> u64 {
+    let v: Vec<str> = ["a", "bcd", "ef\ngh"]
+    let t: [u8] = v[n]
+    let size: u64 = 0
+    for b in t {
+        if b == '\n' { break }
+        size += 1
+    }
+    size * 10 + std.bytes.count_byte(v[n], '\n')
+}
+
+pub fn lines(d: [u8]) -> str {
+    let v: Vec<str> = []
+    let at: u64 = 0
+    while at < d.len() {
+        let end = at
+        while end < d.len() && d[end] != '\n' { end += 1 }
+        let line: [u8] = d[at..end]
+        v.push(line.to_str() ?? "?")
+        at = end + 1
+    }
+    let whole = std.text.join(v, "/")
+    for line in v { whole.push(" ${line.len()}") }
+    whole
+}
+
+pub fn compares(n: u64) -> u64 {
+    let v = made(n)
+    let w: Vec<str> = ["0", "1", "4"]
+    let a: u64 = if v == w { 1 } else { 0 }
+    let b: u64 = if v != made(n) { 10 } else { 0 }
+    let c: u64 = if v.contains("1") { 100 } else { 0 }
+    let e: u64 = if v.contains("${n - 1}") || v == [] { 1000 } else { 0 }
+    w[1] = "one"
+    a + b + c + e + if v == w { 10_000 } else { 0 }
+}
+
+pub fn repeats(n: u64) -> u64 {
+    let v: Vec<str> = ["a", "b", "b", "", "", "$n", "3"]
+    let k: u64 = 0
+    for i in 1..v.len() {
+        if v[i] == v[i - 1] { k += 1 }
+    }
+    for x in v {
+        for y in v {
+            if x == y { k += 10 }
+        }
+    }
+    k
+}
+
+pub fn copies(n: u64) -> str {
+    let v: Vec<str> = ["ab", "cd$n"]
+    let w = v.clone()
+    let t = v[1].clone()
+    t.push("!")
+    t.push(v[1])
+    v[0] = t.clone()
+    t.push("?")
+    v.push(w[1].clone())
+    w.push(t.clone())
+    "${std.text.join(v, ",")} ${std.text.join(w, ",")} $t"
+}
+
+pub fn compared_late(i: u64, n: u64) -> bool {
+    let v: Vec<str> = ["name 1", "b"]
+    v[i] == name(n)
+}
+
+pub fn compared_copy(i: u64, n: u64) -> bool {
+    let v: Vec<str> = ["name 1", "b"]
+    v[i].clone() != name(n)
+}
+
+pub fn compared_behind(i: u64, n: u64) -> bool {
+    let v: Vec<str> = ["name 1", "b"]
+    name(n) == v[i] || v[i + 1] == v[n]
+}
+
+pub fn checked_at_once(i: u64, n: u64) -> u64 {
+    let v: Vec<str> = ["name 1", "b"]
+    v[i].len() + name(n).len()
+}
+
+pub fn argument_order(i: u64, n: u64) -> u64 {
+    let v: Vec<str> = ["name 1", "b"]
+    note(v[i], note(name(n), n))
+}
+
+pub fn assigned_late(i: u64, n: u64) -> u64 {
+    let v: Vec<str> = ["name 1", "b"]
+    v[i] = name(n)
+    v[i].len()
+}
+
+pub fn joined_late(i: u64, n: u64) -> str {
+    let v: Vec<str> = ["name 1", "b"]
+    "${std.text.join(v, name(n))}${v[i]}${name(n)}"
+}
+
+pub fn pushes_name(n: u64) -> str {
+    let v: Vec<str> = []
+    for i in 0..n { v.push(name(v.len())) }
+    for x in v {
+        if note(x, 1) > 100 { return x.clone() }
+    }
+    "empty"
+}
+
+pub fn takes_last(n: u64) -> str fails { std.NotFound } {
+    let v = made(n)
+    let last = v.pop()?
+    let before = v.pop() catch { std.NotFound { } => "only" }
+    "$last $before ${v.get(n)?}"
+}
+
+pub fn gets(n: u64, i: u64) -> str fails { std.NotFound } {
+    let v = made(n)
+    let t = v.get(i)?
+    t.push(" of ${v.len()}")
+    t
+}
+
+pub fn picks(n: u64) -> u64 {
+    let v: Vec<str> = ["add", "sub", "mul", ""]
+    match v[n] {
+        "add" => 1
+        "sub" | "mul" => {
+            v.push("changed")
+            v.len()
+        }
+        other => other.len() + 9
+    }
+}
+
+fn countdown(n: u64, mut v: Vec<str>) {
+    if n == 0 {
+        v.push("go")
+        return
+    }
+    v.push("$n")
+    countdown(n - 1, mut v)
+}
+
+fn tree(n: u64) -> Vec<str> {
+    if n == 0 { return ["."] }
+    let v = tree(n - 1)
+    for x in tree(n - 1) { v.push("$n$x") }
+    v
+}
+
+pub fn recursion(n: u64) -> str {
+    let v: Vec<str> = []
+    countdown(n, mut v)
+    "${std.text.join(v, " ")} ${std.text.join(tree(n), "")}"
+}
+
+pub fn swaps(n: u64) -> str {
+    let v = made(n)
+    for i in 0..v.len() {
+        for j in i + 1..v.len() {
+            if v[j].len() > v[i].len() {
+                let kept = v[i].clone()
+                v[i] = v[j].clone()
+                v[j] = kept.clone()
+            }
+        }
+    }
+    std.text.join(v, ".")
+}
+
+pub fn joins(n: u64) -> str {
+    let v: Vec<str> = []
+    let t = std.text.join(v, "x")
+    t.push("${t.len()}")
+    t.push(std.text.join(["a"], "x"))
+    t.push(std.text.join(["a", "", "b"], ""))
+    t.push(std.text.join(made(n), name(n)))
+    t.push(std.text.join(v.clone(), COLON))
+    t
+}
+
+pub fn collects(n: u64) -> u64 {
+    let v: Vec<str> = []
+    for i in 0..n {
+        let t = "$i,"
+        while t.len() < 20 { t.push(t.clone()) }
+        if i % 3 == 0 { v.push(t.clone()) }
+        if i % 9 == 8 { v[i / 9] = "$i" }
+    }
+    let sum: u64 = 0
+    for i in 0..v.len() {
+        let d: [u8] = v[i]
+        sum += d.len() * i + d[0].to_u64() + d[d.len() / 2].to_u64()
+    }
+    sum
+}
+
+pub fn kept_by_function(n: u64) -> [u8] {
+    part(n)
+}
+
+pub fn gives_view(d: [u8], n: u64) -> [u8] {
+    let v: Vec<str> = ["a", "b"]
+    let size = longest(v).len() + n
+    d[size..]
+}
+
+struct Entry { title: str, count: u64 }
+
+pub fn with_structs(n: u64) -> str {
+    let e = Entry { title: "t$n", count: n }
+    let v: Vec<str> = [e.title.clone()]
+    e.title = "${v[0]}+"
+    v.push(e.title.clone())
+    e.title = v[0].clone()
+    v.clear()
+    "${e.title}${e.count}"
+}
+
+fn halves(s: str, n: u64) -> Vec<str> fails { std.NotFound, std.Overflow } {
+    if n == 0 { fail std.NotFound { } }
+    if n > 9 { fail std.Overflow { } }
+    let v: Vec<str> = [s.clone(), "$n", ""]
+    v.push("${v[0]}${v[1]}")
+    v
+}
+
+pub fn handed(n: u64) -> str fails { std.Overflow } {
+    let v: Vec<str> = halves("ab", n) catch { std.NotFound { } => ["none"], _ => ? }
+    let w = halves(v[0], v.len()) ?? v.clone()
+    w.push(v.pop() ?? "-")
+    std.text.join(w, "|")
+}

@@ -2231,6 +2231,48 @@ test "an assignment of a list frees the elements before" {
     }
 }
 
+test "a list of texts gives, takes and joins them" {
+    let cases = [
+        ("let v: Vec<str> = [\"a\", \"b$$n\"]\nv.push(\"c\")\nstd.text.join(v, \"-\")", "a-b3-c"), ("let v: Vec<str> = []\nv.push(\"c\")\nv[0] = \"$${v[0]}$${v.len()}\"\nv[0].clone()", "c1")
+        ("let v: Vec<str> = [\"a\", \"bc\"]\nlet x = v.pop() ?? \"none\"\nx.push(v.get(4) ?? \"!\")\n\"$$x$${v.len()}\"", "bc!1"), ("let v = Vec.new<str>()\nv.pop() ?? \"none\"", "none")
+        ("let v: Vec<str> = [\"a\", \"bc\"]\nlet w = v.clone()\nw[0] = \"q\"\n\"$${v == w},$${v.contains(\"a\")},$${w.contains(\"a\")},$${v[1] == w[1]}\"", "false,true,false,true")
+        ("let v: Vec<str> = [\"a\", \"bc\"]\nlet out = \"\"\nfor x in v { out.push(x); out.push_u64(x.len()) }\nv.clear()\nout.push(std.text.join(v, \",\"))\nout", "a1bc2")
+    ]
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for case in cases {
+                let (body, expected) = case
+                assert text_outcome("fn main() -> str {\nlet n: u64 = 3\n$body\n}", "")? == expected
+            }
+        }
+    }
+}
+
+test "only a text of its own gets into a list" {
+    let moved = "this text belongs to a variable; write `.clone()` behind it"
+    let cases = [
+        ("v.push(t)", "`push` needs a text of its own; write `.clone()` behind this one"), ("v[0] = t", moved.clone()), ("v = [t]", moved.clone()), ("v.push(t.clone())", "accepted"), ("v.push(\"$$t.\")", "accepted")
+        ("v[0].push(\"x\")", "this text cannot change; only a `str` variable with a text of its own can"), ("v[0] += \"x\"", "a `str` has no operators besides `==` and `!=`"), ("v.push(1)", "expected str, found an untyped number")
+        ("let x = v[0]", "a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let x: [u8] = ...`"), ("let x: [u8] = v[0]; v.push(\"a\"); x.len()", "`v` cannot change or move while `x` shows its text")
+        ("let x: [u8] = v.pop() ?? \"a\"", "Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first"), ("let x = v.pop() ?? \"a\"; let y: [u8] = x", "accepted")
+        ("let w: Vec<u64> = [1]; v == w", "expected Vec<str>, found Vec<u64>")
+    ]
+    let wrong: Vec<str> = []
+    for case in cases {
+        let (body, expected) = case
+        let found = refusal("fn main(n: u64) {\nlet t = \"$$n\"\nlet v: Vec<str> = [\"a\"]\n$body\n}")
+        if !found.ends_with(expected) { wrong.push("$body: $found") }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "only programs with lists of texts let a search look at lists" {
+    for case in [("let v: Vec<u64> = [n]\nlet t = \"$$n\"", false), ("let v: Vec<str> = []", true), ("let v = Vec.new<str>()", true), ("let w: Vec<u64> = [n]; let v = w.clone(); v.push(n)", false)] {
+        let (body, expected) = case
+        assert lower("fn main(n: u64) {\n$body\n}")?.keeps_texts == expected
+    }
+}
+
 test "large and nested lists stop early" {
     let items: Vec<str> = []
     for i in 0..5_000 { items.push("$i") }
@@ -2241,7 +2283,7 @@ test "large and nested lists stop early" {
         }
     }
     let deep = 50_000
-    assert refusal(repeated("fn main(a: ", "Vec<", "u64", ">", ") { }", deep)).contains("can only hold u64, u8 or bool")
+    assert refusal(repeated("fn main(a: ", "Vec<", "u64", ">", ") { }", deep)).contains("can only hold u64, u8, bool or str")
     assert refusal(repeated("fn main() { let v: Vec<u64> = ", "[", "1", "]", " }", deep)).contains("no type here")
     assert refusal(repeated("fn main(n: u64) -> u64 { let v: Vec<u64> = [1]\n", "v[", "0", "]", " }", deep)).contains("too deeply")
 }

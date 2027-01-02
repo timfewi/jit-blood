@@ -198,6 +198,119 @@ test "programs build texts that outlive every search for unused ones" {
     }
 }
 
+/// A program that keeps texts in lists while it builds others.
+const KEEPER: str = """
+    fn add(mut v: Vec<str>, n: u64) {
+        if n == 0 { return }
+        v.push("$$n,$${v.len()}")
+        let waste = "$${v[0]}$${v[v.len() - 1]}"
+        waste.push("waste $$n")
+        add(mut v, n - 1)
+    }
+    fn made(n: u64) -> Vec<str> {
+        let v: Vec<str> = []
+        for i in 0..n { v.push(if i % 4 == 0 { "four" } else { "$${i * i}" }) }
+        v
+    }
+    fn main(n: u64) -> str {
+        let v: Vec<str> = ["first$$n"]
+        add(mut v, n)
+        let w = v.clone()
+        for i in 0..v.len() {
+            v[i] = "$${v[i]}$${std.text.join(made(i % 5), "")}"
+            if i % 3 == 2 { w[i] = v[i - 1].clone() }
+        }
+        let out = ""
+        for x in v {
+            let t = "$$x+"
+            t.push(w[t.len() % w.len()])
+            out.push(t)
+        }
+        let last = v.pop() ?? "none"
+        v.clear()
+        v = made(n)
+        let second: [u8] = w[w.len() / 2]
+        let u = made(7)
+        "$$out|$$last|$${std.text.join(v, "-")}|$${std.text.join(w, "_")}|$${second.len()}|$${u.contains("four")}"
+    }
+
+    """
+
+priv fn squares(n: u64) -> Vec<str> { [if i % 4 == 0 { "four" } else { "${i * i}" } for i in 0..n] }
+
+/// What `KEEPER` returns, built without the JIT.
+priv fn kept_texts(n: u64) -> str {
+    let w: Vec<str> = ["first$n"]
+    for i in 0..n { w.push("${n - i},${i + 1}") }
+    let grown: Vec<str> = []
+    for i in 0..n + 1 {
+        let first = if i == 0 { "first$n" } else { "${n + 1 - i},$i" }
+        grown.push("$first${std.text.join(squares(i % 5), "")}")
+        if i % 3 == 2 { w[i] = grown[i - 1].clone() }
+    }
+    let out = ""
+    for x in grown { out.push("$x+${w[(x.len() + 1) % w.len()]}") }
+    "$out|${grown[n]}|${std.text.join(squares(n), "-")}|${std.text.join(w, "_")}|${w[w.len() / 2].len()}|true"
+}
+
+test "lists keep their texts through every search for unused ones" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(KEEPER)?.image("main")?, 60, STACK_LIMIT)?
+            defer release(move loaded)?
+            for pause in [REGION_PAUSE, 0, 1, 100, 5000] {
+                loaded.region_pause = pause
+                for n in [0u64, 1, 2, 3, 8, 30] {
+                    let end = loaded.run([n], "", 10_000_000)?
+                    assert end.text() == std.bytes.of_str(kept_texts(n))
+                }
+            }
+        }
+    }
+}
+
+/// A program that drops the texts of its list once it has more than `keep`.
+const DROPPER: str = """
+    fn main(n: u64, keep: u64) -> u64 {
+        let v: Vec<str> = []
+        let long = "0123456789"
+        while long.len() < 100_000 { long.push(long.clone()) }
+        for i in 0..n {
+            v.push("$$i$$long")
+            if v.len() > keep { v.clear() }
+        }
+        let sum: u64 = 0
+        for x in v { sum += x.len() }
+        sum
+    }
+
+    """
+
+test "texts of a list count until the list drops them" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(DROPPER)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([1000, 9], "", 100_000_000)?.outcome == .Returned(0)
+            assert loaded.built_bytes < 4 * REGION_PAUSE && loaded.regions.len() < 30
+            assert loaded.run([100, 200], "", 100_000_000)?.outcome == .Returned(16_384_190)
+            assert loaded.run([1000, 2000], "", 100_000_000)?.outcome == .OutOfMemory
+            assert loaded.run([3, 3], "", 100_000_000)?.outcome == .Returned(491_523)
+        }
+    }
+}
+
+test "a list that grows without an end runs out of memory" {
+    let source = "fn main() -> u64 {\n    let v: Vec<str> = []\n    while true { v.push(\"${"$"}{v.len()}\") }\n    0\n}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower(source)?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            assert loaded.run([], "", 1_000_000_000)?.outcome == .OutOfMemory && loaded.list_bytes() < 64 << 20
+        }
+    }
+}
+
 test "a text grows in its place only if nothing follows it there" {
     provide { std.Unsafe } {
         provide { Memory, Code } {

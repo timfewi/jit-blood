@@ -1,0 +1,99 @@
+namespace cases
+
+fn show(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+    std.sys.Stdio.write_out("\n")?
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, std.NotFound } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { show(builds(0))? }
+    if run == 1 { show(builds(3))? }
+    if run == 2 { show(literals(0))? }
+    if run == 3 { show(literals(1))? }
+    if run == 4 { show(literals(2))? }
+    if run == 5 { show(literals(3))? }
+    if run == 6 { show(edits(0))? }
+    if run == 7 { show(edits(1))? }
+    if run == 8 { show(edits(3))? }
+    if run == 9 { show(edits(4))? }
+    if run == 10 { std.sys.Stdio.write_out("${passes(0)}\n")? }
+    if run == 11 { std.sys.Stdio.write_out("${passes(1)}\n")? }
+    if run == 12 { std.sys.Stdio.write_out("${passes(5)}\n")? }
+    if run == 13 { show(shows(0))? }
+    if run == 14 { show(shows(1))? }
+    if run == 15 { show(shows(2))? }
+    if run == 16 { show(shows(3))? }
+    if run == 17 { std.sys.Stdio.write_out("${first_line(0)}\n")? }
+    if run == 18 { std.sys.Stdio.write_out("${first_line(2)}\n")? }
+    if run == 19 { std.sys.Stdio.write_out("${first_line(3)}\n")? }
+    if run == 20 { show(lines(ctx))? }
+    if run == 21 { std.sys.Stdio.write_out("${compares(1)}\n")? }
+    if run == 22 { std.sys.Stdio.write_out("${compares(2)}\n")? }
+    if run == 23 { std.sys.Stdio.write_out("${compares(3)}\n")? }
+    if run == 24 { std.sys.Stdio.write_out("${compares(0)}\n")? }
+    if run == 25 { std.sys.Stdio.write_out("${repeats(3)}\n")? }
+    if run == 26 { std.sys.Stdio.write_out("${repeats(0)}\n")? }
+    if run == 27 { show(copies(1))? }
+    if run == 28 { show(copies(25))? }
+    if run == 29 { std.sys.Stdio.write_out("${compared_late(0, 1)}\n")? }
+    if run == 30 { std.sys.Stdio.write_out("${compared_late(1, 1)}\n")? }
+    if run == 31 { std.sys.Stdio.write_out("${compared_late(2, 1)}\n")? }
+    if run == 32 { std.sys.Stdio.write_out("${compared_late(18446744073709551615, 0)}\n")? }
+    if run == 33 { std.sys.Stdio.write_out("${compared_copy(0, 1)}\n")? }
+    if run == 34 { std.sys.Stdio.write_out("${compared_copy(1, 0)}\n")? }
+    if run == 35 { std.sys.Stdio.write_out("${compared_copy(2, 1)}\n")? }
+    if run == 36 { std.sys.Stdio.write_out("${compared_behind(0, 1)}\n")? }
+    if run == 37 { std.sys.Stdio.write_out("${compared_behind(0, 0)}\n")? }
+    if run == 38 { std.sys.Stdio.write_out("${compared_behind(1, 0)}\n")? }
+    if run == 39 { std.sys.Stdio.write_out("${compared_behind(0, 5)}\n")? }
+    if run == 40 { std.sys.Stdio.write_out("${compared_behind(2, 1)}\n")? }
+    if run == 41 { std.sys.Stdio.write_out("${compared_behind(1, 1)}\n")? }
+    if run == 42 { std.sys.Stdio.write_out("${checked_at_once(0, 1)}\n")? }
+    if run == 43 { std.sys.Stdio.write_out("${checked_at_once(2, 1)}\n")? }
+    if run == 44 { std.sys.Stdio.write_out("${argument_order(1, 2)}\n")? }
+    if run == 45 { std.sys.Stdio.write_out("${argument_order(2, 2)}\n")? }
+    if run == 46 { std.sys.Stdio.write_out("${assigned_late(0, 0)}\n")? }
+    if run == 47 { std.sys.Stdio.write_out("${assigned_late(1, 3)}\n")? }
+    if run == 48 { std.sys.Stdio.write_out("${assigned_late(2, 3)}\n")? }
+    if run == 49 { show(joined_late(0, 1))? }
+    if run == 50 { show(joined_late(1, 0))? }
+    if run == 51 { show(joined_late(2, 1))? }
+    if run == 52 { show(pushes_name(0))? }
+    if run == 53 { show(pushes_name(1))? }
+    if run == 54 { show(pushes_name(4))? }
+    if run == 55 { show(takes_last(0)?)? }
+    if run == 56 { show(takes_last(1)?)? }
+    if run == 57 { show(takes_last(2)?)? }
+    if run == 58 { show(takes_last(5)?)? }
+    if run == 59 { show(gets(3, 2)?)? }
+    if run == 60 { show(gets(3, 3)?)? }
+    if run == 61 { show(gets(0, 0)?)? }
+    if run == 62 { std.sys.Stdio.write_out("${picks(0)}\n")? }
+    if run == 63 { std.sys.Stdio.write_out("${picks(1)}\n")? }
+    if run == 64 { std.sys.Stdio.write_out("${picks(2)}\n")? }
+    if run == 65 { std.sys.Stdio.write_out("${picks(3)}\n")? }
+    if run == 66 { std.sys.Stdio.write_out("${picks(4)}\n")? }
+    if run == 67 { show(recursion(0))? }
+    if run == 68 { show(recursion(1))? }
+    if run == 69 { show(recursion(4))? }
+    if run == 70 { show(swaps(0))? }
+    if run == 71 { show(swaps(1))? }
+    if run == 72 { show(swaps(12))? }
+    if run == 73 { show(joins(0))? }
+    if run == 74 { show(joins(3))? }
+    if run == 75 { std.sys.Stdio.write_out("${collects(0)}\n")? }
+    if run == 76 { std.sys.Stdio.write_out("${collects(5)}\n")? }
+    if run == 77 { std.sys.Stdio.write_out("${collects(20)}\n")? }
+    if run == 78 { show(kept_by_function(0))? }
+    if run == 79 { show(kept_by_function(1))? }
+    if run == 80 { show(gives_view(ctx, 0))? }
+    if run == 81 { show(gives_view(ctx, 30))? }
+    if run == 82 { show(with_structs(0))? }
+    if run == 83 { show(with_structs(12))? }
+    if run == 84 { show(handed(0)?)? }
+    if run == 85 { show(handed(4)?)? }
+    if run == 86 { show(handed(12)?)? }
+}
