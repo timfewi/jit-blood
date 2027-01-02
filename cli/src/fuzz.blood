@@ -713,13 +713,18 @@ priv fn Generator.owned_text(mut g: Generator, depth: u64) -> str {
     g.new_text(depth)
 }
 
-/// An element of a list with this kind of elements.
+/// An element of a list with this kind of elements. The JIT refuses those of a list of texts that
+/// is no variable.
 priv fn Generator.item(mut g: Generator, k: Kind, depth: u64) -> str {
     let kind: Kind = if k == .U8 { .ListU8 } else if k == .Bool { .ListBool } else if k == .Text { .ListText } else { .ListU64 }
     if k != .Text {
         if g.element_taken(kind, depth) is .Some(x) { return x }
     }
-    let v = g.list(kind, 0)
+    let v = if k == .Text { g.variable(kind, false) ?? "" } else { g.list(kind, 0) }
+    if v.is_empty() {
+        let made = g.made(kind, 0)
+        return "\"$${$made.len()}\""
+    }
     g.still += 1
     defer g.still -= 1
     let item = "$v[${g.index(v, depth)}]${if k == .Text { ".clone()" } else { "" }}"

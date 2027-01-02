@@ -1945,6 +1945,13 @@ test "empty texts at the end of a region belong to no other one" {
     }
 }
 
+test "a text of a list that a function passes on comes from its parameter" {
+    let lists = lower("fn read(mut v: Vec<str>) -> [u8] { v[0] }\nfn pass(mut v: Vec<str>) -> [u8] { read(mut v) }\nfn choose(mut v: Vec<str>, other: [u8], flag: bool) -> [u8] { if flag { read(mut v) } else { other } }")?.host_functions()?
+    assert lists[0].lends == [0]
+    assert lists[1].lends == [0]
+    assert lists[2].lends == [0, 1]
+}
+
 test "answers of the host can only be empty as well" {
     let host = "fn echo(a: u64, x: [u8], y: str) -> [u8] { if a > 1 { echo(1, x, \"\") } else { x } }\nfn either(x: [u8], y: str) -> [u8] { if x.is_empty() { y } else { x[1..] } }\nfn own(x: [u8]) -> [u8] { if x.is_empty() { \"own\" } else { x } }"
     let hosts = lower(host)?.host_functions()?
@@ -2259,6 +2266,7 @@ test "only a text of its own gets into a list" {
         ("let x = v[0]", "a `str` variable cannot take the text of another one; write `.clone()` behind it or use `let x: [u8] = ...`"), ("let x: [u8] = v[0]; v.push(\"a\"); x.len()", "`v` cannot change or move while `x` shows its text")
         ("let x: [u8] = v.pop() ?? \"a\"", "Blood takes no `str` out of a list where a `[u8]` is expected; give the text to a variable first"), ("let x = v.pop() ?? \"a\"; let y: [u8] = x", "accepted")
         ("let w: Vec<u64> = [1]; v == w", "expected Vec<str>, found Vec<u64>")
+        ("let _ = v.clone()[0].len()", "only a list of texts that belongs to a variable has elements; give this one to a variable first"), ("let _ = v.clone().len()", "accepted"), ("let w = v.clone(); let _ = w[0].len()", "accepted"), ("let w: Vec<u64> = [1]; let _ = w.clone()[0]", "accepted")
     ]
     let wrong: Vec<str> = []
     for case in cases {

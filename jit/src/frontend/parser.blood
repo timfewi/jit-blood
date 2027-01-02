@@ -1486,7 +1486,9 @@ priv fn Parser.changed_variable(mut p: Parser, ty: Type) -> Value fails { Source
     if spot.ty != ty { fail p.value_error("expected ${p.shown(ty)}, found ${p.shown(spot.ty)}") }
     if ty.is_list() {
         p.list_writes += 1
-        return p.add(.Var(spot.slot), ty)
+        let list = p.add(.Var(spot.slot), ty)
+        if p.has_text(ty) { list.origin = p.known_origin(spot.binding) }
+        return list
     }
     let lender = p.lender
     let v = p.read(spot, from)
@@ -1517,6 +1519,12 @@ priv fn Parser.check_lent_option(p: Parser, ty: Type, from: u64) fails { SourceE
     if has_optional_byte && p.lends_option { fail error_at(p.source, from, "an `Option<u8>` cannot change behind a call that takes one and returns a `[u8]`, because Blood treats the result as a part of it") }
 }
 
+/// Where the texts of a variable come from.
+priv fn Parser.known_origin(p: Parser, binding: u64) -> u32 {
+    let origin = p.bindings[binding].origin
+    if origin == NOWHERE { SOMEWHERE } else { origin }
+}
+
 /// The value of a variable or field.
 priv fn Parser.read(mut p: Parser, spot: Spot, from: u64) -> Value {
     let is_struct = spot.ty.is_struct()
@@ -1524,7 +1532,7 @@ priv fn Parser.read(mut p: Parser, spot: Spot, from: u64) -> Value {
     if is_struct || spot.ty.is_option() { v.source = .Variable }
     if p.has_text(spot.ty) {
         v.fixed = true
-        v.origin = if p.bindings[spot.binding].origin == NOWHERE { SOMEWHERE } else { p.bindings[spot.binding].origin }
+        v.origin = p.known_origin(spot.binding)
         p.lender = p.lender.joined(p.bindings[spot.binding].lender)
     }
     v
@@ -2244,6 +2252,7 @@ priv fn Parser.list_item(mut p: Parser, list: u64, index: u64) -> u64 {
 priv fn Parser.list_element(mut p: Parser, list: Value) -> Value fails { SourceError } {
     p.check_list_type(list)?
     if p.sees("..") || p.sees("..=") { fail p.error("a list has no slices; use a loop") }
+    if p.has_text(list.ty) && !list.bare { fail p.error_in(list, "only a list of texts that belongs to a variable has elements; give this one to a variable first") }
     let lent = if p.has_text(list.ty) { p.lender } else { Lender { } }
     let earlier = p.watch()
     let from = p.token().from
