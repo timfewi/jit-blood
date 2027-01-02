@@ -500,3 +500,49 @@ pub fn copied_from_parentheses(i: u64) -> u64 {
     )
     t.len()
 }
+
+fn name_of(n: u64) -> str { "a$n" }
+
+pub fn pushed_element(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let t = ""
+    t.push(
+        v[i])
+    t.len()
+}
+
+pub fn pushed_in_parentheses(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    let t = ""
+    t.push(
+        (
+            v[i]
+        ))
+    t.len()
+}
+
+pub fn copied_twice_compared(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        v[i].clone().clone()
+    ) ==
+        name_of(i) { 1 } else { 0 }
+}
+
+pub fn copy_compared(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        v[i].clone()
+    ) ==
+        name_of(i) { 1 } else { 0 }
+}
+
+pub fn inner_copy_compared(i: u64) -> u64 {
+    let v: Vec<str> = ["ab"]
+    if (
+        (
+            v[i].clone()
+        ).clone()
+    ) ==
+        name_of(i) { 1 } else { 0 }
+}

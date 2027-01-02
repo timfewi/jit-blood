@@ -2280,13 +2280,17 @@ test "only the function `join` of `std.text` builds a text" {
     let cases = [
         ("fn main(join: str) -> u64 { join.len() }", false), ("fn join(s: str) -> u64 { s.len() }\nfn main(s: str) -> u64 { join(s) }", false), ("struct S { join: u64 }\nfn main(s: str) -> u64 { let text = S { join: s.len() }; text.join }", false)
         ("struct Leaf { join: u64 }\nstruct Middle { text: Leaf }\nstruct Root { std: Middle }\nfn f(root: Root, tag: str, d: [u8]) -> u8 { d[root.std.text.join + tag.len()] }", false), ("fn main(s: str) -> u64 { std.text.join", false)
-        ("struct Leaf { a: u64 }\nfn Leaf.join(leaf: Leaf) -> u64 { leaf.a }\nstruct Root { text: Leaf }\nfn f(std: Root, tag: str, d: [u8]) -> u8 { d[std.text.join() + tag.len()] }", true)
+        ("struct Leaf { a: u64 }\nfn Leaf.join(leaf: Leaf) -> u64 { leaf.a }\nstruct Root { text: Leaf }\nfn f(std: Root, tag: str, d: [u8]) -> u8 { d[std.text.join() + tag.len()] }", false)
+        ("fn main(v: str) -> u64 { let std = v.len(); let w: Vec<str> = []; std.text.join(w, v).len() }", false), ("fn main(v: str) -> u64 { let std = v.len(); let t = v.clone(); t.push(v); std }", true)
         ("fn main(v: str) -> u64 { let w: Vec<str> = []; std.text.join(w, v).len() }", true)
     ]
     for case in cases {
         let (source, expected) = case
         assert may_append(source, tokenize(source)?.list) == expected
     }
+    let source = "struct Leaf { a: u64 }\nfn Leaf.join(leaf: Leaf) -> u64 { leaf.a }\nstruct Root { text: Leaf }\nfn f(NAME: Root, tag: str, d: [u8]) -> u8 { d[NAME.text.join() + tag.len()] }\nfn main(d: [u8]) -> u64 { f(Root { text: Leaf { a: 1 } }, \"ab\", d).to_u64() }"
+    assert lower(source.replace("NAME", "std"))?.image("main")?.bytes.view_of() == lower(source.replace("NAME", "other"))?.image("main")?.bytes.view_of()
+    assert refusal("fn size(std: u64) -> u64 { std }\nfn main() -> u64 { let w: Vec<str> = [\"a\"]; std.text.join(w, \"\").len() + size(1) }").contains("rename it")
 }
 
 test "only programs with lists of texts let a search look at lists" {

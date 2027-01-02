@@ -269,3 +269,13 @@ copied_twice 0
 copied_twice 1
 copied_from_parentheses 0
 copied_from_parentheses 1
+pushed_element 0
+pushed_element 1
+pushed_in_parentheses 0
+pushed_in_parentheses 1
+copied_twice_compared 0
+copied_twice_compared 1
+copy_compared 0
+copy_compared 1
+inner_copy_compared 0
+inner_copy_compared 1

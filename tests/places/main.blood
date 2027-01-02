@@ -275,4 +275,14 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 268 { std.sys.Stdio.write_out("${copied_twice(1)}\n")? }
     if run == 269 { std.sys.Stdio.write_out("${copied_from_parentheses(0)}\n")? }
     if run == 270 { std.sys.Stdio.write_out("${copied_from_parentheses(1)}\n")? }
+    if run == 271 { std.sys.Stdio.write_out("${pushed_element(0)}\n")? }
+    if run == 272 { std.sys.Stdio.write_out("${pushed_element(1)}\n")? }
+    if run == 273 { std.sys.Stdio.write_out("${pushed_in_parentheses(0)}\n")? }
+    if run == 274 { std.sys.Stdio.write_out("${pushed_in_parentheses(1)}\n")? }
+    if run == 275 { std.sys.Stdio.write_out("${copied_twice_compared(0)}\n")? }
+    if run == 276 { std.sys.Stdio.write_out("${copied_twice_compared(1)}\n")? }
+    if run == 277 { std.sys.Stdio.write_out("${copy_compared(0)}\n")? }
+    if run == 278 { std.sys.Stdio.write_out("${copy_compared(1)}\n")? }
+    if run == 279 { std.sys.Stdio.write_out("${inner_copy_compared(0)}\n")? }
+    if run == 280 { std.sys.Stdio.write_out("${inner_copy_compared(1)}\n")? }
 }

@@ -1285,7 +1285,10 @@ priv fn Parser.call(mut p: Parser, written: str, at: Token) -> Value fails { Sou
         return p.library_call(function, .None)?
     }
     if written == "std.num.parse_u64" { return p.library_call("parse_u64", .None)? }
-    if written == "std.text.join" { return p.library_call("text_join", .None)? }
+    if written == "std.text.join" {
+        if !p.has_answers { fail p.value_error("a program with a variable or a field named `std` cannot call `std.text.join`; rename it") }
+        return p.library_call("text_join", .None)?
+    }
     if written == "std.text.from_utf8_slice" { return p.library_call("to_str", .None)? }
     let name = p.local_name(written)
     if p.function_names.find(name) is .Some(signature) {
@@ -3036,7 +3039,9 @@ priv fn Parser.apply(mut p: Parser, op: BinOp, left: Value, right: Value) -> Val
         }
         if late.setup is .Some(before) { setup = p.program.add(.Seq(before.to_u64(), setup)) }
         let at = p.program.add(.Var(place))
+        let outer = std.mem.replace(mut p.program.place, p.program.places[late.rest.to_u64()])
         let read = if late.container == .Text { p.checked_byte(text, at) } else { p.list_item(text, at) }
+        p.program.place = outer
         p.end_operands()
         let v = p.combine(op, Value { node: read, ty: x.ty, from: x.from }, Value { node: operand, ty: y.ty, from: y.from })?
         let delayed = p.add(.Seq(setup, v.node), v.ty)
@@ -4969,9 +4974,12 @@ priv fn follows(source: str, tokens: [Token], at: u64, words: [str]) -> bool {
     true
 }
 
-/// Whether a source may append to a `str` variable.
+/// Whether a source may append to a `str` variable or call `std.text.join`. With a variable or
+/// a field named `std` the tokens do not tell whether `join` is a method of the program.
 priv fn may_append(source: str, tokens: [Token]) -> bool {
     let appends = false
+    let joins = false
+    let has_own_std = false
     let has_text = false
     for i in 0..tokens.len() {
         let t = tokens[i]
@@ -4979,10 +4987,11 @@ priv fn may_append(source: str, tokens: [Token]) -> bool {
         if t.kind != .Name { continue }
         let name = source[t.from..t.to]
         if name == "push" || name == "push_byte" || name == "push_u64" { appends = true }
-        if name == "join" && follows(source, tokens, i, ["std", ".", "text", "."]) && !follows(source, tokens, i - 4, ["."]) && follows(source, tokens, i + 2, ["("]) { appends = true }
+        if name == "join" && follows(source, tokens, i, ["std", ".", "text", "."]) && !follows(source, tokens, i - 4, ["."]) && follows(source, tokens, i + 2, ["("]) { joins = true }
+        if name == "std" && !follows(source, tokens, i, ["."]) && !follows(source, tokens, i + 2, ["."]) { has_own_std = true }
         if name == "str" || name == "to_str" || name == "from_utf8_slice" { has_text = true }
     }
-    appends && has_text
+    (appends || joins && !has_own_std) && has_text
 }
 
 /// Lowers a source file that may call `hosts` like its own functions.
