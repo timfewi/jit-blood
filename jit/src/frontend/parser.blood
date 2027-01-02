@@ -651,6 +651,7 @@ priv fn Parser.declare(mut p: Parser, is_private: bool) fails { SourceError } {
         name = "$name.$method"
     }
     if !p.in_library && p.host_names.find(name) is .Some(_) { fail error_at(p.source, start.from, "`$name` is also a function of the host") }
+    p.check_known(name, start.from, HIDDEN_TYPES)?
     p.expect("(")?
     let params: Vec<Type> = []
     let names: Vec<str> = []
@@ -737,6 +738,9 @@ const NO_PLACE: u64 = std.u64.MAX
 const ERROR_SPACE: u64 = 16_777_216
 const TYPE_NAMES: [str; 7] = ["u64", "u8", "bool", "str", "Option", "Vec", "std"]
 
+/// The types that a constant or a function with the same name hides in Blood.
+const HIDDEN_TYPES: [str; 2] = ["Option", "Vec"]
+
 /// Finds the names of all structs and enums, so that declarations can use them in any order.
 priv fn Parser.name_structs(mut p: Parser) {
     let depth: u64 = 0
@@ -770,15 +774,20 @@ priv fn Parser.derived(mut p: Parser) -> (bool, bool) fails { SourceError } {
     (copies, compares)
 }
 
+/// Refuses a declaration with the name of one of the types `known`.
+priv fn Parser.check_known(p: Parser, name: str, from: u64, known: [str]) fails { SourceError } {
+    for other in known {
+        if name == other { fail error_at(p.source, from, "`$name` has a meaning of its own") }
+    }
+}
+
 /// The name and the `{` of a struct or an enum, which `Parser.name_structs` has found.
 priv fn Parser.declared_type(mut p: Parser) -> u64 fails { SourceError } {
     let at = p.token()
     let name = p.name()?
     let .Some(found) = p.error_names.find(name) else { fail p.value_error("unsupported declaration") }
     if p.host_names.find(name) is .Some(_) { fail error_at(p.source, at.from, "`$name` is also a function of the host") }
-    for known in TYPE_NAMES {
-        if name == known { fail error_at(p.source, at.from, "`$name` has a meaning of its own") }
-    }
+    p.check_known(name, at.from, TYPE_NAMES)?
     if p.token().first_on_line { fail p.error("this belongs on the line above") }
     p.expect("{")?
     p.given_errors + found
@@ -1003,6 +1012,7 @@ priv fn Parser.declare_constant(mut p: Parser) fails { SourceError } {
     let at = p.token()
     let name = p.name()?
     if p.host_names.find(name) is .Some(_) { fail error_at(p.source, at.from, "`$name` is also a function of the host") }
+    p.check_known(name, at.from, HIDDEN_TYPES)?
     p.expect(":")?
     let ty = p.type_name()?
     p.expect("=")?
@@ -1409,7 +1419,7 @@ priv fn Parser.arguments(mut p: Parser, params: [Type], receiver: Option<Value>,
     for i in changed {
         if i >= values.len() || values[i].ty.is_list() && !p.has_text(values[i].ty) { continue }
         let b = p.changed_binding(values[i])?
-        if p.lender.variables & variable_bit(b) != 0 { fail p.error_in(values[i], "`${p.bindings[b].name}` is passed `mut` while its text is in use") }
+        if p.has_text(p.bindings[b].ty) && p.lender.variables & variable_bit(b) != 0 { fail p.error_in(values[i], "`${p.bindings[b].name}` is passed `mut` while its text is in use") }
         p.check_lent_option(values[i].ty, values[i].from)?
         p.written |= variable_bit(b)
         p.bindings[b].passed = true
@@ -5014,6 +5024,9 @@ pub fn lower_with(source: str, hosts: Vec<HostFunction>) -> Module fails { Sourc
         let parts: Vec<str> = if host.is_method { host.name.split(".") } else { [host.name.clone()] }
         for part in parts {
             if !is_free_name(part) || host.is_method && parts.len() != 2 { fail general_error("the name of a host function is not a plain identifier") }
+        }
+        for known in HIDDEN_TYPES {
+            if host.name == known { fail general_error("a host function cannot have the name of the type `$known`") }
         }
         host_names.add(host.name, 0)
     }

@@ -1804,3 +1804,8 @@ access live_view | 6:27: `v` cannot change or move while the loop shows its text
 access live_view | 6:27: `v` cannot change or move while the loop shows its text
 access live_view | 4:36: `x` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
 access live_view | 4:48: `x` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 72:5: `v` cannot change or move while `t` shows its text
+check unsupported_type | 2:7: `Vec` has a meaning of its own
+check unsupported_type | 2:7: `Option` has a meaning of its own
+check unsupported_type | 2:4: `Vec` has a meaning of its own
+check unsupported_type | 2:4: `Option` has a meaning of its own

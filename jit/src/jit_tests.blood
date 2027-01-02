@@ -928,6 +928,7 @@ test "programs that misuse host functions are refused" {
         assert host_refusal("fn main() { }", hosts) == "1:1 the name of a host function is not a plain identifier"
     }
     assert host_refusal("fn main() { }", odd) == "1:1 two functions of the host have the same name"
+    assert host_refusal("fn main() { }", [HostFunction { name: "Vec", parameters: [], result: .Unit }]) == "1:1 a host function cannot have the name of the type `Vec`"
 }
 
 test "methods of a host stay there" {
@@ -2286,6 +2287,19 @@ test "a text stays in use whatever the number of variables behind its owner is" 
             let start = "${helpers}fn main() -> u64 {\n$declared\n${many}let step = Step { n: 1 }\nlet s: [u8] = first("
             assert refusal("$start$shown, step.next())\n$change\ns.len()\n}") != "accepted"
             assert refusal("${start}\"y\", step.next())\n$change\ns.len()\n}") == "accepted"
+        }
+    }
+}
+
+test "a struct of numbers never conflicts with a text" {
+    let helpers = "struct Counter { n: u64 }\nfn Counter.show(mut c: Counter) -> str { c.n += 1; \"x\" }\n"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for count in [0u64, 62, 63, 64, 127] {
+                let many = ""
+                for i in 0..count { many.push("let x$i: u64 = $i\n") }
+                assert outcome("${helpers}fn main() -> bool {\nlet s: str = \"x\"\n${many}let c = Counter { n: 0 }\ns == c.show()\n}", [])? == .Returned(1)
+            }
         }
     }
 }
