@@ -298,7 +298,10 @@ refuses, so write `v.clone()`. A function returns the list of a variable only wi
 nothing can change it.
 
 Blood reads `v[i]` in front of an arithmetic operator or a comparison first but checks its
-bounds after computing the other operand. In front of `&&` and `||` it checks them at once.
+bounds after computing the other operand. If that is an element as well, Blood computes its
+index and then checks the left element before the right one. In `v[a] + v[w[b]]` the check of
+`w[b]` waits with them if `w` holds `u64`, but belongs to the index if `w` holds `u8`. In front
+of `&&` and `||` Blood checks the bounds at once.
 The JIT does the same, but refuses the few cases where it would have to keep more: an operand
 that changes a list behind `v[i]`, as in `v[0] + grow(mut v)`, an operand that has to be
 computed behind an element whose index is itself an element of a `Vec<u64>`, as in

@@ -157,4 +157,44 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 150 { std.sys.Stdio.write_out("${change_elements(7, 0)}\n")? }
     if run == 151 { std.sys.Stdio.write_out("${change_elements(18446744073709551615, 7)}\n")? }
     if run == 152 { std.sys.Stdio.write_out("${change_elements(7, 18446744073709551615)}\n")? }
+    if run == 153 { std.sys.Stdio.write_out("${nested_number(0, 0)}\n")? }
+    if run == 154 { std.sys.Stdio.write_out("${nested_number(1, 1)}\n")? }
+    if run == 155 { std.sys.Stdio.write_out("${nested_number(2, 0)}\n")? }
+    if run == 156 { std.sys.Stdio.write_out("${nested_number(9, 9)}\n")? }
+    if run == 157 { std.sys.Stdio.write_out("${nested_number(9, 2)}\n")? }
+    if run == 158 { std.sys.Stdio.write_out("${nested_number(2, 9)}\n")? }
+    if run == 159 { std.sys.Stdio.write_out("${nested_number(0, 2)}\n")? }
+    if run == 160 { std.sys.Stdio.write_out("${nested_number(9, 0)}\n")? }
+    if run == 161 { std.sys.Stdio.write_out("${nested_number(1, 2)}\n")? }
+    if run == 162 { std.sys.Stdio.write_out("${nested_number(8, 1)}\n")? }
+    if run == 163 { std.sys.Stdio.write_out("${nested_byte(0, 0)}\n")? }
+    if run == 164 { std.sys.Stdio.write_out("${nested_byte(1, 1)}\n")? }
+    if run == 165 { std.sys.Stdio.write_out("${nested_byte(2, 0)}\n")? }
+    if run == 166 { std.sys.Stdio.write_out("${nested_byte(9, 9)}\n")? }
+    if run == 167 { std.sys.Stdio.write_out("${nested_byte(9, 2)}\n")? }
+    if run == 168 { std.sys.Stdio.write_out("${nested_byte(2, 9)}\n")? }
+    if run == 169 { std.sys.Stdio.write_out("${nested_byte(0, 2)}\n")? }
+    if run == 170 { std.sys.Stdio.write_out("${nested_byte(9, 0)}\n")? }
+    if run == 171 { std.sys.Stdio.write_out("${nested_byte(1, 2)}\n")? }
+    if run == 172 { std.sys.Stdio.write_out("${nested_byte(8, 1)}\n")? }
+    if run == 173 { std.sys.Stdio.write_out("${nested_in_text(ctx, 0, 0)}\n")? }
+    if run == 174 { std.sys.Stdio.write_out("${nested_in_text(ctx, 1, 1)}\n")? }
+    if run == 175 { std.sys.Stdio.write_out("${nested_in_text(ctx, 2, 0)}\n")? }
+    if run == 176 { std.sys.Stdio.write_out("${nested_in_text(ctx, 9, 9)}\n")? }
+    if run == 177 { std.sys.Stdio.write_out("${nested_in_text(ctx, 9, 2)}\n")? }
+    if run == 178 { std.sys.Stdio.write_out("${nested_in_text(ctx, 2, 9)}\n")? }
+    if run == 179 { std.sys.Stdio.write_out("${nested_in_text(ctx, 0, 2)}\n")? }
+    if run == 180 { std.sys.Stdio.write_out("${nested_in_text(ctx, 9, 0)}\n")? }
+    if run == 181 { std.sys.Stdio.write_out("${nested_in_text(ctx, 1, 2)}\n")? }
+    if run == 182 { std.sys.Stdio.write_out("${nested_in_text(ctx, 8, 1)}\n")? }
+    if run == 183 { std.sys.Stdio.write_out("${nested_change(0, 0)}\n")? }
+    if run == 184 { std.sys.Stdio.write_out("${nested_change(1, 1)}\n")? }
+    if run == 185 { std.sys.Stdio.write_out("${nested_change(2, 0)}\n")? }
+    if run == 186 { std.sys.Stdio.write_out("${nested_change(9, 9)}\n")? }
+    if run == 187 { std.sys.Stdio.write_out("${nested_change(9, 2)}\n")? }
+    if run == 188 { std.sys.Stdio.write_out("${nested_change(2, 9)}\n")? }
+    if run == 189 { std.sys.Stdio.write_out("${nested_change(0, 2)}\n")? }
+    if run == 190 { std.sys.Stdio.write_out("${nested_change(9, 0)}\n")? }
+    if run == 191 { std.sys.Stdio.write_out("${nested_change(1, 2)}\n")? }
+    if run == 192 { std.sys.Stdio.write_out("${nested_change(8, 1)}\n")? }
 }

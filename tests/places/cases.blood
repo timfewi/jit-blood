@@ -294,3 +294,36 @@ pub fn change_elements(a: u64, b: u64) -> u64 {
         l[b]
     l[0] * 100 + l[1] * 10 + l[2]
 }
+
+pub fn nested_number(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 7]
+    l[a] +
+        l[l[b]]
+}
+
+pub fn nested_byte(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 1]
+    let w: Vec<u8> = [2, 0, 7]
+    l[a] +
+        l[w[b]]
+}
+
+pub fn nested_in_text(d: [u8], a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 9]
+    let t: [u8] = d[1..]
+    if t[a] ==
+        d[
+            l[l[b]]] { return 1 }
+    if d[a] <
+        t[l[b]] { 2 } else { 3 }
+}
+
+pub fn nested_change(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 7]
+    let w: Vec<u8> = [2, 0, 7]
+    l[a] +=
+        l[l[b]]
+    l[a] +=
+        l[w[b]]
+    l[a]
+}
