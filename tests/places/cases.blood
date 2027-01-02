@@ -313,17 +313,53 @@ pub fn nested_in_text(d: [u8], a: u64, b: u64) -> u64 {
     let t: [u8] = d[1..]
     if t[a] ==
         d[
-            l[l[b]]] { return 1 }
+            l[l[b]]] { 1 } else { 2 }
+}
+
+pub fn nested_in_input(d: [u8], a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 9]
+    let t: [u8] = d[1..]
     if d[a] <
         t[l[b]] { 2 } else { 3 }
 }
 
+pub fn nested_input_byte(d: [u8], a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 9]
+    l[a] +
+        l[d[b] % 8]
+}
+
+pub fn nested_plain_byte(d: [u8], a: u64, b: u64) -> u64 {
+    let t: [u8] = d[3..]
+    if t[a] >
+        t[t[b]] { 2 } else { 3 }
+}
+
 pub fn nested_change(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 7]
+    l[a] +=
+        l[l[b]]
+    l[a]
+}
+
+pub fn nested_byte_change(a: u64, b: u64) -> u64 {
     let l: Vec<u64> = [2, 0, 7]
     let w: Vec<u8> = [2, 0, 7]
     l[a] +=
-        l[l[b]]
-    l[a] +=
         l[w[b]]
     l[a]
+}
+
+pub fn nested_target(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 7]
+    l[l[a]] =
+        l[b + 1]
+    l[0] * 100 + l[2]
+}
+
+pub fn nested_target_change(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 7]
+    l[l[a]] *=
+        l[b + 1]
+    l[0] * 100 + l[2]
 }

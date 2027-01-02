@@ -1114,7 +1114,7 @@ check_group() {
     expected=100
   elif [ "$seed" = places ]; then
     cp "$root"/tests/places/* "$dir/" || return 1
-    expected=193
+    expected=235
   elif [ "$seed" = matches ]; then
     cp "$root"/tests/matches/* "$dir/" || return 1
     expected=118
