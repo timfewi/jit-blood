@@ -144,6 +144,7 @@ theorem site_at {arity main : Nat} (h : At E 0 (programCode (fnPos p) (p.sites (
   · rename_i q other hi
     split
     · rename_i same
+      obtain ⟨_, same⟩ := same
       subst same
       have lt : i < (p.sites (fnPos p)).all.size := (Array.getElem?_eq_some_iff.mp hi).1
       have at_ := stub_at (p.sites (fnPos p)).all.toList 0 (sections h).2.2.2.2.2.2 i q other (by simpa using hi)

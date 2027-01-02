@@ -306,44 +306,173 @@ def opSites (op : BinOp) (pos : Nat) (out : Array Site) : Array Site :=
 
 mutual
 
-/-- Adds the sites in the code of a term at `pos` in the order of their positions. -/
-def sites : Tm → Nat → Array Site → Array Site
-  | .lit _, _, out | .var _, _, out | .ctxLen, _, out | .brk, _, out | .cont, _, out => out
-  | .ctxAt e, pos, out => (sites e pos out).push (pos + len e + 9, .bounds)
+/-- Adds the sites in the code of a term at `pos` in the order of their positions. Also returns the
+end of this code, so that no length is computed a second time. -/
+def sites : Tm → Nat → Array Site → Nat × Array Site
+  | .lit _, pos, out => (pos + 10, out)
+  | .var _, pos, out => (pos + 7, out)
+  | .ctxLen, pos, out => (pos + 3, out)
+  | .ctxAt e, pos, out =>
+    let (stop, out) := sites e pos out
+    (stop + 14, out.push (stop + 9, .bounds))
   | .bin op x y, pos, out =>
-    let left := sites x pos out
-    let right := if (atomLen? y).isSome then left else sites y (pos + len x + 2) left
-    opSites op (pos + len x + rightLen y (len y)) right
-  | .set _ e, pos, out | .ret e, pos, out => sites e pos out
-  | .seq x y, pos, out => sites y (pos + len x) (sites x pos out)
+    let (left, out) := sites x pos out
+    let (right, out) := match atomLen? y with
+      | some size => (left + size, out)
+      | none => let (right, out) := sites y (left + 2) out; (right + 5, out)
+    (right + opLen op, opSites op right out)
+  | .set _ e, pos, out => let (stop, out) := sites e pos out; (stop + 7, out)
+  | .seq x y, pos, out => let (stop, out) := sites x pos out; sites y stop out
   | .ite c x y, pos, out =>
-    let thenPos := pos + lenCnd c
-    sites y (thenPos + len x + 5) (sites x thenPos (sitesCnd c pos out))
+    let (stop, out) := sitesCnd c pos out
+    let (stop, out) := sites x stop out
+    sites y (stop + 5) out
   | .loop c b, pos, out =>
-    sites b (pos + 23 + lenCnd c) (sitesCnd c (pos + 23) (out.push (pos + 16, .fuel)))
-  | .stop t, pos, out => out.push (pos + 5, t)
+    let (stop, out) := sitesCnd c (pos + 23) (out.push (pos + 16, .fuel))
+    let (stop, out) := sites b stop out
+    (stop + 22, out)
+  | .ret e, pos, out => let (stop, out) := sites e pos out; (stop + 5, out)
+  | .brk, pos, out | .cont, pos, out => (pos + 15, out)
+  | .stop t, pos, out => (pos + 5, out.push (pos + 5, t))
   | .call _ args, pos, out =>
-    let start := pos + lenArgs args
-    ((sitesArgs args pos out).push (start + 9, .depth)).push (start + 18, .fuel)
-  | .host _ args, pos, out => (sitesArgs args pos out).push (pos + lenArgs args + 9, .fuel)
+    let (stop, out) := sitesArgs args pos out
+    (stop + 51, (out.push (stop + 9, .depth)).push (stop + 18, .fuel))
+  | .host _ args, pos, out =>
+    let (stop, out) := sitesArgs args pos out
+    (stop + 38, out.push (stop + 9, .fuel))
 
-def sitesArgs : List Tm → Nat → Array Site → Array Site
-  | [], _, out => out
-  | e :: es, pos, out => sitesArgs es (pos + len e + 2) (sites e pos out)
+def sitesArgs : List Tm → Nat → Array Site → Nat × Array Site
+  | [], pos, out => (pos, out)
+  | e :: es, pos, out => let (stop, out) := sites e pos out; sitesArgs es (stop + 2) out
 
-def sitesCnd : Cnd → Nat → Array Site → Array Site
-  | .tm e, pos, out => sites e pos out
+def sitesCnd : Cnd → Nat → Array Site → Nat × Array Site
+  | .tm e, pos, out => let (stop, out) := sites e pos out; (stop + 9, out)
   | .cmp _ x y, pos, out =>
-    let left := sites x pos out
-    if (atomLen? y).isSome then left else sites y (pos + len x + 2) left
-  | .and a b, pos, out => sitesCnd b (pos + lenCnd a) (sitesCnd a pos out)
+    let (left, out) := sites x pos out
+    match atomLen? y with
+    | some size => (left + size + 9, out)
+    | none => let (right, out) := sites y (left + 2) out; (right + 14, out)
+  | .and a b, pos, out => let (stop, out) := sitesCnd a pos out; sitesCnd b stop out
+
+end
+
+def opCount : BinOp → Nat
+  | .and | .or | .xor | .cmp _ => 0
+  | _ => 1
+
+mutual
+
+/-- Number of sites in the code of a term. -/
+def siteCount : Tm → Nat
+  | .lit _ | .var _ | .ctxLen | .brk | .cont => 0
+  | .stop _ => 1
+  | .ctxAt e => siteCount e + 1
+  | .bin op x y => siteCount x + siteCount y + opCount op
+  | .set _ e | .ret e => siteCount e
+  | .seq x y => siteCount x + siteCount y
+  | .ite c x y => siteCountCnd c + siteCount x + siteCount y
+  | .loop c b => siteCountCnd c + siteCount b + 1
+  | .call _ args => siteCountArgs args + 2
+  | .host _ args => siteCountArgs args + 1
+
+def siteCountArgs : List Tm → Nat
+  | [] => 0
+  | e :: es => siteCount e + siteCountArgs es
+
+def siteCountCnd : Cnd → Nat
+  | .tm e => siteCount e
+  | .cmp _ x y => siteCount x + siteCount y
+  | .and a b => siteCountCnd a + siteCountCnd b
+
+end
+
+theorem opSites_size (op : BinOp) (pos : Nat) (out : Array Site) :
+    (opSites op pos out).size = out.size + opCount op := by
+  cases op <;> simp [opSites, opCount]
+
+theorem siteCount_atom {y : Tm} {size : Nat} (h : atomLen? y = some size) : siteCount y = 0 := by
+  cases y <;> simp_all [atomLen?, siteCount]
+
+mutual
+
+/-- The search for sites ends where the code ends and finds as many as `siteCount`. -/
+theorem sites_spec : ∀ (e : Tm) (pos : Nat) (out : Array Site),
+    (sites e pos out).1 = pos + len e ∧ (sites e pos out).2.size = out.size + siteCount e
+  | .lit _, _, _ | .var _, _, _ | .ctxLen, _, _ | .brk, _, _ | .cont, _, _ | .stop _, _, _ => by
+    simp [sites, len, siteCount]
+  | .ctxAt e, pos, out | .set _ e, pos, out | .ret e, pos, out => by
+    have := sites_spec e pos out
+    simp only [sites, len, siteCount, Array.size_push]; omega
+  | .bin op x y, pos, out => by
+    have h₁ := sites_spec x pos out
+    have h₂ := sites_spec y ((sites x pos out).1 + 2) (sites x pos out).2
+    cases h : atomLen? y with
+    | some size =>
+      have := siteCount_atom h
+      simp only [sites, len, siteCount, h, rightLen, Option.getD_some, opSites_size]; omega
+    | none => simp only [sites, len, siteCount, h, rightLen, Option.getD_none, opSites_size]; omega
+  | .seq x y, pos, out => by
+    have h₁ := sites_spec x pos out
+    have h₂ := sites_spec y (sites x pos out).1 (sites x pos out).2
+    simp only [sites, len, siteCount]; omega
+  | .ite c x y, pos, out => by
+    have h₁ := sitesCnd_spec c pos out
+    have h₂ := sites_spec x (sitesCnd c pos out).1 (sitesCnd c pos out).2
+    have h₃ := sites_spec y ((sites x (sitesCnd c pos out).1 (sitesCnd c pos out).2).1 + 5)
+      (sites x (sitesCnd c pos out).1 (sitesCnd c pos out).2).2
+    simp only [sites, len, siteCount]; omega
+  | .loop c b, pos, out => by
+    have h₁ := sitesCnd_spec c (pos + 23) (out.push (pos + 16, .fuel))
+    have h₂ := sites_spec b (sitesCnd c (pos + 23) (out.push (pos + 16, .fuel))).1
+      (sitesCnd c (pos + 23) (out.push (pos + 16, .fuel))).2
+    simp only [Array.size_push] at h₁
+    simp only [sites, len, siteCount]; omega
+  | .call _ args, pos, out | .host _ args, pos, out => by
+    have := sitesArgs_spec args pos out
+    simp only [sites, len, siteCount, Array.size_push]; omega
+
+theorem sitesArgs_spec : ∀ (args : List Tm) (pos : Nat) (out : Array Site),
+    (sitesArgs args pos out).1 = pos + lenArgs args ∧
+      (sitesArgs args pos out).2.size = out.size + siteCountArgs args
+  | [], _, _ => by simp [sitesArgs, lenArgs, siteCountArgs]
+  | e :: es, pos, out => by
+    have h₁ := sites_spec e pos out
+    have h₂ := sitesArgs_spec es ((sites e pos out).1 + 2) (sites e pos out).2
+    simp only [sitesArgs, lenArgs, siteCountArgs]; omega
+
+theorem sitesCnd_spec : ∀ (c : Cnd) (pos : Nat) (out : Array Site),
+    (sitesCnd c pos out).1 = pos + lenCnd c ∧
+      (sitesCnd c pos out).2.size = out.size + siteCountCnd c
+  | .tm e, pos, out => by
+    have := sites_spec e pos out
+    simp only [sitesCnd, lenCnd, siteCountCnd]; omega
+  | .cmp _ x y, pos, out => by
+    have h₁ := sites_spec x pos out
+    have h₂ := sites_spec y ((sites x pos out).1 + 2) (sites x pos out).2
+    cases h : atomLen? y with
+    | some size =>
+      have := siteCount_atom h
+      simp only [sitesCnd, lenCnd, siteCountCnd, h, rightLen, Option.getD_some]; omega
+    | none => simp only [sitesCnd, lenCnd, siteCountCnd, h, rightLen, Option.getD_none]; omega
+  | .and a b, pos, out => by
+    have h₁ := sitesCnd_spec a pos out
+    have h₂ := sitesCnd_spec b (sitesCnd a pos out).1 (sitesCnd a pos out).2
+    simp only [sitesCnd, lenCnd, siteCountCnd]; omega
 
 end
 
 def fnsSites : Prog → Nat → Array Site → Array Site
   | [], _, out => out
   | fn :: fns, pos, out =>
-    fnsSites fns (pos + fn.len) (sites fn.body (pos + 15 + 2 * (fn.locals - fn.arity)) out)
+    let (stop, out) := sites fn.body (pos + 15 + 2 * (fn.locals - fn.arity)) out
+    fnsSites fns (stop + 6) out
+
+theorem fnsSites_size : ∀ (p : Prog) (pos : Nat) (out : Array Site),
+    (fnsSites p pos out).size = out.size + (p.map (siteCount ·.body)).sum
+  | [], _, _ => by simp [fnsSites]
+  | fn :: fns, pos, out => by
+    have h₁ := (sites_spec fn.body (pos + 15 + 2 * (fn.locals - fn.arity)) out).2
+    simp only [fnsSites, fnsSites_size fns, List.map_cons, List.sum_cons]; omega
 
 /-- All sites of an image and the position of the first stub. -/
 structure Sites where
@@ -364,11 +493,11 @@ def Sites.search (s : Sites) (pos : Nat) : (steps low high : Nat) → Nat
       else s.search pos steps low middle
 
 /-- The target of a branch to the trap `t` that ends at `pos`. A branch without a site of its own
-goes straight to the trap. The proof does not depend on the search. -/
+would go straight to the trap. The proof does not depend on the search. -/
 def Sites.trapAt (s : Sites) (t : Trap) (pos : Nat) : Nat :=
   let i := s.search pos 64 0 s.all.size
   match s.all[i]? with
-  | some (_, other) => if other = t then s.base + 15 * i else trapPos t
+  | some (stop, other) => if stop = pos ∧ other = t then s.base + 15 * i else trapPos t
   | none => trapPos t
 
 def stubCode (base i : Nat) (t : Trap) : List Instr :=

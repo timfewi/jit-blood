@@ -511,6 +511,27 @@ pub struct Unsupported { pub reason: str }
 const FRAME_LIMIT: u64 = 1_048_576
 const IMAGE_LIMIT: u64 = 2_147_483_648
 
+/// Number of branches to a trap in the code of each node, at most the largest `u64`.
+priv fn site_counts(p: Program) -> Vec<u64> {
+    let counts: Vec<u64> = Vec.with_capacity(p.nodes.len())
+    for node in p.nodes {
+        let count: u64 = match node {
+            .CtxAt(_) | .Stop(_) | .Loop(_, _) | .Host(_, _) => 1
+            .Call(_, _) => 2
+            .Bin(op, _, _) => match op {
+                .And | .Or | .Xor | .Compare(_) => 0
+                _ => 1
+            }
+            _ => 0
+        }
+        for child in children(node) {
+            if child is .Some(index) { count = count.saturating_add(counts[index]) }
+        }
+        counts.push(count)
+    }
+    counts
+}
+
 /// The compiler of the proof: machine code for `p` with entry function `main`.
 pub fn assemble(p: Program, main: u64) -> std.bytes.Bytes fails { Unsupported } {
     let Assembly { bytes, .. } = translate(p, main)?
@@ -523,6 +544,8 @@ pub fn translate(p: Program, main: u64) -> Assembly fails { Unsupported } {
     if main >= p.functions.len() { fail Unsupported { reason: "the entry function does not exist" } }
     let positions: Vec<u64> = []
     let end = FUNCTIONS
+    let counts = site_counts(p)
+    let sites: u64 = 0
     for i in 0..p.functions.len() {
         if p.depths[p.functions[i].body] > DEPTH_LIMIT { fail Unsupported { reason: "an expression is nested too deeply" } }
         if p.functions[i].arity >= FRAME_LIMIT || p.frame_words(i) >= FRAME_LIMIT {
@@ -530,8 +553,9 @@ pub fn translate(p: Program, main: u64) -> Assembly fails { Unsupported } {
         }
         positions.push(end)
         end = total([end, p.function_size(i)])
+        sites = sites.saturating_add(counts[p.functions[i].body])
     }
-    if end >= IMAGE_LIMIT { fail Unsupported { reason: "the code exceeds the 32-bit branch limit" } }
+    if end >= IMAGE_LIMIT || sites > (IMAGE_LIMIT - 1 - end) / SITE_BYTES { fail Unsupported { reason: "the code exceeds the 32-bit branch limit" } }
     let out = empty_code(end)
     emit_enter(mut out, p.functions[main].arity, positions[main])
     emit_finish(mut out)
@@ -550,7 +574,7 @@ pub fn translate(p: Program, main: u64) -> Assembly fails { Unsupported } {
         labels.epilogue = out.len() + p.function_size(i) - 6
         emit_function(mut out, p, p.functions[i], labels)
     }
-    if end + SITE_BYTES * out.traps.len() >= IMAGE_LIMIT { fail Unsupported { reason: "the code exceeds the 32-bit branch limit" } }
+    assert out.traps.len() == sites
     for i in 0..out.traps.len() {
         let trap = out.traps[i]
         move_immediate(mut out, RCX, i)

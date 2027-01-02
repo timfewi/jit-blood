@@ -55,10 +55,10 @@ name_trap() {
 }
 export -f name_trap
 
-# Prints the file and line where an official trap with the diagnostics `$1` happened, or `library`
-# if that is a file of `std`.
+# Prints the file and line where an official trap with the diagnostics `$1` happened, `library` if
+# that is a function of `std`, or nothing for any other place.
 trap_line() {
-  sed -nE 's/^blood trap: [^ ]+ in [^ ]+ at ([^ :]+:[0-9]+)(:.*)?$/\1/p' "$1" | sed -E '/^(\.\/)?(cases|host)\.blood:/!s/.*/library/; s/^\.\///'
+  sed -nE 's/^blood trap: [^ ]+ in std[.:][^ ]+ at [^ ]+(: .*)?$/library/p; s/^blood trap: [^ ]+ in [^ ]+ at (\.\/)?((cases|host)\.blood:[0-9]+)(:.*)?$/\2/p' "$1"
 }
 export -f trap_line
 
@@ -69,9 +69,17 @@ take_line() {
 }
 export -f take_line
 
-# Whether the JIT stopped in the line `$2` if the official program did so in `$1`. Inside of `std`
-# only the official compiler knows the line, and the JIT names the one of the call.
-same_line() { if [ "$1" = library ]; then [ -n "$2" ]; else [ "$1" = "$2" ]; fi; }
+# Whether the JIT stopped in the line `$3` if the official program ended with the status `$1` and a
+# trap in `$2`. Inside of `std` the JIT names some line of the source, the one of the call.
+same_line() {
+  if [ "$1" != 101 ]; then
+    [ -z "$2$3" ]
+  elif [ "$2" = library ]; then
+    [ -n "$3" ]
+  else
+    [ -n "$2" ] && [ "$2" = "$3" ]
+  fi
+}
 export -f same_line
 
 # Shortens the message of an official `main` that failed to the name of its error, without the
@@ -1164,7 +1172,7 @@ check_group() {
     plain=$?
     traced_line=$(take_line "$dir/jit.err")
     plain_line=$(take_line "$dir/plain.err")
-    if [ "$plain_line" != "$traced_line" ] || ! same_line "$line" "$plain_line"; then
+    if [ "$plain_line" != "$traced_line" ] || ! same_line "$status" "$line" "$plain_line"; then
       echo "seed $seed run $run ($entry $arguments): the jit stops at '$plain_line' and with a trace at '$traced_line' instead of '$line'"
       mismatches=$((mismatches + 1))
     fi
@@ -1315,8 +1323,11 @@ check_name_trap() {
   printf 'blood blame: caller cases.f at cases.blood:9:2\nblood trap: requires_violation in std.bytes.find at bytes.blood:1:2\n' >"$sample"
   [ "$(trap_line "$sample")" = library ] || return 1
   name_trap "$sample" && echo 'trap: requires_violation' | cmp - "$sample" || return 1
-  same_line library cases.blood:3 && same_line cases.blood:3 cases.blood:3 && same_line '' '' || return 1
-  if same_line library '' || same_line cases.blood:3 cases.blood:4 || same_line cases.blood:3 ''; then return 1; fi
+  printf 'blood trap: bounds_check in cases:cases.f at /tmp/cases.blood:9: index 9\n' >"$sample"
+  [ -z "$(trap_line "$sample")" ] || return 1
+  same_line 101 library cases.blood:3 && same_line 101 cases.blood:3 cases.blood:3 && same_line 0 '' '' || return 1
+  if same_line 101 library '' || same_line 101 cases.blood:3 cases.blood:4 || same_line 101 cases.blood:3 ''; then return 1; fi
+  if same_line 101 '' '' || same_line 101 '' cases.blood:3 || same_line 0 '' cases.blood:3; then return 1; fi
   echo 'trap: bounds_check at /a b/cases.blood:12:5' >"$sample"
   [ "$(take_line "$sample")" = cases.blood:12 ] && echo 'trap: bounds_check' | cmp - "$sample" || return 1
   [ -z "$(take_line "$sample")" ] && echo 'trap: bounds_check' | cmp - "$sample" || return 1

@@ -75,8 +75,8 @@ these texts or an answer of the host finds no free addresses, or `.Failed(error)
 position of the error in `Image.error_types`. `report.text()` has the bytes of a `[u8]` or
 `str` result and `report.fields()` the fields of the error. After a trap or
 `.OutOfMemory`, `report.position()` is `.Some` with the line and column where the expression
-starts, both counted from 1. It is `.None` if the run ended only behind the program, without
-fuel for the text that it returns.
+starts, both counted from 1. It is `.None` if only the end of the program showed that there
+is not enough fuel for the text that it returns or for what the runtime did with texts before.
 
 A program can also call functions that only its host has. `lower_with` gets their names and
 types, and `run_with` a closure that answers each call:
@@ -493,10 +493,11 @@ calls nest too deeply is rejected. `run` does not call the checker.
   The carry and zero flags of these instructions, `cmp` and `test` and the conditions agree
   wherever our model defines them. All other instructions, decoding, memory accesses and
   jumps are not compared.
-- **Places of traps.** Every branch to a trap leaves its number in the control block. The
-  theorem does not mention it, and the table from these numbers to the source comes from the
-  front end. The comparison checks the line of every trap against official Blood, unit tests
-  check columns.
+- **Places of traps.** Every branch to a trap leaves its number and the frame pointer in the
+  control block. The theorem says nothing about these two words, and the table from the
+  numbers to the source comes from the front end. The comparison checks the line of every
+  trap against official Blood. For one inside of `std` it only checks that the JIT names some
+  line. Unit tests check columns.
 - **Host side.** Mapping memory, filling the control block, the indirect call and the loop
   that answers requests are tested. Fresh mappings keep code, stack and context apart. The
   model has no signals: a handler that interrupts the code writes below the stack pointer,

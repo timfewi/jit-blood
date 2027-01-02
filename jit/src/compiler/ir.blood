@@ -46,9 +46,9 @@ pub struct Program {
     /// Code bytes of each node, `len`, `lenArgs` and `lenCnd` in the proof.
     pub sizes: Vec<u64>
     /// Stack words of each node, `need`, `needArgs` and `needCnd` in the proof.
-    pub needs: Vec<u64>
+    pub needs: Vec<u32>
     /// Nesting of each node, which bounds the recursion of the code generator.
-    pub depths: Vec<u64>
+    pub depths: Vec<u32>
     /// Value of each node that consists only of literals and does not trap.
     pub constants: Vec<Option<u64>>
     /// Where the expression of each node starts in the source, counted from 1. Zero stands for
@@ -123,24 +123,24 @@ priv fn node_size(p: Program, node: Node) -> u64 {
 
 priv fn larger(a: u64, b: u64) -> u64 { if a < b { b } else { a } }
 
-priv fn node_need(p: Program, node: Node) -> u64 {
+priv fn node_need(p: Program, node: Node) -> u32 {
     match node {
         .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .Stop(_) | .ArgNil => 0
         .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .CndTerm(e) => p.needs[e]
         .Host(_, arguments) => 1 + p.needs[arguments]
-        .Bin(_, x, y) | .CndCompare(_, x, y) => larger(p.needs[x], 1 + p.needs[y])
-        .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) => larger(p.needs[x], p.needs[y])
-        .Ite(c, x, y) => larger(p.needs[c], larger(p.needs[x], p.needs[y]))
-        .ArgCons(e, rest) => larger(p.needs[e], 1 + p.needs[rest])
+        .Bin(_, x, y) | .CndCompare(_, x, y) => std.num.max(p.needs[x], 1 + p.needs[y])
+        .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) => std.num.max(p.needs[x], p.needs[y])
+        .Ite(c, x, y) => std.num.max(p.needs[c], std.num.max(p.needs[x], p.needs[y]))
+        .ArgCons(e, rest) => std.num.max(p.needs[e], 1 + p.needs[rest])
     }
 }
 
-priv fn node_depth(p: Program, node: Node) -> u64 {
+priv fn node_depth(p: Program, node: Node) -> u32 {
     match node {
         .Lit(_) | .Var(_) | .CtxLen | .Brk | .Cont | .Stop(_) | .ArgNil => 1
         .CtxAt(e) | .Set(_, e) | .Ret(e) | .Call(_, e) | .Host(_, e) | .CndTerm(e) => 1 + p.depths[e]
-        .Bin(_, x, y) | .CndCompare(_, x, y) | .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) | .ArgCons(x, y) => 1 + larger(p.depths[x], p.depths[y])
-        .Ite(c, x, y) => 1 + larger(p.depths[c], larger(p.depths[x], p.depths[y]))
+        .Bin(_, x, y) | .CndCompare(_, x, y) | .Seq(x, y) | .Loop(x, y) | .CndAnd(x, y) | .ArgCons(x, y) => 1 + std.num.max(p.depths[x], p.depths[y])
+        .Ite(c, x, y) => 1 + std.num.max(p.depths[c], std.num.max(p.depths[x], p.depths[y]))
     }
 }
 
@@ -180,10 +180,10 @@ pub fn Program.add(mut p: Program, node: Node) -> u64 {
     let constant = node_constant(p, node)
     p.depths.push(depth)
     p.constants.push(constant)
-    p.places.push(p.place)
     p.nodes.push(node)
     p.sizes.push(size)
     p.needs.push(need)
+    p.places.push(p.place)
     p.nodes.len() - 1
 }
 
@@ -197,13 +197,13 @@ pub fn Program.unfolded(mut p: Program, node: u64) -> u64 {
 }
 
 /// Deepest node nesting the code generator accepts.
-pub const DEPTH_LIMIT: u64 = 1000
+pub const DEPTH_LIMIT: u32 = 1000
 
 /// Stack words of one activation, `Fn.frame` in the proof.
 pub fn Program.frame_words(p: Program, index: u64) -> u64 {
     let f = p.functions.get_view(index)
     match f {
-        .Some(f) => total([2, f.locals.saturating_sub(f.arity), p.needs[f.body]])
+        .Some(f) => total([2, f.locals.saturating_sub(f.arity), p.needs[f.body].to_u64()])
         .None => 0
     }
 }

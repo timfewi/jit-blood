@@ -92,6 +92,24 @@ test "a run that the runtime ends names the call in the source" {
     }
 }
 
+test "fuel that only lacks behind the program belongs to no place" {
+    let ask = HostFunction { name: "ask", parameters: [], result: .Bytes }
+    let source = "fn main(n: u64) -> u64 {\n  let t = ask()\n  let k = t.len()\n  for i in 0..n { k += i }\n  k / (n - 1)\n}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower_with(source, [ask])?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let used = 100 - loaded.run_with([5], [], 100) { _ => .Text([7u8 for _ in 0..256]) }?.fuel_left
+            let enough = loaded.run_with([5], [], used) { _ => .Text([7u8 for _ in 0..256]) }?
+            assert shown(enough) == "result" && enough.fuel_left == 0
+            let late = loaded.run_with([5], [], used - 1) { _ => .Text([7u8 for _ in 0..256]) }?
+            assert shown(late) == "fuel_exhausted"
+            let early = loaded.run_with([5], [], used - 2) { _ => .Text([7u8 for _ in 0..256]) }?
+            assert shown(early) == "fuel_exhausted 4:3"
+        }
+    }
+}
+
 test "operators trap like the official compiler" {
     provide { std.Unsafe } {
         provide { Memory, Code } {

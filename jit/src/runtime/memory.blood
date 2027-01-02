@@ -184,7 +184,8 @@ pub fn Report.fields(report: Report) -> [u64] { report.fields.view_of() }
 
 /// Where the expression starts that ended the run with a trap or needed too much memory. A
 /// function of the library stands for its call in the source. There is none in any other case
-/// and if the run ended only behind the program, without fuel for the text that it returns.
+/// and if only the end of the program showed that there is not enough fuel for the text that it
+/// returns or for what the runtime did with texts before.
 pub fn Report.position(report: Report) -> Option<Position> { report.position }
 
 /// The result of an entry function that returns a `[u8]` or `str`. It is empty in every other case.

@@ -166,6 +166,11 @@ test "the code generator names the limit it refuses" {
     for _ in 0..28 { body = large.add(.Seq(body, body)) }
     large.functions[0].body = body
     assert reason(large, 0) == "the code exceeds the 32-bit branch limit"
+    let trapping = with_body(.Stop(.Bounds))
+    let stops = trapping.functions[0].body
+    for _ in 0..27 { stops = trapping.add(.Seq(stops, stops)) }
+    trapping.functions[0].body = stops
+    assert trapping.function_size(0) < IMAGE_LIMIT / 3 && reason(trapping, 0) == "the code exceeds the 32-bit branch limit"
 }
 
 priv fn reason(p: Program, main: u64) -> str {
