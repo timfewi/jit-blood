@@ -212,14 +212,15 @@ pub fn Module.errors_of(m: Module, function: u64) -> Vec<ErrorType> { [m.errors[
 /// and above it the position of the `str` variable declared last. Blood does not let a function
 /// return the last two kinds as a `[u8]` and drops a variable with its block. `variables` has a
 /// bit for each `str` variable, which cannot change while a text of it is in use. Variables
-/// that lie 64 positions apart share one.
+/// that lie 64 positions apart share one. `parts` has those of the names from patterns that the
+/// text was read from.
 @derive(Copy)
-priv struct Lender { level: u64 = 0, variables: u64 = 0 }
+priv struct Lender { level: u64 = 0, variables: u64 = 0, parts: u64 = 0 }
 
-priv fn Lender.joined(a: Lender, b: Lender) -> Lender { Lender { level: larger(a.level, b.level), variables: a.variables | b.variables } }
+priv fn Lender.joined(a: Lender, b: Lender) -> Lender { Lender { level: larger(a.level, b.level), variables: a.variables | b.variables, parts: a.parts | b.parts } }
 
 /// The lender that stands for a `str` constant or a new `str` as well.
-priv fn Lender.with_constant(a: Lender) -> Lender { Lender { level: larger(a.level, CONSTANT), variables: a.variables } }
+priv fn Lender.with_constant(a: Lender) -> Lender { Lender { level: larger(a.level, CONSTANT), variables: a.variables, parts: a.parts } }
 
 /// The bit of a variable in `Lender.variables`.
 priv fn variable_bit(binding: u64) -> u64 { 1 << (binding % 64) }
@@ -227,7 +228,8 @@ priv fn variable_bit(binding: u64) -> u64 { 1 << (binding % 64) }
 /// `slot` is empty for the context itself. `lender` tells which text a `[u8]` variable shows
 /// and `origin` where its text at the current place comes from. A struct variable is `copied` if
 /// its value comes from another variable, and `passed` if a call can change it. A pattern binds
-/// the text of an enum variable as an `is_part`, which is `lost` once that variable changes.
+/// the text of a variable as an `is_part`. What shows a text is `lost` once its variable changes
+/// or another pattern looks at it.
 /// `depth` is the number of loops around the pattern. `kept` counts the places that cut or keep
 /// the text of a variable, see `Parser.only_read`.
 priv struct Binding { name: str, slot: Option<u64>, ty: Type, mutable: bool, lender: Lender, origin: u32, copied: bool = false, passed: bool = false, kept: u64 = 0, is_part: bool = false, lost: bool = false, depth: u64 = 0 }
@@ -453,6 +455,8 @@ const ARGUMENT_LIMIT: u64 = 128
 const STRUCT_NESTING: u64 = 16
 /// Variants of an enum.
 const VARIANT_LIMIT: u64 = 256
+/// Values in the patterns of a `match`.
+const PATTERN_LIMIT: u64 = 256
 const NAME_PARTS_LIMIT: u64 = 16
 const ERROR_LIMIT: u64 = 16
 /// Number of the errors of `std` in `Parser.errors`.
@@ -523,6 +527,20 @@ priv fn Parser.name(mut p: Parser) -> str fails { SourceError } {
 
 /// A name to bind, or an empty one for `_`, which no expression can find.
 priv fn Parser.pattern(mut p: Parser) -> str fails { SourceError } { if p.take("_") { "" } else { p.name()? } }
+
+/// A name to bind inside of a larger pattern, where Blood compares with a constant if the name
+/// starts with a capital letter.
+priv fn Parser.part_name(mut p: Parser) -> str fails { SourceError } {
+    if p.sees_capital() { fail p.error("a name with a capital letter in front is a constant in a pattern, which is not supported here; bind a name like `x` and compare it") }
+    p.pattern()?
+}
+
+priv fn Parser.sees_capital(p: Parser) -> bool {
+    let t = p.token()
+    if t.kind != .Name { return false }
+    let first = p.source.byte(t.from)
+    first >= 'A' && first <= 'Z'
+}
 
 priv fn Parser.type_name(mut p: Parser) -> Type fails { SourceError } {
     if p.take("[") {
@@ -1128,7 +1146,7 @@ priv fn Parser.check_divisor(p: Parser, op: BinOp, divisor: u64, from: u64) fail
 /// Refuses such a number where Blood expects no type, like in an index or left of a comparison.
 priv fn Parser.check_typed(p: Parser, v: Value) fails { SourceError } {
     if v.loose && v.ty.is_struct() { fail p.error_in(v, "this variant has no type here; write the name of its enum in front of the dot") }
-    if v.loose { fail p.error_in(v, "a number in this `if` has no type; write for example 0u64") }
+    if v.loose { fail p.error_in(v, "a number in this `if` or `match` has no type; write for example 0u64") }
 }
 
 /// Settles both operands on one type. Blood types numbers in an `if` from the outside or from
@@ -1138,7 +1156,7 @@ priv fn Parser.same_type(mut p: Parser, x: Value, y: Value) -> (Value, Value) fa
         let ty: Type = if x.ty == y.ty { x.ty } else { .Choice }
         return (Value { node: x.node, ty, from: x.from }, Value { node: y.node, ty, from: y.from })
     }
-    if x.ty == .Choice { fail p.error_in(x, "give the numbers in this `if` a type, for example 5u64") }
+    if x.ty == .Choice { fail p.error_in(x, "give the numbers in this `if` or `match` a type, for example 5u64") }
     if x.ty == .Literal { return (p.unify(x, y.ty)?, y) }
     if y.ty.is_open() { return (x, p.unify(y, x.ty)?) }
     if x.ty != y.ty { fail p.error_in(y, "operands differ: ${p.shown(x.ty)} and ${p.shown(y.ty)}") }
@@ -1537,11 +1555,58 @@ priv fn Parser.move_texts(mut p: Parser, from: u64) fails { SourceError } {
         if p.bindings[b].ty == .Text && p.bindings[b].mutable { moved |= p.lender.variables & variable_bit(b) }
     }
     let is_shown = false
-    for binding in p.bindings { is_shown = is_shown || binding.ty == .Bytes && binding.lender.variables & moved != 0 }
+    for binding in p.bindings { is_shown = is_shown || (binding.ty == .Bytes || binding.is_part) && binding.lender.variables & moved != 0 }
     p.changed |= moved
     if !is_shown { return }
     for b in 0..p.bindings.len() {
         if p.bindings[b].ty == .Text && p.bindings[b].mutable && moved & variable_bit(b) != 0 { p.change_text(b, from)? }
+    }
+}
+
+/// Refuses the text of a name from a pattern as the value of the code that can use this name.
+/// The names start at the binding `scope`.
+priv fn Parser.check_leaving(p: Parser, v: Value, scope: u64) fails { SourceError } {
+    if p.has_text(v.ty) && p.lender.level > CONSTANT + scope { fail p.error_in(v, "this text ends with the name from the pattern that it belongs to; use it behind the `=>` or inside of the block") }
+}
+
+/// The slot of a variable with a text that a pattern looks at.
+priv fn Parser.matched_slot(p: Parser, v: Value) -> Option<u64> {
+    if !p.has_text(v.ty) || !v.bare { return .None }
+    if v.place is .Some(place) { return .Some(place) }
+    if p.program.nodes[v.node] is .Var(own) { .Some(own) } else { .None }
+}
+
+/// The lender for the names of a pattern. Only the texts of a parameter outlive these names, but
+/// not a literal that the pattern looks at. The context is a parameter without a slot.
+priv fn Parser.lent_to_names(p: Parser, v: Value, lender: Lender) -> Lender {
+    if v.ty == .Text && v.bare && p.program.nodes[v.node] is .CtxLen { return lender }
+    let slot = p.matched_slot(v) ?? std.u64.MAX
+    if slot < p.arity { return lender }
+    for binding in p.bindings {
+        let .Some(first) = binding.slot else { continue }
+        if binding.is_part && slot >= first && slot < first + p.width(binding.ty) { return lender }
+    }
+    lender.with_constant()
+}
+
+/// Blood moves a variable into a pattern that looks at it if nothing reads it afterwards, and
+/// refuses that while something else shows a text of it. So nothing that already does can be
+/// used from here on, whatever follows. A parameter never moves.
+priv fn Parser.note_matched(mut p: Parser, v: Value) {
+    let .Some(slot) = p.matched_slot(v) else { return }
+    if slot < p.arity { return }
+    for b in 0..p.bindings.len() {
+        let .Some(first) = p.bindings[b].slot else { continue }
+        if slot < first || slot >= first + p.width(p.bindings[b].ty) { continue }
+        let bit = variable_bit(b)
+        let is_part = p.bindings[b].is_part
+        for i in 0..p.bindings.len() {
+            if i == b || p.bindings[i].ty != .Bytes && !p.bindings[i].is_part { continue }
+            let shown = if is_part { p.bindings[i].lender.parts } else { p.bindings[i].lender.variables }
+            if shown & bit != 0 { p.bindings[i].lost = true }
+        }
+        p.changed |= if is_part { p.bindings[b].lender.variables } else { bit }
+        return
     }
 }
 
@@ -1708,7 +1773,7 @@ priv fn Parser.named(mut p: Parser) -> Value fails { SourceError } {
     let start = p.token()
     let name = p.name()?
     if p.find_binding(name) is .Some(b) {
-        if p.bindings[b].lost { fail error_at(p.source, start.from, "`$name` shows a text of an enum variable that may have changed; write `.clone()` in front of the change") }
+        if p.bindings[b].lost { fail error_at(p.source, start.from, "`$name` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that") }
         if p.bindings[b].ty.is_option() || p.bindings[b].ty.is_struct() {
             let spot = p.spot(b)?
             return p.read(spot, start.from)
@@ -2488,7 +2553,7 @@ priv fn Parser.is_pattern(mut p: Parser, option: Value, binds: bool) -> Value fa
     let some = p.variant_name()?
     let expected = p.program.add(.Lit(if some { 1 } else { 0 }))
     if some && !p.token().first_on_line && p.take("(") {
-        let name = p.pattern()?
+        let name = p.part_name()?
         p.expect(")")?
         if name != "" {
             if !binds { fail p.value_error("a pattern can only bind a name between the `&&` of an `if` or `while`") }
@@ -2513,8 +2578,9 @@ priv fn Parser.is_variant(mut p: Parser, v: Value, index: u64, binds: bool) -> V
     if !names.is_empty() && !binds { fail p.value_error("a pattern can only bind a name between the `&&` of an `if` or `while`") }
     let slot = p.hidden_slots(p.width(v.ty))
     let setup = p.store(slot, v.ty, v.node)
+    p.note_matched(v)
     let steps: Vec<u64> = []
-    p.bind_parts(index, names, slot, lender, v.origin, false, mut steps)?
+    p.bind_parts(index, names, slot, p.lent_to_names(v, lender), v.origin, false, mut steps)?
     let same = p.is_any_case(slot, chosen)
     if !steps.is_empty() {
         let c = p.program.add(.CndTerm(same))
@@ -2563,7 +2629,7 @@ priv fn Parser.part_names(mut p: Parser, index: u64, k: u64) -> Vec<(str, u64)> 
     if !is_tuple && count > 1 { fail p.error("the variant `$name` names its fields; write `$name { ... }`") }
     let names: Vec<(str, u64)> = []
     for i in first..first + count {
-        let part = p.pattern()?
+        let part = p.part_name()?
         for (other, _) in names {
             if other == part { fail p.value_error("`$part` is bound twice") }
         }
@@ -2582,18 +2648,28 @@ priv fn Parser.bind_parts(mut p: Parser, index: u64, names: Vec<(str, u64)>, slo
         let ty = p.errors[index].types[i]
         let is_part = p.has_text(ty)
         let target = p.bind(name, ty, mutable && !is_part)?
-        if is_part {
-            let b = p.bindings.len() - 1
-            p.bindings[b].is_part = true
-            p.bindings[b].depth = p.loops.len()
-            p.bindings[b].lender = lender
-            p.bindings[b].origin = if origin == NOWHERE { SOMEWHERE } else { origin }
-        }
+        if is_part { p.note_part(lender, origin) }
         for at in 0..p.width(ty) {
             let word = p.program.add(.Var(slot + p.layouts[index].offsets[i] + at))
             steps.push(p.program.add(.Set(target + at, word)))
         }
     }
+}
+
+/// Notes that the last variable shows a text of the matched value. Its text ends with it like
+/// that of a `str` variable, unless it belongs to a parameter. A text that belongs to no variable
+/// is the name's own. An older name at its position has ended, so nothing shows a text through
+/// that one any more.
+priv fn Parser.note_part(mut p: Parser, lender: Lender, origin: u32) {
+    let b = p.bindings.len() - 1
+    if b < 64 {
+        for i in 0..b { p.bindings[i].lender.parts &= std.u64.MAX ^ variable_bit(b) }
+    }
+    p.bindings[b].is_part = true
+    p.bindings[b].depth = p.loops.len()
+    let variables = if lender.level != 0 && lender.variables == 0 { variable_bit(b) } else { lender.variables }
+    p.bindings[b].lender = Lender { level: if lender.level == 0 { 0 } else { own_lender(b).level }, variables, parts: lender.parts | variable_bit(b) }
+    p.bindings[b].origin = if origin == NOWHERE { SOMEWHERE } else { origin }
 }
 
 priv fn Parser.text_method(mut p: Parser, text: Value) -> Value fails { SourceError } {
@@ -2933,6 +3009,26 @@ priv fn Parser.is_any_case(mut p: Parser, slot: u64, chosen: Vec<u64>) -> u64 {
     whole
 }
 
+/// Whether the `str` in a slot is one of several strings, as a number.
+priv fn Parser.is_any_text(mut p: Parser, slot: u64, chosen: Vec<u64>) -> u64 fails { SourceError } {
+    let equal = p.library_signature("eq")?
+    let whole: Option<u64> = .None
+    let i = chosen.len()
+    while i > 0 {
+        i -= 1
+        let text = p.program.add(.Var(slot))
+        let expected = p.program.add(.Lit(chosen[i]))
+        let same = p.invoke(equal, [Value { node: text, ty: .Text, from: 0 }, Value { node: expected, ty: .Text, from: 0 }]).node
+        if whole is .Some(others) {
+            let c = p.program.add(.CndTerm(same))
+            let yes = p.program.add(.Lit(1))
+            same = p.program.add(.Ite(c, yes, others))
+        }
+        whole = .Some(same)
+    }
+    whole ?? p.program.add(.Lit(0))
+}
+
 /// Builds the operator for operands of one type that are evaluated from left to right.
 priv fn Parser.combine(mut p: Parser, op: BinOp, x: Value, y: Value) -> Value fails { SourceError } {
     if op is .Compare(c) {
@@ -3150,7 +3246,7 @@ priv fn Parser.field_names(mut p: Parser, index: u64, first: u64, owner: str) ->
         }
         let field = p.name()?
         let i = p.field(index, field, first, owner, seen)?
-        let name = if p.take(":") { p.pattern()? } else { field.clone() }
+        let name = if p.take(":") { p.part_name()? } else { field.clone() }
         for (other, _) in names {
             if other == name { fail p.value_error("`$name` is bound twice") }
         }
@@ -3382,7 +3478,7 @@ priv fn Parser.struct_member(mut p: Parser, v: Value, index: u64) -> Value fails
     let i = p.field(index, name, 0, "", [])?
     let ty = p.errors[index].types[i]
     let offset = p.layouts[index].offsets[i]
-    if v.place is .Some(slot) && p.binding_of(slot) is .Some(binding) { return p.read(Spot { binding, slot: slot + offset, ty }, v.from) }
+    if v.place is .Some(slot) && p.holder_of(slot) is .Some(binding) { return p.read(Spot { binding, slot: slot + offset, ty }, v.from) }
     let node = v.node
     if p.width(ty) > 1 {
         let slot = p.hidden_slots(p.width(v.ty))
@@ -3688,6 +3784,7 @@ priv fn Parser.branch(mut p: Parser) -> Value fails { SourceError } {
     let before = p.trace()
     before.truncate(scope)
     let x = p.block()?
+    p.check_leaving(x, scope)?
     p.bindings.truncate(scope)
     let then = p.trace()
     p.resume(before)
@@ -3716,6 +3813,7 @@ priv fn Parser.join_branches(mut p: Parser, c: u64, first: Value, second: Value,
         y.ty = if y.ty.holds_text() { .Mixed } else { y.ty }
     }
     let loose = p.waits_for_type(x) || p.waits_for_type(y)
+    if x.ty == .Choice && (y.ty == .U64 || y.ty == .U8) { x = p.unify(x, y.ty)? }
     let (x, y) = if x.ty == .Never || y.ty == .Never { (x, y) } else { p.same_type(x, y)? }
     let ty = if x.ty == .Never { y.ty } else { x.ty }
     let v = p.add(.Ite(c, x.node, y.node), if ty.is_open() { .Choice } else { ty })
@@ -3734,10 +3832,11 @@ priv fn Parser.match_value(mut p: Parser) -> Value fails { SourceError } {
     let lender = p.lender
     p.lender = Lender { }
     let option = p.head_expression()?
+    p.move_text(option)?
     let lent = p.lender
     p.lender = lender
     if option.ty is .Struct(index) && p.is_enum(option.ty) { return p.enum_match(option, index, lent)? }
-    if !option.ty.is_option() { fail p.error_in(option, "only an `Option` or an enum can be matched") }
+    if !option.ty.is_option() { return p.value_match(option, lent)? }
     p.expect("{")?
     let slot = p.hidden_slots(2)
     let setup = p.store(slot, option.ty, option.node)
@@ -3758,58 +3857,173 @@ priv fn Parser.match_value(mut p: Parser) -> Value fails { SourceError } {
     v
 }
 
+/// The arms of a `match` so far. Each one holds for its `cases`, which are variants or values,
+/// and the last one for all that are left. `before` and `traces` are the origins of the
+/// variables in front of all arms and behind each of them.
+priv struct Arms { before: Vec<u32>, cases: Vec<Vec<u64>> = [], values: Vec<Value> = [], traces: Vec<Vec<u32>> = [] }
+
 /// The arms of a `match` for an enum. Each variant has one, or the last arm is for all others.
 /// `lender` belongs to the enum.
 priv fn Parser.enum_match(mut p: Parser, v: Value, index: u64, lender: Lender) -> Value fails { SourceError } {
     p.expect("{")?
     let slot = p.hidden_slots(p.width(v.ty))
     let setup = p.store(slot, v.ty, v.node)
-    let before = p.trace()
+    p.note_matched(v)
+    let arms = Arms { before: p.trace() }
     let open: Vec<u64> = [k for k in 0..p.layouts[index].cases.len()]
-    let arms: Vec<Value> = []
-    let conditions: Vec<Vec<u64>> = []
-    let traces: Vec<Vec<u32>> = []
     while !open.is_empty() {
         if p.sees("}") { fail p.error("this `match` misses `.${p.layouts[index].cases[open[0]].name}`") }
         let scope = p.bindings.len()
         let steps: Vec<u64> = []
-        p.resume(before)
+        p.resume(arms.before)
         if p.take("_") {
-            conditions.push(std.mem.take(mut open))
+            arms.cases.push(std.mem.take(mut open))
         } else {
             let (chosen, names) = p.variants(index)?
             for k in chosen {
                 if !open.contains(k) { fail p.value_error("an arm above already handles `.${p.layouts[index].cases[k].name}`") }
             }
             open = [k for k in open if !chosen.contains(k)]
-            p.bind_parts(index, names, slot, lender, v.origin, false, mut steps)?
-            conditions.push(chosen)
+            p.bind_parts(index, names, slot, p.lent_to_names(v, lender), v.origin, false, mut steps)?
+            arms.cases.push(chosen)
         }
-        p.expect("=>")?
-        if p.token().first_on_line { fail p.error("this belongs on the line above") }
-        let arm = p.arm_value()?
-        arm.node = p.after_setup(steps, arm.node)
-        p.bindings.truncate(scope)
-        arms.push(arm)
-        traces.push(p.trace())
-        p.check_size()?
-        if !p.continues()? { break }
+        if !p.finish_arm(mut arms, scope, steps)? { break }
     }
     if open.len() > 0 { fail p.error("this `match` misses `.${p.layouts[index].cases[open[0]].name}`") }
     if !p.take("}") { fail p.error("the arms above already handle all variants") }
-    let i = arms.len() - 1
-    let whole = arms[i]
+    p.join_arms(v, slot, setup, arms)?
+}
+
+/// The arms of a `match` for a number, a `bool` or a `str`. The last one is for all values that
+/// are left, unless the arms list both values of a `bool` or all of a `u8`. `lender` belongs to
+/// the `str`.
+priv fn Parser.value_match(mut p: Parser, v: Value, lender: Lender) -> Value fails { SourceError } {
+    p.check_typed(v)?
+    if v.ty.is_open() { fail p.error_in(v, "give the number a type, for example 5u64") }
+    if v.ty.holds_text() && v.ty != .Text { fail p.error_in(v, "a `[u8]` cannot be matched; compare it with `==`") }
+    if v.ty != .U64 && v.ty != .U8 && v.ty != .Bool && v.ty != .Text { fail p.error_in(v, "only an `Option`, an enum, a number, a `bool` or a `str` can be matched") }
+    p.expect("{")?
+    let slot = p.hidden_slot()
+    let setup = p.program.add(.Set(slot, v.node))
+    p.note_matched(v)
+    let arms = Arms { before: p.trace() }
+    let count: u64 = if v.ty == .Bool { 2 } else if v.ty == .U8 { 256 } else { std.u64.MAX }
+    let known: Vec<u64> = []
+    let read: u64 = 0
+    let takes_rest = false
+    while !takes_rest && known.len() < count {
+        if p.sees("}") { break }
+        let scope = p.bindings.len()
+        let steps: Vec<u64> = []
+        p.resume(arms.before)
+        takes_rest = p.binds_rest()
+        if takes_rest {
+            let name = p.pattern()?
+            if p.sees("|") { fail p.error("a name or `_` stands alone in a pattern") }
+            if name != "" {
+                let target = p.bind(name, v.ty, false)?
+                if v.ty == .Text { p.note_part(p.lent_to_names(v, lender), v.origin) }
+                let whole = p.program.add(.Var(slot))
+                steps.push(p.program.add(.Set(target, whole)))
+            }
+            arms.cases.push([])
+        } else {
+            let chosen: Vec<u64> = []
+            loop {
+                let value = p.pattern_value(v.ty)?
+                read += 1
+                if read > PATTERN_LIMIT { fail p.value_error("a `match` can list at most $PATTERN_LIMIT values") }
+                if !p.lists(known, value, v.ty) && !p.lists(chosen, value, v.ty) { chosen.push(value) }
+                if !p.take("|") { break }
+            }
+            if chosen.is_empty() { fail p.value_error("the arms above already handle this pattern") }
+            for value in chosen { known.push(value) }
+            arms.cases.push(chosen)
+        }
+        if !p.finish_arm(mut arms, scope, steps)? { break }
+    }
+    if !takes_rest && known.len() < count { fail p.error("this `match` does not handle every ${v.ty.name()}; add an arm for `_`") }
+    if !p.take("}") { fail p.error("the arms above already handle all values") }
+    p.join_arms(v, slot, setup, arms)?
+}
+
+/// Whether a pattern binds the whole value. Blood reads other names as constants.
+priv fn Parser.binds_rest(p: Parser) -> bool {
+    let t = p.token()
+    if t.kind != .Name || p.sees("true") || p.sees("false") { return false }
+    let next = p.after(1)
+    !p.sees_capital() && !(next.from == t.to && p.is_text(next, "."))
+}
+
+/// A literal or a constant in a pattern for a value of the type `ty`.
+priv fn Parser.pattern_value(mut p: Parser, ty: Type) -> u64 fails { SourceError } {
+    let t = p.token()
+    if t.kind == .Piece { fail p.error("a pattern cannot have holes; write `$$$$` for a `$$`") }
+    if t.kind == .Name && !p.sees("true") && !p.sees("false") {
+        if p.binds_rest() { fail p.error("a name or `_` stands alone in a pattern") }
+        let name = p.qualified_name()?
+        let .Some(c) = p.constant(name) else { fail error_at(p.source, t.from, "unknown constant `$name`; a name for the value starts with a lowercase letter") }
+        if c.ty.is_text() { fail error_at(p.source, t.from, "the constant of a text cannot be a pattern; write its value") }
+        if c.ty != ty { fail error_at(p.source, t.from, "expected ${p.shown(ty)}, found ${p.shown(c.ty)}") }
+        return c.value
+    }
+    if t.kind != .Number && t.kind != .Char && t.kind != .Text && t.kind != .Bytes && t.kind != .Name { fail p.error("expected a literal, a constant, a name or `_`") }
+    let value = p.constant_value(ty)?
+    if p.sees("..") || p.sees("..=") { fail p.error("Blood has no ranges in patterns; use an `if`") }
+    value
+}
+
+/// Whether a list of values from patterns has the same one. Two strings can be written in
+/// different ways.
+priv fn Parser.lists(p: Parser, values: Vec<u64>, value: u64, ty: Type) -> bool {
+    if ty != .Text { return values.contains(value) }
+    let (start, length) = unpacked(value)
+    let at = start.saturating_sub(TEXTS)
+    for other in values {
+        let (from, size) = unpacked(other)
+        let first = from.saturating_sub(TEXTS)
+        if size == length && p.texts.view_of()[first..first + size] == p.texts.view_of()[at..at + length] { return true }
+    }
+    false
+}
+
+/// The rest of an arm behind its pattern, whose names `steps` bind. Returns whether another arm
+/// can follow.
+priv fn Parser.finish_arm(mut p: Parser, mut arms: Arms, scope: u64, steps: [u64]) -> bool fails { SourceError } {
+    if p.sees("if") { fail p.error("an arm cannot have a condition here; write an `if` behind the `=>`") }
+    p.expect("=>")?
+    if p.token().first_on_line { fail p.error("this belongs on the line above") }
+    let arm = p.arm_value()?
+    p.check_leaving(arm, scope)?
+    arm.node = p.after_setup(steps, arm.node)
+    p.bindings.truncate(scope)
+    arms.values.push(arm)
+    arms.traces.push(p.trace())
+    p.check_size()?
+    p.continues()?
+}
+
+/// The value of a `match` for `v`, which `setup` stores in the slots from `slot` on.
+priv fn Parser.join_arms(mut p: Parser, v: Value, slot: u64, setup: u64, arms: Arms) -> Value fails { SourceError } {
+    let i = arms.values.len() - 1
+    let whole = arms.values[i]
     if i == 0 {
         p.check_fixed(whole)?
         p.note_move(whole)
-        whole = Value { node: whole.node, ty: whole.ty, from: v.from, loose: p.waits_for_type(whole), bare: whole.bare, borrows: whole.borrows, source: .Branches, origin: whole.origin }
+        whole = Value { node: whole.node, ty: if whole.ty.is_open() { .Choice } else { whole.ty }, from: v.from, loose: p.waits_for_type(whole), bare: whole.bare, borrows: whole.borrows, source: .Branches, origin: whole.origin }
         p.nesting -= 1
     }
-    p.nesting += arms.len().saturating_sub(2)
+    p.nesting += arms.values.len().saturating_sub(2)
     while i > 0 {
         i -= 1
-        let c = p.program.add(.CndTerm(p.is_any_case(slot, conditions[i])))
-        whole = p.join_branches(c, arms[i], whole, traces[i])?
+        let chosen = if v.ty == .Text { p.is_any_text(slot, arms.cases[i])? } else { p.is_any_case(slot, arms.cases[i]) }
+        let c = p.program.add(.CndTerm(chosen))
+        whole = p.join_branches(c, arms.values[i], whole, arms.traces[i])?
+        p.check_size()?
+    }
+    if whole.ty == .U64 || whole.ty == .U8 {
+        whole.loose = false
+        for arm in arms.values { whole.loose = whole.loose || p.waits_for_type(arm) }
     }
     whole.node = p.program.add(.Seq(setup, whole.node))
     whole.from = v.from
@@ -3829,7 +4043,7 @@ priv fn Parser.arm(mut p: Parser, ty: Type, slot: u64, earlier: Option<bool>) ->
         if named {
             if p.token().first_on_line { fail p.error("this belongs on the line above") }
             p.expect("(")?
-            let name = p.pattern()?
+            let name = p.part_name()?
             p.expect(")")?
             if name != "" {
                 let bound = p.bind(name, ty.payload() ?? .Unit, false)?
@@ -3971,6 +4185,7 @@ priv fn Parser.let_else(mut p: Parser) -> Value fails { SourceError } {
     p.lender = lender
     if !v.ty.is_option() && !p.is_enum(v.ty) { fail p.error_in(v, "this pattern needs an `Option` or an enum") }
     p.expect("else")?
+    p.note_matched(v)
     let before = p.trace()
     let other = p.block()?
     if other.ty != .Never { fail p.error_in(other, "the `else` block has to leave with `return`, `break` or `continue`") }
@@ -3989,7 +4204,7 @@ priv fn Parser.let_content(mut p: Parser, option: Value, otherwise: u64) -> Node
     if !some { fail p.value_error("only `.Some(name)` is supported here") }
     if p.token().first_on_line { fail p.error("this belongs on the line above") }
     p.expect("(")?
-    let name = p.pattern()?
+    let name = p.part_name()?
     p.expect(")")?
     let c = p.program.add(.CndTerm(option.node))
     let content = p.word(1)
@@ -4003,7 +4218,7 @@ priv fn Parser.let_parts(mut p: Parser, v: Value, index: u64, lender: Lender, ot
     let setup = p.store(slot, v.ty, v.node)
     let (chosen, names) = p.variants(index)?
     let steps: Vec<u64> = []
-    p.bind_parts(index, names, slot, lender, v.origin, true, mut steps)?
+    p.bind_parts(index, names, slot, p.lent_to_names(v, lender), v.origin, true, mut steps)?
     let c = p.program.add(.CndTerm(p.is_any_case(slot, chosen)))
     let done = p.unit()
     let node = p.program.add(.Ite(c, p.after_setup(steps, done.node), otherwise))
@@ -4110,7 +4325,7 @@ priv fn Parser.for_statement(mut p: Parser) -> Value fails { SourceError } {
     if !p.take("..=") && !p.take("..") { fail p.error("only ranges like `a..b`, `[u8]` values and lists can be iterated") }
     let to = p.head_expression()?
     if from.ty == .Never || to.ty == .Never { fail p.error_in(if from.ty == .Never { from } else { to }, "a range needs two values") }
-    if from.ty == .Choice || to.ty == .Choice { fail p.error_in(if from.ty == .Choice { from } else { to }, "give the numbers in this `if` a type, for example 5u64") }
+    if from.ty == .Choice || to.ty == .Choice { fail p.error_in(if from.ty == .Choice { from } else { to }, "give the numbers in this `if` or `match` a type, for example 5u64") }
     p.check_typed(from)?
     if from.ty.is_open() { p.check_typed(to)? }
     let first = p.unify(from, .U64)?
@@ -4191,8 +4406,13 @@ priv fn Parser.each_byte(mut p: Parser, name: str, text: u64) -> Value fails { S
 
 /// The variable with a slot if it can change.
 priv fn Parser.binding_of(p: Parser, slot: u64) -> Option<u64> {
+    if p.holder_of(slot) is .Some(b) && p.bindings[b].mutable { .Some(b) } else { .None }
+}
+
+/// The variable, parameter or name from a pattern with a slot.
+priv fn Parser.holder_of(p: Parser, slot: u64) -> Option<u64> {
     for i in 0..p.bindings.len() {
-        if p.bindings[i].mutable && p.bindings[i].slot is .Some(first) && slot >= first && slot < first + p.width(p.bindings[i].ty) { return .Some(i) }
+        if p.bindings[i].slot is .Some(first) && slot >= first && slot < first + p.width(p.bindings[i].ty) { return .Some(i) }
     }
     .None
 }
@@ -4344,7 +4564,7 @@ priv fn Parser.block(mut p: Parser) -> Value fails { SourceError } {
         if nodes.len() > 0 {
             if !separated { fail p.error("separate statements with a new line or `;`") }
             if last == .Never { fail p.error("this statement is unreachable") }
-            if loose { fail error_at(p.source, last_from, "a number in this `if` has no type; write for example 0u64") }
+            if loose { fail error_at(p.source, last_from, "a number in this `if` or `match` has no type; write for example 0u64") }
             if last.is_open() { fail error_at(p.source, last_from, "the previous number is unused") }
             if last.is_option() { fail error_at(p.source, last_from, "the previous `Option` is unused; write `let _ = ...`") }
             if last.is_list() { fail error_at(p.source, last_from, "the previous list is unused; write `let _ = ...`") }

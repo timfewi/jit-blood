@@ -20,7 +20,8 @@ proven and what is not. The planned use is running code that a language model wr
   `tests/numbers` those for arithmetic and control flow, `tests/options`, `tests/errors`,
   `tests/literals` and `tests/lists` those for these values, `tests/hosts` those for host and
   entry functions that can fail, `tests/builds` those for programs that build texts,
-  `tests/structs` those for structs and `mut` parameters, and `tests/enums` those for enums.
+  `tests/structs` those for structs and `mut` parameters, `tests/enums` those for enums, and
+  `tests/matches` those for `match` with numbers, `bool` and strings.
 - `proof/BloodJit/CrossCheck.lean` compares the machine model with definitions copied from
   the Rattle repository. Their license is in `licenses`.
 

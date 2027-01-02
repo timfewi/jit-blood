@@ -41,10 +41,10 @@ check untyped_literal | 3:17: a loop body has no value
 check untyped_literal | 3:11: a loop body has no value
 load syntax_error | 3:10: expected an expression
 load syntax_error | 3:14: expected an expression
-check untyped_literal | 3:13: give the numbers in this `if` a type, for example 5u64
-check untyped_literal | 3:13: give the numbers in this `if` a type, for example 5u64
+check untyped_literal | 3:13: give the numbers in this `if` or `match` a type, for example 5u64
+check untyped_literal | 3:13: give the numbers in this `if` or `match` a type, for example 5u64
 check type_mismatch | 3:7: a condition must be a bool, found u64
-check untyped_literal | 3:13: give the numbers in this `if` a type, for example 5u64
+check untyped_literal | 3:13: give the numbers in this `if` or `match` a type, for example 5u64
 load syntax_error | 3:15: separate statements with a new line or `;`
 load syntax_error | 4:1: expected `=`
 load old_syntax | 3:5: `mut` is a keyword or an unsupported construct
@@ -976,7 +976,7 @@ check type_mismatch | 5:27: a loop body has no value
 check type_mismatch | 5:5: expected u64, found u8
 check literal_out_of_range | 5:14: the number 300 does not fit in u8
 check literal_out_of_range | 5:24: the number 300 does not fit in u8
-check untyped_literal | 5:6: a number in this `if` has no type; write for example 0u64
+check untyped_literal | 5:6: a number in this `if` or `match` has no type; write for example 0u64
 check unhandled_failure | 5:8: this function does not list `Bad` in its `fails { ... }`
 check type_mismatch | 5:13: expected u64, found bool
 check type_mismatch | 5:17: expected u8, found u64
@@ -1563,7 +1563,7 @@ load duplicate_definition | 2:6: the variant `A` and a function have the same na
 check type_mismatch | 4:17: a field is missing here
 load syntax_error | 2:6: `Self` is a keyword or an unsupported construct
 load syntax_error | 2:10: `fn` is a keyword or an unsupported construct
-access live_view | 11:37: `p` shows a text of an enum variable that may have changed; write `.clone()` in front of the change
+access live_view | 11:37: `p` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
 access live_view | 12:36: `e` is passed `mut` while its text is in use
 access view_escapes | 11:40: this text belongs to a variable; write `.clone()` behind it
 check dot_call | 10:16: this variant has no type here; write the name of its enum in front of the dot
@@ -1616,3 +1616,99 @@ check invalid_inout_argument | 9:5: this text cannot change; only a `str` variab
 check invalid_inout_argument | 9:13: only a variable or its field can change here
 check invalid_place | 9:17: separate statements with a new line or `;`
 load syntax_error | 9:17: separate statements with a new line or `;`
+check non_exhaustive_match | 3:26: this `match` does not handle every u64; add an arm for `_`
+check non_exhaustive_match | 3:21: this `match` does not handle every bool; add an arm for `_`
+check unreachable_match_arm | 3:34: the arms above already handle all values
+check unreachable_match_arm | 3:19: the arms above already handle all values
+check unreachable_match_arm | 3:19: the arms above already handle this pattern
+check unreachable_match_arm | 3:23: the arms above already handle this pattern
+check unreachable_match_arm | 3:21: the arms above already handle this pattern
+check unreachable_match_arm | 3:19: the arms above already handle all values
+check unreachable_match_arm | 3:19: the arms above already handle all values
+check literal_out_of_range | 3:11: the number 256 does not fit in u8
+check type_mismatch | 3:11: expected u8, found u64
+check type_mismatch | 3:11: expected u64, found u8
+check type_mismatch | 3:11: expected u64, found a literal of another type
+check type_mismatch | 3:11: expected bool, found a literal of another type
+check type_mismatch | 3:11: expected u64, found a literal of another type
+check type_mismatch | 3:13: expected str, found a literal of another type
+check non_exhaustive_match | 3:32: this `match` does not handle every str; add an arm for `_`
+check unreachable_match_arm | 3:23: the arms above already handle this pattern
+load unsupported_pattern | 3:15: a pattern cannot have holes; write `$$` for a `$`
+load unsupported_pattern | 3:15: a pattern cannot have holes; write `$$` for a `$`
+check unsupported_pattern | 3:11: unknown constant `Unknown`; a name for the value starts with a lowercase letter
+load unbound_name | 3:11: unknown constant `std.u64.NONE`; a name for the value starts with a lowercase letter
+load unbound_name | 3:11: unknown constant `n.x`; a name for the value starts with a lowercase letter
+load syntax_error | 3:11: `mut` is a keyword or an unsupported construct
+load syntax_error | 3:11: expected a literal, a constant, a name or `_`
+load syntax_error | 3:15: expected a literal, a constant, a name or `_`
+load syntax_error | 3:12: expected `=>`
+load syntax_error | 3:18: expected `,`, a new line or `}`
+load syntax_error | 3:11: this `match` does not handle every u64; add an arm for `_`
+load syntax_error | 3:13: expected `=>`
+check literal_out_of_range | 3:11: expected a literal, a constant, a name or `_`
+check untyped_literal | 3:7: give the number a type, for example 5u64
+check unsupported_pattern | 3:11: expected a literal, a constant, a name or `_`
+check unsupported_pattern | 3:11: expected a literal, a constant, a name or `_`
+load syntax_error | 3:11: the number does not fit in u64
+check type_mismatch | 3:7: a `[u8]` cannot be matched; compare it with `==`
+load syntax_error | 3:15: expected str, found a literal of another type
+check type_mismatch | 3:16: expected bool, found an untyped number
+check type_mismatch | 3:27: operands differ: u64 and u8
+check type_mismatch | 3:1: expected u64, found str
+load syntax_error | 3:12: Blood has no ranges in patterns; use an `if`
+load unbound_name | 4:1: unknown name `x`
+check cannot_mutate_immutable_borrow | 3:18: `x` cannot be assigned
+check type_mismatch | 3:1: expected u64, found u8
+load not_built_yet | 3:13: a name or `_` stands alone in a pattern
+load not_built_yet | 3:15: a name or `_` stands alone in a pattern
+check unreachable_match_arm | 3:27: the arms above already handle this pattern
+check unreachable_match_arm | 260:5: the arms above already handle all values
+check non_exhaustive_match | 259:1: this `match` does not handle every u8; add an arm for `_`
+access live_view | 6:5: `v` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 6:5: `v` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 4:31: `x` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 4:29: `x` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 4:24: this text ends with the name from the pattern that it belongs to; use it behind the `=>` or inside of the block
+access live_view | 4:42: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access view_escapes | 4:30: this text ends with the name from the pattern that it belongs to; use it behind the `=>` or inside of the block
+access view_escapes | 3:34: this text ends with the name from the pattern that it belongs to; use it behind the `=>` or inside of the block
+load unbound_name | 4:1: unknown function `x.len`
+access view_escapes | 3:20: this text ends with the name from the pattern that it belongs to; use it behind the `=>` or inside of the block
+access view_escapes | 4:26: this text ends with the name from the pattern that it belongs to; use it behind the `=>` or inside of the block
+check type_mismatch | 3:1: expected (), found an untyped number
+check non_exhaustive_match | 3:33: this `match` does not handle every u64; add an arm for `_`
+check type_mismatch | 3:26: operands differ: str and u64
+check type_mismatch | 3:1: expected u8, found u64
+access live_view | 5:47: `s` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 7:9: `s` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 7:5: `s` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access view_escapes | 5:40: this text ends with the name from the pattern that it belongs to; use it behind the `=>` or inside of the block
+access view_escapes | 5:37: this text ends with the name from the pattern that it belongs to; use it behind the `=>` or inside of the block
+access view_escapes | 5:49: this text ends with the name from the pattern that it belongs to; use it behind the `=>` or inside of the block
+access live_view | 6:41: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 7:44: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+check unsupported_pattern | 3:36: the constant of a text cannot be a pattern; write its value
+check type_mismatch | 3:36: expected u64, found u8
+check unreachable_match_arm | 3:44: the arms above already handle this pattern
+check unsupported_pattern | 3:36: unknown constant `Main`; a name for the value starts with a lowercase letter
+load syntax_error | 3:32: a struct needs parentheses here, because the `{` starts the code behind the condition
+check cannot_mutate_immutable_borrow | 4:31: `x` cannot be changed
+check type_mismatch | 5:15: expected a name
+access live_view | 6:35: `s` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access view_escapes | 6:9: this text ends with the name from the pattern that it belongs to; use it behind the `=>` or inside of the block
+access view_escapes | 7:13: this text ends with the name from the pattern that it belongs to; use it behind the `=>` or inside of the block
+load unbound_name | 3:47: a name with a capital letter in front is a constant in a pattern, which is not supported here; bind a name like `x` and compare it
+load unbound_name | 3:45: a name with a capital letter in front is a constant in a pattern, which is not supported here; bind a name like `x` and compare it
+load unbound_name | 4:15: a name with a capital letter in front is a constant in a pattern, which is not supported here; bind a name like `x` and compare it
+check non_exhaustive_match | 4:47: a name with a capital letter in front is a constant in a pattern, which is not supported here; bind a name like `x` and compare it
+load unbound_name | 5:18: a name with a capital letter in front is a constant in a pattern, which is not supported here; bind a name like `x` and compare it
+load unbound_name | 5:21: a name with a capital letter in front is a constant in a pattern, which is not supported here; bind a name like `x` and compare it
+check refutable_let | 5:16: a name with a capital letter in front is a constant in a pattern, which is not supported here; bind a name like `x` and compare it
+check non_exhaustive_match | 5:48: a name with a capital letter in front is a constant in a pattern, which is not supported here; bind a name like `x` and compare it
+check untyped_literal | 4:10: give the numbers in this `if` or `match` a type, for example 5u64
+check untyped_literal | 4:13: give the numbers in this `if` or `match` a type, for example 5u64
+access live_view | 9:5: `v` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 7:41: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 5:52: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 6:36: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
