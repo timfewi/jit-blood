@@ -1,0 +1,316 @@
+namespace cases
+
+struct Word { text: str, count: u64 }
+
+const LABEL: str = "label"
+
+fn all_of(mapped: Map<str, u64>) -> str {
+    let out = "${mapped.len()}"
+    for (key, value) in mapped.entries() { out.push(" $key=$value") }
+    out
+}
+
+fn filled(n: u64) -> Map<str, u64> {
+    let map: Map<str, u64> = Map.new()
+    for i in 0..n { map.insert("k${i * 7 % 10}", i) }
+    map
+}
+
+pub fn fills(n: u64) -> str { all_of(filled(n)) }
+
+pub fn removes(n: u64, k: u64) -> str {
+    let map = filled(n)
+    let first = map.remove("k$k") ?? 77
+    let second = map.remove("k$k") ?? 88
+    "$first $second ${all_of(map)}"
+}
+
+pub fn empties(n: u64, step: u64) -> str {
+    let map = filled(n)
+    let out = ""
+    let at: u64 = 0
+    while !map.is_empty() {
+        at = (at + step) % 10
+        if map.remove("k$at") is .Some(x) { out.push("$at:$x/${map.len()} ") }
+    }
+    map.insert("again", n)
+    out.push(all_of(map))
+    out
+}
+
+pub fn gets(n: u64) -> u64 {
+    let map = filled(4)
+    (map.get("k$n") ?? 50) * 100 + (map.get("k") ?? 3)
+}
+
+pub fn get_fails(n: u64) -> u64 fails { std.NotFound } {
+    let map = filled(3)
+    map.get("k$n")? + 1
+}
+
+pub fn catches(n: u64) -> str {
+    let map = filled(3)
+    let found = map.get("k$n") catch { std.NotFound { } => map.len() + 20 }
+    "$found"
+}
+
+pub fn looks_up(n: u64) -> str {
+    let map = filled(5)
+    let out = if map.lookup("k$n") is .Some(x) { "$x" } else { "none" }
+    out.push(match map.get_cloned("k${n + 1}") { .Some(x) => ",$x", .None => ",-" })
+    let .Some(last) = map.lookup("k${n + 2}") else { return out }
+    "$out;$last"
+}
+
+pub fn asks(n: u64) -> str {
+    let map = filled(n)
+    "${map.contains("k0")} ${map.contains("k")} ${map.contains("k77")} ${map.contains("k4")} ${map.is_empty()} ${map.len()}"
+}
+
+pub fn compares(n: u64) -> str {
+    let x = filled(5)
+    let y: Map<str, u64> = Map.new()
+    for i in 0..5 { y.insert("k${(4 - i) * 7 % 10}", 4 - i) }
+    if n == 1 { y.insert("k0", 9) }
+    if n == 2 { y.insert("other", 9) }
+    if n == 3 {
+        if y.remove("k0") is .None { return "nothing to remove" }
+        y.insert("k", 0)
+    }
+    "${x == y} ${x != y} ${y == x} ${x == x.clone()} ${filled(n) == filled(2)} ${y == Map.new()}"
+}
+
+pub fn assigns(n: u64) -> str {
+    let map = filled(n)
+    let old = map.clone()
+    map = if n % 2 == 0 { Map.new() } else { filled(n + 1) }
+    map.insert("x", 1)
+    let out = all_of(map)
+    map = []
+    out.push("|${all_of(map)}|")
+    map.insert("y", 2)
+    map = map.clone()
+    map.insert("z", 3)
+    "$out${all_of(map)}|${all_of(old)}"
+}
+
+pub fn assigns_in_loop(n: u64) -> str {
+    let map: Map<str, u64> = Map.new<str, u64>()
+    for i in 0..n {
+        let next = map.clone()
+        next.insert("$i", i * i)
+        if i % 3 == 2 && next.remove("${i - 2}") is .None { return "nothing to remove" }
+        map = next.clone()
+        next.clear()
+        if !next.is_empty() { return "not empty" }
+    }
+    all_of(map)
+}
+
+pub fn walks(n: u64) -> str {
+    let map = filled(n)
+    let out = ""
+    for key in map.keys() {
+        map.insert("$key!", key.len())
+        out.push("$key ")
+    }
+    for value in map.values() { map.insert("v$value", value) }
+    for key in map.keys_view() { out.push("<$key>") }
+    let sum: u64 = 0
+    for value in map.values_view() { sum += value }
+    for (_, value) in map.entries() { sum += value * 100 }
+    for (Key, _) in map.entries() { sum += Key.len() * 100000 }
+    out.push("$sum ${std.text.join(map.keys(), ",")} ${map.values().len()}")
+    out
+}
+
+pub fn leaves_loops(n: u64) -> str {
+    let map = filled(6)
+    let seen: u64 = 0
+    for (key, value) in map.entries() {
+        if value == 1 { continue }
+        seen += 1
+        if value == n { return "$key after $seen" }
+        for other in map.values_view() {
+            if other > value { break }
+            seen += 10
+        }
+    }
+    map.insert("end", seen)
+    all_of(map)
+}
+
+fn add(mut map: Map<str, u64>, key: str, n: u64) -> u64 {
+    let sum = (map.get(key) ?? 0) + n
+    map.insert(key.clone(), sum)
+    sum
+}
+
+fn add_twice(mut map: Map<str, u64>, n: u64) {
+    let _ = add(mut map, "a", n)
+    let sum = add(mut map, "a", 1)
+    let _ = add(mut map, "b$n", sum)
+}
+
+pub fn passes(n: u64) -> str {
+    let map: Map<str, u64> = []
+    for i in 0..n { add_twice(mut map, i) }
+    all_of(map)
+}
+
+fn replaces(mut map: Map<str, u64>, n: u64) -> u64 {
+    let old = map.len()
+    map = filled(n)
+    old
+}
+
+pub fn passes_replaced(n: u64) -> str {
+    let map = filled(2)
+    let old = replaces(mut map, n)
+    map.insert("new", old)
+    all_of(map)
+}
+
+pub fn in_order(n: u64) -> str {
+    let map: Map<str, u64> = Map.new()
+    map.insert("a${note("key", n)}", note("value", 10 / n))
+    map.insert("b", map.len() + 5)
+    map.insert("c", map.remove("b") ?? 2)
+    map.insert("d", add(mut map, "e", 7) + map.len())
+    let sum = map.len() * 1000 + add(mut map, "f", 1) * 100 + map.len()
+    map.insert("sum", sum)
+    all_of(map)
+}
+
+pub fn stops_in_arguments(n: u64) -> u64 {
+    let map = filled(3)
+    let list: Vec<u64> = [1]
+    let texts: Vec<str> = ["k0"]
+    if n == 0 { map.insert("${10 / n}", list[1]) }
+    if n == 1 { map.insert("${list[n]}", 1 / (n - 1)) }
+    if n == 2 { map.insert(texts[n].clone(), 1 / (n - 2)) }
+    if n == 3 { return map.get(texts[n]) ?? 1 }
+    if n == 4 { return (map.get("k0") ?? 1) + list[map.len()] }
+    if n == 5 { return map.get("no") ?? 1 / (n - 5) }
+    map.get(texts[0]) ?? 9
+}
+
+pub fn stops_at_lines(n: u64) -> u64 {
+    let map = filled(3)
+    let texts: Vec<str> = ["k0"]
+    let list: Vec<u64> = [1]
+    if n == 0 {
+        return map.get(
+            texts[n + 1]) ?? 1
+    }
+    if n == 1 {
+        map.insert(
+            (
+                texts[n].clone()),
+            7)
+    }
+    if n == 2 {
+        map.insert(
+            "a",
+            list[n])
+    }
+    if n == 3 {
+        let found = (
+            map.contains(
+                texts[n]))
+        return if found { 1 } else { 2 }
+    }
+    if n == 4 {
+        let keys = map.keys()
+        return keys[
+            n].len()
+    }
+    if n == 5 {
+        let _ = map.remove(
+            (
+                texts[n]))
+    }
+    map.values()[
+        n - 6]
+}
+
+fn checked(n: u64) -> Map<str, u64> fails { std.NotFound } {
+    let map = filled(n)
+    if n == 3 { fail std.NotFound { } }
+    map.insert("", n)
+    map
+}
+
+pub fn gives(n: u64) -> str fails { std.NotFound } {
+    let map = checked(n)?
+    map.insert("more", 1)
+    let other = checked(n + 1) catch { std.NotFound { } => map.clone() }
+    "${all_of(map)}|${all_of(other)}"
+}
+
+pub fn takes_any_key(n: u64) -> str {
+    let map: Map<str, u64> = Map.new()
+    map.insert("", 1)
+    map.insert("ä", 2)
+    map.insert("a", 3)
+    map.insert("ab", 4)
+    map.insert("${LABEL}$n", 5)
+    map.insert(name(n), 6)
+    map.insert("name 2", 7)
+    let word = Word { text: "a$n", count: n }
+    map.insert(word.text.clone(), word.count)
+    "${map.get("") ?? 0} ${map.get("ä") ?? 0} ${map.get(LABEL) ?? 0} ${map.get(word.text) ?? 9} ${all_of(map)}"
+}
+
+pub fn counts(ctx: [u8]) -> str {
+    let map: Map<str, u64> = Map.new()
+    for c in ctx { map.insert("${c / 32}", (map.get("${c / 32}") ?? 0) + 1) }
+    all_of(map)
+}
+
+pub fn keeps_keys(n: u64) -> str {
+    let map: Map<str, u64> = Map.new()
+    for i in 0..n {
+        let key = "key"
+        for j in 0..i % 4 { key.push("-${j * i}") }
+        map.insert(key.clone(), i)
+        key.push(" is gone")
+    }
+    all_of(map)
+}
+
+fn first_key(mapped: Map<str, u64>) -> [u8] {
+    for key in mapped.keys_view() { return key }
+    "none"
+}
+
+pub fn shows_key(n: u64) -> str {
+    let map = filled(n)
+    let key: [u8] = first_key(map)
+    "${key == b"k0"} ${key.len()} ${map.len()}"
+}
+
+pub fn shows_type(n: u64) -> str {
+    let map = filled(n)
+    "Map<str, u64>suffix HashMap<str, u64> ${map.len()}"
+}
+
+fn mixed(mut c: u64, mut map: Map<str, u64>, mut b: bool, mut other: Map<str, u64>, mut s: str) -> bool fails { std.NotFound } {
+    c += map.len()
+    b = !b
+    other.insert("z$c", c)
+    s.push("!")
+    if c == 8 { fail std.NotFound { } }
+    map = other.clone()
+    b
+}
+
+pub fn mixes(n: u64) -> str {
+    let map = filled(n % 4)
+    let other = filled(2)
+    let c = n
+    let b = false
+    let s = "s$n"
+    let found = mixed(mut c, mut map, mut b, mut other, mut s) ?? false
+    "$found $c $b $s ${all_of(map)}|${all_of(other)}"
+}

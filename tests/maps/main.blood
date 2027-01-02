@@ -1,0 +1,100 @@
+namespace cases
+
+fn show(text: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(text)?
+    std.sys.Stdio.write_out("\n")?
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, std.NotFound } {
+    let words = std.os.args()
+    let run = std.num.parse_u64(words[0])?
+    let ctx = std.sys.Fs.read(words[1])?
+    if run == 0 { show(fills(0))? }
+    if run == 1 { show(fills(1))? }
+    if run == 2 { show(fills(6))? }
+    if run == 3 { show(fills(13))? }
+    if run == 4 { show(removes(0, 1))? }
+    if run == 5 { show(removes(1, 0))? }
+    if run == 6 { show(removes(5, 0))? }
+    if run == 7 { show(removes(5, 8))? }
+    if run == 8 { show(removes(5, 7))? }
+    if run == 9 { show(removes(5, 9))? }
+    if run == 10 { show(empties(1, 1))? }
+    if run == 11 { show(empties(4, 3))? }
+    if run == 12 { show(empties(10, 3))? }
+    if run == 13 { show(empties(10, 7))? }
+    if run == 14 { std.sys.Stdio.write_out("${gets(0)}\n")? }
+    if run == 15 { std.sys.Stdio.write_out("${gets(1)}\n")? }
+    if run == 16 { std.sys.Stdio.write_out("${gets(5)}\n")? }
+    if run == 17 { std.sys.Stdio.write_out("${get_fails(0)?}\n")? }
+    if run == 18 { std.sys.Stdio.write_out("${get_fails(4)?}\n")? }
+    if run == 19 { std.sys.Stdio.write_out("${get_fails(5)?}\n")? }
+    if run == 20 { show(catches(7))? }
+    if run == 21 { show(catches(8))? }
+    if run == 22 { show(looks_up(0))? }
+    if run == 23 { show(looks_up(7))? }
+    if run == 24 { show(looks_up(3))? }
+    if run == 25 { show(asks(0))? }
+    if run == 26 { show(asks(1))? }
+    if run == 27 { show(asks(5))? }
+    if run == 28 { show(compares(0))? }
+    if run == 29 { show(compares(1))? }
+    if run == 30 { show(compares(2))? }
+    if run == 31 { show(compares(3))? }
+    if run == 32 { show(assigns(0))? }
+    if run == 33 { show(assigns(1))? }
+    if run == 34 { show(assigns(2))? }
+    if run == 35 { show(assigns(5))? }
+    if run == 36 { show(assigns_in_loop(0))? }
+    if run == 37 { show(assigns_in_loop(1))? }
+    if run == 38 { show(assigns_in_loop(4))? }
+    if run == 39 { show(assigns_in_loop(9))? }
+    if run == 40 { show(walks(0))? }
+    if run == 41 { show(walks(1))? }
+    if run == 42 { show(walks(4))? }
+    if run == 43 { show(leaves_loops(0))? }
+    if run == 44 { show(leaves_loops(1))? }
+    if run == 45 { show(leaves_loops(4))? }
+    if run == 46 { show(leaves_loops(9))? }
+    if run == 47 { show(passes(0))? }
+    if run == 48 { show(passes(1))? }
+    if run == 49 { show(passes(3))? }
+    if run == 50 { show(passes_replaced(0))? }
+    if run == 51 { show(passes_replaced(3))? }
+    if run == 52 { show(in_order(0))? }
+    if run == 53 { show(in_order(1))? }
+    if run == 54 { show(in_order(3))? }
+    if run == 55 { std.sys.Stdio.write_out("${stops_in_arguments(0)}\n")? }
+    if run == 56 { std.sys.Stdio.write_out("${stops_in_arguments(1)}\n")? }
+    if run == 57 { std.sys.Stdio.write_out("${stops_in_arguments(2)}\n")? }
+    if run == 58 { std.sys.Stdio.write_out("${stops_in_arguments(3)}\n")? }
+    if run == 59 { std.sys.Stdio.write_out("${stops_in_arguments(4)}\n")? }
+    if run == 60 { std.sys.Stdio.write_out("${stops_in_arguments(5)}\n")? }
+    if run == 61 { std.sys.Stdio.write_out("${stops_in_arguments(6)}\n")? }
+    if run == 62 { show(gives(0)?)? }
+    if run == 63 { show(gives(1)?)? }
+    if run == 64 { show(gives(2)?)? }
+    if run == 65 { show(gives(3)?)? }
+    if run == 66 { show(takes_any_key(0))? }
+    if run == 67 { show(takes_any_key(1))? }
+    if run == 68 { show(takes_any_key(2))? }
+    if run == 69 { show(counts(ctx))? }
+    if run == 70 { show(keeps_keys(0))? }
+    if run == 71 { show(keeps_keys(1))? }
+    if run == 72 { show(keeps_keys(9))? }
+    if run == 73 { show(shows_key(0))? }
+    if run == 74 { show(shows_key(2))? }
+    if run == 75 { std.sys.Stdio.write_out("${stops_at_lines(0)}\n")? }
+    if run == 76 { std.sys.Stdio.write_out("${stops_at_lines(1)}\n")? }
+    if run == 77 { std.sys.Stdio.write_out("${stops_at_lines(2)}\n")? }
+    if run == 78 { std.sys.Stdio.write_out("${stops_at_lines(3)}\n")? }
+    if run == 79 { std.sys.Stdio.write_out("${stops_at_lines(4)}\n")? }
+    if run == 80 { std.sys.Stdio.write_out("${stops_at_lines(5)}\n")? }
+    if run == 81 { std.sys.Stdio.write_out("${stops_at_lines(6)}\n")? }
+    if run == 82 { std.sys.Stdio.write_out("${stops_at_lines(7)}\n")? }
+    if run == 83 { show(looks_up(2))? }
+    if run == 84 { show(shows_type(3))? }
+    if run == 85 { show(mixes(5))? }
+    if run == 86 { show(mixes(6))? }
+    if run == 87 { std.sys.Stdio.write_out("${stops_at_lines(9)}\n")? }
+}

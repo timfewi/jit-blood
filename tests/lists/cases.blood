@@ -485,3 +485,13 @@ pub fn sieve(n: u64) -> u64 {
     for p in primes { s += p }
     s * 100 + primes.len()
 }
+
+pub fn entries_after_length(d: [u8]) -> u64 {
+    let map: Map<str, u64> = Map.new()
+    let part = d[0..1]
+    let name = part.to_str() ?? ""
+    map.insert(name.clone(), 5)
+    let s = 100 * map.len()
+    for (key, value) in map.entries() { s += key.len() + value }
+    s
+}

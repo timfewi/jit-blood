@@ -162,9 +162,9 @@ program can fill `8 * (arity + frame * (depth + 1))` bytes of stack, where `fram
 largest one of all functions in the file, also of unused ones. `load` refuses a depth that
 needs more than the host allows. `run` allows 256 MiB unless `--stack` says otherwise.
 
-- Types `u64`, `u8`, `bool`, `[u8]`, `str`, `Option` or `Vec` of `u64`, `u8` or `bool` and
-  structs and enums of the program. The context fills the one text parameter of the entry
-  function. All other functions of a program can take several
+- Types `u64`, `u8`, `bool`, `[u8]`, `str`, `Option` or `Vec` of `u64`, `u8` or `bool`,
+  `Vec<str>`, `Map<str, u64>` and structs and enums of the program. The context fills the one
+  text parameter of the entry function. All other functions of a program can take several
 - Calls of host functions that take `u64`, `u8`, `bool`, `[u8]` and `str` and return a
   `u64`, `u8`, `bool`, `[u8]`, `str` or nothing, or fail
 - Functions with recursion, literal constants, `let`, assignments, `if` as statement and
@@ -200,6 +200,12 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
 - A `Vec<str>` has all of this besides operators in front of `=`. `v[i]` shows a text of the
   list, also where a `[u8]` is expected, and `v[i].clone()`, `v.get(i)` and `v.pop()` give one
   of its own. `std.text.join(v, ", ")` puts all of them into one
+- For a `Map<str, u64>` `Map.new()`, `Map.new<str, u64>()` and `[]`, `insert`, `get`, `lookup`,
+  `get_cloned`, `contains`, `remove`, `len`, `is_empty`, `clear`, `clone`, `==` and `!=`. `keys`
+  and `values` give new lists. Loops run over `m.keys_view()`, `m.values_view()` and, as
+  `for (k, v) in m.entries()`, over both, where `_` can stand for one of the names. The entries
+  have the same order as in Blood, where `remove` puts the last one into the gap. Functions take
+  and return maps like lists, but entry functions and functions of the host do not
 - Structs with fields of the types `u64`, `u8`, `bool`, `str`, `Option` and other structs,
   also with defaults like `b: u64 = 1` or `.None`. `P { a: 1, b }`, `P { a: 1, ..p }`,
   `p.a`, `p.a = x`, `p.a += 1`, `let P { a, b: c, .. } = p`, `p.clone()`, `@derive(Copy)`
@@ -232,13 +238,14 @@ needs more than the host allows. `run` allows 256 MiB unless `--stack` says othe
   text, `push`, `push_byte` with an ASCII byte, `push_u64` and `clear`. It passes as a
   `[u8]` where Blood allows that. A function can return a new text as a `str`
 
-There are no arrays, maps, signed or floating-point numbers, effects or imports yet, no
-`Option` of anything but `u64`, `u8` and `bool`, no `Vec` of anything but these and `str`,
-no fields of the types `[u8]` and `Vec`, no enums as errors or with values of themselves
-inside, no conditions behind a pattern, no values or further patterns inside of one and no
-errors with other fields than `u64`, `u8` and `bool`. A file with `test` blocks is refused,
-because the JIT could not check them. A carriage return is accepted only in front of a line
-feed, because Blood ends a line, and with it a comment, at any other one as well.
+There are no arrays, signed or floating-point numbers, effects or imports yet, no `Option` of
+anything but `u64`, `u8` and `bool`, no `Vec` of anything but these and `str`, no `Map` of
+anything but `str` to `u64`, no fields of the types `[u8]`, `Vec` and `Map`, no enums as
+errors or with values of themselves inside, no conditions behind a pattern, no values or
+further patterns inside of one and no errors with other fields than `u64`, `u8` and `bool`. A
+file with `test` blocks is refused, because the JIT could not check them. A carriage return is
+accepted only in front of a line feed, because Blood ends a line, and with it a comment, at
+any other one as well.
 
 The JIT refuses some programs with texts that Blood accepts. It asks for a declared type in
 `let s: [u8] = b"ab"`. Blood moves the text of a variable in `let t = s` or `t = s`, which
@@ -293,6 +300,11 @@ value with it, as in `match n { LIMIT => 1, _ => 2 }`, but refuses it inside of 
 in `.Some(LIMIT)` or `P { a: LIMIT, .. }`. A field without a colon, as in `P { LIMIT, .. }`,
 still binds its own name.
 
+A constant, function, struct, enum or error cannot have the name `Option`, `Vec` or `Map`,
+which hides the type in Blood. No namespace can start with `Map`, although Blood allows it. A
+program with a variable or field named `Map` cannot call `Map.new`, and with one named `std` it
+cannot call `std.text.join`.
+
 A list belongs to one variable. Blood moves it in `let w = v` or `w = v`, which the JIT
 refuses, so write `v.clone()`. A function returns the list of a variable only with
 `return v` or in its last line. A list has no slices and does not pass as a `[u8]` or a
@@ -308,6 +320,11 @@ place, as in `v[0].push("x")`. Blood takes no `v.get(i) ?? "a"` or `v.pop() ?? "
 elements with a text, so `f()[0]` is refused if `f` returns a `Vec<str>`. Write `let x: [u8] =
 v[0]` to only look at the text. Without the type `let x = v[0]` is refused, unless `v` is a
 parameter without `mut`.
+
+The same rules hold for a map and its keys, so `m.insert(t, 1)` needs `t.clone()` if `t` is a
+variable. The views and `entries` only work behind the name of a map in the head of a `for`,
+and `get_view`, `for_each`, `shift_remove` and `with_capacity` are missing. `m.remove("a")`
+needs a use for its result, for example `let _ = m.remove("a")`.
 
 Blood reads `v[i]` in front of an arithmetic operator or a comparison first but checks its
 bounds after computing the other operand. If that is an element as well, Blood computes its
@@ -330,10 +347,14 @@ refuses these few cases, while `d[i] == f(d)` works. A constant always waits.
 The runtime keeps the elements of the lists, eight bytes for each, and releases the lists that
 a pass of a loop created when the next pass starts. The lists that exist at one time can take
 64 MiB, where each counts with 64 bytes and the most elements that it had, even if some were
-removed again. An assignment `v = x` frees the elements of `v` and moves those of `x` to it
-with what they count, while the 64 bytes for `x` itself stay until its release. The process
-can need a few times as much while a list grows. A run that needs more ends with the outcome
-`.OutOfMemory`. `Loaded.list_bytes` tells how much the last run needed.
+removed again. A map has one list for its keys and one for its values. The first search in a
+map that is not empty makes an index, whose slots count with eight bytes each. Their number is
+a power of two, at least eight and at least twice that of the keys in the index, which an
+emptied map gives back. Removing single keys leaves it as large as it is. An assignment `v =
+x` frees the elements of `v` and moves those of `x` to it with what they count, while the 64
+bytes for `x` itself stay until its release. The process can need a few times as much while a
+list grows. A run that needs more ends with the outcome `.OutOfMemory`. `Loaded.list_bytes`
+tells how much the last run needed.
 
 The errors of a call have to be handled directly behind it, so `(f(x)) ?? y` and `try f(x)`
 are refused. Blood lets a `catch` also handle the errors of the arguments and of the value
@@ -391,28 +412,42 @@ them or not, also behind an error. The host hands over a result or an error with
 so only the fetching costs fuel.
 
 The runtime also answers everything about a list. Creating one, `push`, `len`, `clear` and
-`truncate` cost one unit, `v[i]` and `v[i] = x` two, one of them for the length, and
-`v[i] += x` three. An assignment of a list costs one unit more than its value. A loop pays one
-unit in front of it and one for each pass if it creates a list or, in a program that uses
-lists, calls any function of the program. A `while` pays the second one with each check of its
-condition, also the last one. A loop over a list pays for its length and each element.
-`clone`, `contains`, `==`, `get` and `pop` are functions of the library and pay for the
-requests that they need.
+`truncate` cost one unit, `v[i]` and `v[i] = x` two, one of them for the length, and `v[i] +=
+x` three. An assignment of a list costs one unit more than its value. A loop pays one unit in
+front of it and one for each pass if it creates a list or, in a program that uses lists, calls
+any function of the program. A `while` pays the second one with each check of its condition,
+also the last one. A loop over a list pays for its length and each element. One over the
+entries of a map does so for both lists. `clone`, `contains`, `==`, `get` and `pop` are
+functions of the library and pay for the requests that they need.
 
-Building a text costs one unit for each part that is appended, and `clone` of a `str`
-nothing. The runtime also counts bytes, 256 of them as one unit: those that it copies for
-built texts and for a text that the entry function returns, those of each answer of the
-host, whether it has to copy them or not, those of a `str` answer once more because it
-checks them, and those that it searches for unused texts. A search counts 64 bytes for each
-region and the stack of the program with 128 bytes of registers once, and once more for each
-binary digit of the number of regions, because it looks up each word there. In a program with a
-`Vec<str>` it looks up each word of the lists as well, which costs the same. Every list counts
-there with the most elements that it has had, even if it lost them, and with 8 words more.
+`len` and `is_empty` of a map make one request and `clear` makes one for each of its two lists.
+Its other methods are functions of the library as well. Each of them that takes a key makes one
+request to find it. In an empty map it counts nothing more. Otherwise the runtime counts the
+bytes of the key for its hash and once more for each comparison with an equally long key of the
+same hash, and eight bytes for each slot that it looks at. This hardly grows with the map if
+the index has its keys. A search first enters those that no search has entered yet and counts
+the same for them, so the first one in a clone pays for all keys. A growing index counts each
+old and new slot and those that it looks at for each key. Removing a key counts its hash and
+the slots up to the next free one. If it was not the last key, that one moves to its place,
+which takes it out of the index and enters it again, so its bytes count twice. Removing the
+only key drops the index and counts nothing more than the search. The hash has no secret seed,
+so a hostile program can choose keys whose searches take long. It pays for them with fuel.
+
+Building a text costs one unit for each part that is appended, and `clone` of a `str` nothing.
+The runtime also counts bytes, 256 of them as one unit: those that it copies for built texts
+and for a text that the entry function returns, those of each answer of the host, whether it
+has to copy them or not, those of a `str` answer once more because it checks them, and those
+that it searches for unused texts. A search counts 64 bytes for each region and the stack of
+the program with 128 bytes of registers once, and once more for each binary digit of the
+number of regions, because it looks up each word there. In a program with a `Vec<str>` or a
+`Map` it looks up each word of the lists as well, which costs the same. Every list counts
+there with the most elements that it has had, even if it lost them, the slots of its index and
+8 words more.
 `Report.fuel_left` and `Request.fuel_left` have both taken off. The generated code does not
 know the second part. So the runtime itself ends a run with the trap `fuel_exhausted` when
 both together exceed the fuel, at the next request or behind the last instruction. A
-certificate does not tell this trap, and like `--trace` it shows the fuel without the work
-of the runtime.
+certificate does not tell this trap, and like `--trace` it shows the fuel without the work of
+the runtime.
 
 `Image.fuel_for(code_bytes)` returns fuel that keeps every run within a budget of executed
 code bytes, without the work of the host. It is a conservative estimate and returns
@@ -480,15 +515,15 @@ or needs too much memory, the record ends with its call, and the certificate doe
 why. It also ends with a request if the runtime ends the run for lack of memory or fuel. If
 that happens behind the last instruction, the record leaves out the last answer, and a run
 without a request has none. So a record without an end says that the program made these
-requests, not how the run ended. A text appears there as the machine word. So the
-certificate vouches for the position and the length of a returned string, not for its bytes.
-Every byte of an answer that the program reads is a request to a further function, behind
-those of the host. Two more functions keep the words that pass from a function to its caller
-besides its result and return them, nine serve lists and three build texts. An `Option` or a
-struct as an argument needs none. The checker takes the answers to these requests as
-recorded. The command line records at most 4096 requests of all kinds. The replay takes far
-longer than the run itself, so choose a small `--fuel` for unknown programs. A replay whose
-calls nest too deeply is rejected. `run` does not call the checker.
+requests, not how the run ended. A text appears there as the machine word. So the certificate
+vouches for the position and the length of a returned string, not for its bytes. Every byte of
+an answer that the program reads is a request to a further function, behind those of the host.
+Two more functions keep the words that pass from a function to its caller besides its result
+and return them, nine serve lists, three build texts and one finds a key. An `Option` or a
+struct as an argument needs none. The checker takes the answers to these requests as recorded.
+The command line records at most 4096 requests of all kinds. The replay takes far longer than
+the run itself, so choose a small `--fuel` for unknown programs. A replay whose calls nest too
+deeply is rejected. `run` does not call the checker.
 
 ## What is not proven
 
@@ -530,20 +565,20 @@ calls nest too deeply is rejected. `run` does not call the checker.
   tracking needs no refusal: the runtime enters through small stubs that start with
   `endbr64` and jump to the proven code, which has no indirect branches.
 
-The order of evaluation is tested as well. Random programs contain operands that trap,
-assign variables, return or leave a loop, and [fixed cases](tests/order/cases.blood) let
-two operands compete. Others cover [texts](tests/texts/cases.blood),
-[numbers](tests/numbers/cases.blood), [options](tests/options/cases.blood),
-[errors](tests/errors/cases.blood), [literals](tests/literals/cases.blood),
-[lists](tests/lists/cases.blood), [lists of texts](tests/textlists/cases.blood), [failing
+The order of evaluation is tested as well. Random programs contain operands that trap, assign
+variables, return or leave a loop, and [fixed cases](tests/order/cases.blood) let two operands
+compete. Others cover [texts](tests/texts/cases.blood), [numbers](tests/numbers/cases.blood),
+[options](tests/options/cases.blood), [errors](tests/errors/cases.blood),
+[literals](tests/literals/cases.blood), [lists](tests/lists/cases.blood), [lists of
+texts](tests/textlists/cases.blood), [maps](tests/maps/cases.blood), [failing
 hosts](tests/hosts/cases.blood), [built texts](tests/builds/cases.blood),
 [structs](tests/structs/cases.blood), [enums](tests/enums/cases.blood), [values in
-patterns](tests/matches/cases.blood) and the [lines of traps](tests/places/cases.blood).
-All of them also call functions of a host file, which the official compiler compiles as a
-part of the program. A second official build traces these calls, and their order and
-arguments have to match the requests of the JIT. The JIT has matched the official compiler
-in all of them. For example, Blood reads a left operand `ctx[i]` after the right operand,
-which the lowering reproduces.
+patterns](tests/matches/cases.blood) and the [lines of traps](tests/places/cases.blood). All
+of them also call functions of a host file, which the official compiler compiles as a part of
+the program. A second official build traces these calls, and their order and arguments have to
+match the requests of the JIT. The JIT has matched the official compiler in all of them. For
+example, Blood reads a left operand `ctx[i]` after the right operand, which the lowering
+reproduces.
 
 ## Layout
 

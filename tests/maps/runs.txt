@@ -1,0 +1,88 @@
+fills 0
+fills 1
+fills 6
+fills 13
+removes 0 1
+removes 1 0
+removes 5 0
+removes 5 8
+removes 5 7
+removes 5 9
+empties 1 1
+empties 4 3
+empties 10 3
+empties 10 7
+gets 0
+gets 1
+gets 5
+get_fails 0
+get_fails 4
+get_fails 5
+catches 7
+catches 8
+looks_up 0
+looks_up 7
+looks_up 3
+asks 0
+asks 1
+asks 5
+compares 0
+compares 1
+compares 2
+compares 3
+assigns 0
+assigns 1
+assigns 2
+assigns 5
+assigns_in_loop 0
+assigns_in_loop 1
+assigns_in_loop 4
+assigns_in_loop 9
+walks 0
+walks 1
+walks 4
+leaves_loops 0
+leaves_loops 1
+leaves_loops 4
+leaves_loops 9
+passes 0
+passes 1
+passes 3
+passes_replaced 0
+passes_replaced 3
+in_order 0
+in_order 1
+in_order 3
+stops_in_arguments 0
+stops_in_arguments 1
+stops_in_arguments 2
+stops_in_arguments 3
+stops_in_arguments 4
+stops_in_arguments 5
+stops_in_arguments 6
+gives 0
+gives 1
+gives 2
+gives 3
+takes_any_key 0
+takes_any_key 1
+takes_any_key 2
+counts
+keeps_keys 0
+keeps_keys 1
+keeps_keys 9
+shows_key 0
+shows_key 2
+stops_at_lines 0
+stops_at_lines 1
+stops_at_lines 2
+stops_at_lines 3
+stops_at_lines 4
+stops_at_lines 5
+stops_at_lines 6
+stops_at_lines 7
+looks_up 2
+shows_type 3
+mixes 5
+mixes 6
+stops_at_lines 9

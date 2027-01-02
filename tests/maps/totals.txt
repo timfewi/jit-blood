@@ -1,0 +1,88 @@
+fills 0: 3 length, 2 new; 1 number; c1c995591f48a642
+fills 1: 1 find, 4 length, 2 new, 2 push, 2 read; 1 find, 3 join, 3 number; f376b8c2c51eaff6
+fills 6: 6 find, 9 length, 2 new, 12 push, 12 read; 6 find, 18 join, 13 number; 8884450333a28690
+fills 13: 13 find, 19 length, 2 new, 20 push, 20 read, 3 write; 13 find, 30 join, 24 number; 87c7eac377ea0970
+removes 0 1: 2 find, 5 length, 2 new; 2 find, 3 join, 2 kept, 5 number, 2 take; 7dc02fa62cc0076c
+removes 1 0: 3 find, 7 length, 2 new, 2 push, 1 read, 2 shrink; 3 find, 3 join, 2 kept, 6 number, 2 take; 2eab7cc6be8db51a
+removes 5 0: 7 find, 15 length, 2 new, 10 push, 11 read, 2 shrink, 2 write; 7 find, 15 join, 2 kept, 14 number, 2 take; e0a4c8f52ac5a32b
+removes 5 8: 7 find, 11 length, 2 new, 10 push, 9 read, 2 shrink; 7 find, 15 join, 2 kept, 14 number, 2 take; 128e35510ec66527
+removes 5 7: 7 find, 15 length, 2 new, 10 push, 11 read, 2 shrink, 2 write; 7 find, 15 join, 2 kept, 14 number, 2 take; 788698960276ed80
+removes 5 9: 7 find, 10 length, 2 new, 10 push, 10 read; 7 find, 18 join, 2 kept, 15 number, 2 take; 65be7aedec690fcf
+empties 1 1: 12 find, 28 length, 2 new, 4 push, 3 read, 2 shrink; 12 find, 7 join, 10 kept, 16 number, 10 take; 9c95b3f556e4eb05
+empties 4 3: 15 find, 37 length, 2 new, 10 push, 6 read, 8 shrink; 15 find, 16 join, 10 kept, 28 number, 10 take; 3d006adc322bcd26
+empties 10 3: 21 find, 55 length, 2 new, 22 push, 12 read, 20 shrink; 21 find, 34 join, 10 kept, 52 number, 10 take; 51ca9b480d5e456d
+empties 10 7: 21 find, 71 length, 2 new, 22 push, 20 read, 20 shrink, 8 write; 21 find, 34 join, 10 kept, 52 number, 10 take; 03205fe09dd9875a
+gets 0: 6 find, 7 length, 2 new, 8 push, 1 read; 6 find, 1 kept, 5 number, 1 take; 3c29cd178853f9a5
+gets 1: 6 find, 7 length, 2 new, 8 push, 1 read; 6 find, 1 kept, 5 number, 1 take; b4e027b56778735c
+gets 5: 6 find, 6 length, 2 new, 8 push; 6 find, 5 number; 5dbdb95eb0d6debb
+get_fails 0: 4 find, 5 length, 2 new, 6 push, 1 read; 4 find, 2 kept, 4 number, 1 take; 07086a92c5ed064c
+get_fails 4: 4 find, 5 length, 2 new, 6 push, 1 read; 4 find, 2 kept, 4 number, 1 take; caae253db3c7ea53
+get_fails 5: 4 find, 4 length, 2 new, 6 push; 4 find, 4 number; cbaea04e18813e8c
+catches 7: 4 find, 5 length, 2 new, 6 push, 1 read; 4 find, 1 kept, 5 number, 1 take; 7e7b9b56be4b4cbe
+catches 8: 4 find, 5 length, 2 new, 6 push; 4 find, 5 number; 26915d33fd404ea1
+looks_up 0: 8 find, 10 length, 2 new, 10 push, 2 read; 8 find, 1 join, 3 kept, 10 number, 3 take; 96a0cfb7a4ecada6
+looks_up 7: 8 find, 10 length, 2 new, 10 push, 2 read; 8 find, 1 join, 3 kept, 10 number, 3 take; 7acdb2ecceb58937
+looks_up 3: 8 find, 9 length, 2 new, 10 push, 1 read; 8 find, 1 join, 3 kept, 9 number, 3 take; f277837e0e008ec6
+asks 0: 4 find, 6 length, 2 new; 4 find, 9 join, 1 number; ef9fa4fb4fc768ec
+asks 1: 5 find, 7 length, 2 new, 2 push; 5 find, 9 join, 2 number; 95db31f24cee2e8a
+asks 5: 9 find, 11 length, 2 new, 10 push; 9 find, 9 join, 6 number; e824e6c29ba458c1
+compares 0: 32 find, 110 length, 12 new, 34 push, 70 read; 32 find, 10 join, 12 number; 087ced06764143bd
+compares 1: 26 find, 81 length, 12 new, 36 push, 46 read, 1 write; 26 find, 10 join, 13 number; 5864658b7a4d74ec
+compares 2: 22 find, 59 length, 12 new, 40 push, 31 read; 22 find, 10 join, 14 number; 68030f5089c4560f
+compares 3: 29 find, 78 length, 12 new, 42 push, 41 read, 2 shrink; 29 find, 10 join, 1 kept, 15 number, 1 take; 9ad9a126565ce5d2
+assigns 0: 3 find, 19 length, 6 move, 10 new, 8 push, 8 read; 3 find, 15 join, 7 number; 17bc3212ce3955d4
+assigns 1: 6 find, 22 length, 6 move, 10 new, 16 push, 16 read; 6 find, 24 join, 13 number; 73e823473a53a785
+assigns 2: 5 find, 21 length, 6 move, 10 new, 16 push, 16 read; 5 find, 21 join, 11 number; 50a4b15488a6eaa4
+assigns 5: 14 find, 30 length, 6 move, 10 new, 40 push, 40 read; 14 find, 48 join, 29 number; 6b0e76c073c0e6ca
+assigns_in_loop 0: 1 count, 3 length, 2 new; 1 number; 716da805c0fc6cce
+assigns_in_loop 1: 1 count, 1 find, 9 length, 2 move, 6 new, 4 push, 4 read, 1 release, 2 shrink; 1 find, 3 join, 3 number; e8459286ba86642d
+assigns_in_loop 4: 1 count, 5 find, 33 length, 8 move, 18 new, 34 push, 35 read, 4 release, 10 shrink, 2 write; 5 find, 9 join, 1 kept, 9 number, 1 take; 0cba3b5e98f379bf
+assigns_in_loop 9: 1 count, 12 find, 75 length, 18 move, 38 new, 138 push, 141 read, 9 release, 24 shrink, 6 write; 12 find, 18 join, 3 kept, 19 number, 3 take; 22f449a7e7a7a2a8
+walks 0: 14 length, 6 new; 3 join, 2 number; e028d8a5bb35b5a6
+walks 1: 4 find, 18 length, 6 new, 19 push, 42 read; 4 find, 25 join, 5 number; e46f1847f088869b
+walks 4: 16 find, 34 length, 6 new, 60 push, 132 read, 4 write; 16 find, 74 join, 14 number; b22afdcf5fa5bcf4
+leaves_loops 0: 6 find, 8 length, 2 new, 12 push, 2 read; 6 find, 1 join, 7 number; e2fcc3fc7b1ea799
+leaves_loops 1: 7 find, 17 length, 2 new, 14 push, 49 read; 7 find, 21 join, 14 number; c533f0fa73467931
+leaves_loops 4: 6 find, 11 length, 2 new, 12 push, 21 read; 6 find, 1 join, 7 number; 86a00e429f0df33a
+leaves_loops 9: 7 find, 17 length, 2 new, 14 push, 49 read; 7 find, 21 join, 14 number; c533f0fa73467931
+passes 0: 1 count, 3 length, 2 new; 1 number; 716da805c0fc6cce
+passes 1: 1 count, 6 find, 11 length, 2 new, 4 push, 5 read, 1 release, 1 write; 6 find, 6 join, 1 kept, 4 number, 1 take; 42a7ab03456649a9
+passes 3: 1 count, 18 find, 31 length, 2 new, 8 push, 13 read, 3 release, 5 write; 18 find, 12 join, 5 kept, 8 number, 5 take; e65fb331b08026b3
+passes_replaced 0: 3 find, 7 length, 2 move, 4 new, 6 push, 2 read; 3 find, 3 join, 4 number; be429e4dac0588d3
+passes_replaced 3: 6 find, 10 length, 2 move, 4 new, 12 push, 8 read; 6 find, 12 join, 10 number; d35cc185549b55f0
+in_order 0: 2 new; 1 call, 1 number; b859975400e7f801
+in_order 1: 10 find, 18 length, 2 new, 14 push, 13 read, 2 shrink; 2 call, 10 find, 18 join, 1 kept, 8 number, 1 take; 6bb48ef6416a649c
+in_order 3: 10 find, 18 length, 2 new, 14 push, 13 read, 2 shrink; 2 call, 10 find, 18 join, 1 kept, 8 number, 1 take; 3f5aaa1d063d3a8b
+stops_in_arguments 0: 3 find, 3 length, 4 new, 8 push; 3 find, 3 number; b6f37f695cb95883
+stops_in_arguments 1: 3 find, 4 length, 4 new, 8 push; 3 find, 3 number; 906084475b71c851
+stops_in_arguments 2: 3 find, 4 length, 4 new, 8 push; 3 find, 3 number; c5fa7272125674cb
+stops_in_arguments 3: 3 find, 4 length, 4 new, 8 push; 3 find, 3 number; c5fa7272125674cb
+stops_in_arguments 4: 4 find, 7 length, 4 new, 8 push, 1 read; 4 find, 1 kept, 3 number, 1 take; 943735e5c89e38e2
+stops_in_arguments 5: 4 find, 4 length, 4 new, 8 push; 4 find, 3 number; 0a0a88eba9d5609f
+stops_in_arguments 6: 4 find, 6 length, 4 new, 8 push, 2 read; 4 find, 1 kept, 3 number, 1 take; 7fa3a439cae2e0d8
+gives 0: 4 find, 10 length, 4 new, 8 push, 8 read; 4 find, 14 join, 3 kept, 7 number, 2 take; 79117c3e5c62b54a
+gives 1: 6 find, 12 length, 4 new, 12 push, 12 read; 6 find, 20 join, 3 kept, 11 number, 2 take; 74fefba3bc5e21f3
+gives 2: 7 find, 15 length, 6 new, 22 push, 24 read; 7 find, 26 join, 2 kept, 15 number, 1 take; 3a95d1954af7cf30
+gives 3: 3 find, 3 length, 2 new, 6 push; 3 find, 3 number; 25d743b1472363a4
+takes_any_key 0: 12 find, 19 length, 2 new, 14 push, 17 read, 1 write; 1 call, 12 find, 26 join, 3 kept, 14 number, 3 take; a7c5dbc6131f5a24
+takes_any_key 1: 12 find, 18 length, 2 new, 16 push, 19 read; 1 call, 12 find, 29 join, 3 kept, 15 number, 3 take; 8f619a9b022dd646
+takes_any_key 2: 12 find, 19 length, 2 new, 14 push, 17 read, 1 write; 1 call, 12 find, 26 join, 3 kept, 14 number, 3 take; 6a4cbeff9d14dedb
+counts: 52 find, 95 length, 2 new, 12 push, 32 read, 20 write; 52 find, 18 join, 20 kept, 59 number, 20 take; bcf1f916767da5cf
+keeps_keys 0: 3 length, 2 new; 1 number; c1c995591f48a642
+keeps_keys 1: 1 find, 4 length, 2 new, 2 push, 2 read; 1 find, 4 join, 2 number; d014f1df26f17519
+keeps_keys 9: 9 find, 15 length, 2 new, 12 push, 12 read, 3 write; 9 find, 39 join, 19 number; 1d9e1cfaa9ca394b
+shows_key 0: 2 length, 2 new; 2 join, 2 number; 0c20e675a8b2bd4d
+shows_key 2: 2 find, 4 length, 2 new, 4 push, 1 read; 2 find, 2 join, 4 number; a82225ed778db1e2
+stops_at_lines 0: 3 find, 4 length, 4 new, 8 push; 3 find, 3 number; 2b81df4ade1ba066
+stops_at_lines 1: 3 find, 4 length, 4 new, 8 push; 3 find, 3 number; 2b81df4ade1ba066
+stops_at_lines 2: 3 find, 4 length, 4 new, 8 push; 3 find, 3 number; bfac8837f6224958
+stops_at_lines 3: 3 find, 4 length, 4 new, 8 push; 3 find, 3 number; 2b81df4ade1ba066
+stops_at_lines 4: 3 find, 5 length, 5 new, 11 push, 3 read; 3 find, 3 number; 0dfa53c37f20f269
+stops_at_lines 5: 3 find, 4 length, 4 new, 8 push; 3 find, 3 number; 2b81df4ade1ba066
+stops_at_lines 6: 3 find, 5 length, 5 new, 11 push, 4 read; 3 find, 3 number; 1395a37b990b5a7a
+stops_at_lines 7: 3 find, 5 length, 5 new, 11 push, 4 read; 3 find, 3 number; 4e64d7bfa87f4462
+looks_up 2: 8 find, 9 length, 2 new, 10 push, 1 read; 8 find, 2 join, 3 kept, 9 number, 3 take; b3b40f61f7af8b2e
+shows_type 3: 3 find, 4 length, 2 new, 6 push; 3 find, 4 number; 7f280179bdc08b2f
+mixes 5: 4 find, 13 length, 2 move, 6 new, 14 push, 18 read; 4 find, 28 join, 4 kept, 14 number, 4 take; e88d176dd25d3a4b
+mixes 6: 5 find, 12 length, 4 new, 10 push, 10 read; 5 find, 25 join, 3 kept, 14 number, 3 take; eb5f80fb9120ac80
+stops_at_lines 9: 3 find, 5 length, 5 new, 11 push, 3 read; 3 find, 3 number; 3279bc710e5cf997

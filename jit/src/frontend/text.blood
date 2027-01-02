@@ -197,6 +197,60 @@ pub const LIBRARY: str = """
         for x in v { copy.push(x.clone()) }
         copy
     }
+    fn map_new() -> Vec<str> {
+        let keys: Vec<str> = []
+        let values: Vec<u64> = []
+        keys
+    }
+    fn map_insert(mut keys: Vec<str>, mut values: Vec<u64>, key: str, value: u64) {
+        let i = index_of(keys, key)
+        if i < keys.len() {
+            values[i] = value
+        } else {
+            keys.push(key.clone())
+            values.push(value)
+        }
+    }
+    fn map_get(keys: Vec<str>, values: Vec<u64>, key: str) -> u64 fails { std.NotFound } {
+        let i = index_of(keys, key)
+        if i >= keys.len() { fail std.NotFound {} }
+        values[i]
+    }
+    fn map_lookup(keys: Vec<str>, values: Vec<u64>, key: str) -> Option<u64> {
+        let i = index_of(keys, key)
+        if i >= keys.len() { return .None }
+        .Some(values[i])
+    }
+    fn map_contains(keys: Vec<str>, values: Vec<u64>, key: str) -> bool { index_of(keys, key) < keys.len() }
+    fn map_remove(mut keys: Vec<str>, mut values: Vec<u64>, key: str) -> Option<u64> {
+        let i = index_of(keys, key)
+        let n = keys.len()
+        if i >= n { return .None }
+        let value = values[i]
+        if i < n - 1 {
+            keys[i] = keys[n - 1].clone()
+            values[i] = values[n - 1]
+        }
+        keys.truncate(n - 1)
+        values.truncate(n - 1)
+        .Some(value)
+    }
+    fn map_clone(keys: Vec<str>, values: Vec<u64>) -> Vec<str> {
+        let names: Vec<str> = []
+        let numbers: Vec<u64> = []
+        for key in keys { names.push(key.clone()) }
+        for value in values { numbers.push(value) }
+        names
+    }
+    fn map_eq(keys: Vec<str>, values: Vec<u64>, others: Vec<str>, numbers: Vec<u64>) -> bool {
+        if keys.len() != others.len() { return false }
+        for i in 0..keys.len() {
+            let j = index_of(others, keys[i])
+            if j >= others.len() { return false }
+            if values[i] != numbers[j] { return false }
+        }
+        true
+    }
     fn text_join(v: Vec<str>, between: str) -> str {
         let whole = ""
         let is_first = true

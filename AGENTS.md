@@ -18,11 +18,11 @@ proven and what is not. The planned use is running code that a language model wr
   checks that the JIT refuses the programs in `tests/refused`, which official Blood refuses.
 - `tests/order` holds fixed cases for the order of evaluation, `tests/texts` those for texts,
   `tests/numbers` those for arithmetic and control flow, `tests/options`, `tests/errors`,
-  `tests/literals` and `tests/lists` those for these values, `tests/textlists` those for
-  lists of texts, `tests/hosts` those for host and entry functions that can fail,
-  `tests/builds` those for programs that build texts, `tests/structs` those for structs and
-  `mut` parameters, `tests/enums` those for enums, `tests/matches` those for `match` with
-  numbers, `bool` and strings, and `tests/places` those for the lines of traps.
+  `tests/literals` and `tests/lists` those for these values, `tests/textlists` those for lists
+  of texts, `tests/maps` those for maps, `tests/hosts` those for host and entry functions that
+  can fail, `tests/builds` those for programs that build texts, `tests/structs` those for
+  structs and `mut` parameters, `tests/enums` those for enums, `tests/matches` those for
+  `match` with numbers, `bool` and strings, and `tests/places` those for the lines of traps.
 - `proof/BloodJit/CrossCheck.lean` compares the machine model with definitions copied from
   the Rattle repository. Their license is in `licenses`.
 

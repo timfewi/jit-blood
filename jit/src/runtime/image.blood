@@ -130,7 +130,7 @@ priv fn build_image(m: Module, index: u64) -> Image fails { Unsupported } {
         if ty.is_text() { texts += 1 }
     }
     if texts > 1 { fail Unsupported { reason: "an entry function takes at most one `[u8]` or `str`" } }
-    if has_inner([m.results[index]]) || has_inner(m.parameters[index]) { fail Unsupported { reason: "an entry function cannot take or return an `Option`, a `Vec`, a struct or an enum" } }
+    if has_inner([m.results[index]]) || has_inner(m.parameters[index]) { fail Unsupported { reason: "an entry function cannot take or return an `Option`, a `Vec`, a `Map`, a struct or an enum" } }
     if index < m.changes.len() && !m.changes[index].is_empty() { fail Unsupported { reason: "an entry function cannot have `mut` parameters" } }
     if !m.has_signatures() { fail Unsupported { reason: "the program and its host functions disagree" } }
     let Assembly { bytes, places, returns, .. } = translate(m.program, index)?
