@@ -71,7 +71,12 @@ priv fn compile(path: str, hosts: Vec<jit_blood.HostFunction>) -> jit_blood.Modu
 }
 
 /// A function of the host stopped with a trap or for lack of memory, which also ends the program.
-priv struct HostStopped { name: str, outcome: jit_blood.Outcome }
+priv struct HostStopped { name: str, outcome: jit_blood.Outcome, place: str = "" }
+
+/// Where the program in `file` stopped, for the line with the trap.
+priv fn shown_place(file: str, report: jit_blood.Report) -> str {
+    if report.position() is .Some(at) { " at $file:${at.line}:${at.column}" } else { "" }
+}
 
 /// Runs one function of the host file in fresh memory. All of them share `fuel`, which the
 /// first call sets from the size of their code. Each call costs fuel for compiling and
@@ -109,7 +114,7 @@ priv fn answer(host: jit_blood.Module, name: str, request: jit_blood.Request, op
                 _ => .Number(value)
             }
             .Failed(error) => .Failed(error, report.fields().to_vec())
-            stopped => fail HostStopped { name: name.clone(), outcome: stopped }
+            stopped => fail HostStopped { name: name.clone(), outcome: stopped, place: shown_place(options.host ?? "", report) }
         }
     } catch {
         std.os.Errno { .. } => fail Unfinished { reason: "the system refused executable memory for `$name`" }
@@ -150,6 +155,7 @@ priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_b
     let left: u64 = fuel
     let report: Option<jit_blood.Report> = .None
     let full = MEMORY_FULL.clone()
+    let place = ""
     let outcome = try {
         let finished = loaded.run_with(options.arguments, context.view_of(), fuel) { request =>
             requests += 1
@@ -160,11 +166,13 @@ priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_b
             value
         }?
         left = finished.fuel_left
+        place = shown_place(options.file, finished)
         let ending = finished.outcome
         report = .Some(finished)
         ending
     } catch {
-        HostStopped { name, outcome } => {
+        HostStopped { name, outcome, place: found } => {
+            place = found.clone()
             full = "cannot run `$name`: $MEMORY_FULL"
             outcome
         }
@@ -191,7 +199,7 @@ priv fn execute(options: Options) -> u8 needs { std.sys.Fs, std.sys.Stdio, jit_b
             FAILED
         }
         .Trapped(trap) => {
-            print_error("trap: ${trap.name()}\n")?
+            print_error("trap: ${trap.name()}$place\n")?
             TRAPPED
         }
         .OutOfMemory => fail Unfinished { reason: full }

@@ -55,6 +55,11 @@ function of the host cannot run, its answers are too large or the program needs 
 memory for its lists or texts, or if the output cannot be written. A signal of the system,
 for example at a limit on file sizes, ends it like any other program.
 
+The message of a trap names the place where the expression starts, for example
+`trap: bounds_check at notes.blood:7:16`, with the line and then the column in bytes. The
+line is the one that compiled Blood programs report. For a trap inside of a function of
+`std` it is the line of the call, where Blood names a file of `std`.
+
 The [library](jit) is a package of its own. From Blood, compile once and run many times:
 
 ```blood
@@ -68,7 +73,11 @@ let report = loaded.run([7], context, fuel)?
 `.OutOfMemory` if the lists or the built texts of the run need more than 64 MiB or one of
 these texts or an answer of the host finds no free addresses, or `.Failed(error)` with the
 position of the error in `Image.error_types`. `report.text()` has the bytes of a `[u8]` or
-`str` result and `report.fields()` the fields of the error.
+`str` result and `report.fields()` the fields of the error. After a trap or
+`.OutOfMemory`, `report.position()` is `.Some` with the line and column where the expression
+starts, both counted from 1. It is `.None` if only the end of the program showed that there
+is not enough fuel for the text that it returns or for what the runtime did with texts before,
+or that the text is longer than `loaded.limit_result(bytes)` allows.
 
 A program can also call functions that only its host has. `lower_with` gets their names and
 types, and `run_with` a closure that answers each call:
@@ -289,7 +298,11 @@ refuses, so write `v.clone()`. A function returns the list of a variable only wi
 nothing can change it.
 
 Blood reads `v[i]` in front of an arithmetic operator or a comparison first but checks its
-bounds after computing the other operand. In front of `&&` and `||` it checks them at once.
+bounds after computing the other operand. If that is an element as well, Blood computes its
+index and then checks the left element before the right one. In `v[a] + v[w[b]]` the check of
+`w[b]` waits with them if `w` holds `u64`, but belongs to the index if `w` holds `u8`. In
+`v[w[a]] = x` it belongs to the index in both cases. In front of `&&` and `||` Blood checks the
+bounds at once.
 The JIT does the same, but refuses the few cases where it would have to keep more: an operand
 that changes a list behind `v[i]`, as in `v[0] + grow(mut v)`, an operand that has to be
 computed behind an element whose index is itself an element of a `Vec<u64>`, as in
@@ -416,7 +429,7 @@ execution from the first byte
 A host call is no call out of the generated code. The program stores its state and leaves
 through the same `ret`. The host reads the function and the arguments, writes its answer
 into the control block and enters the code again. A program starts at the first byte, but
-every answer enters at byte 321, `resumePos` in
+every answer enters at byte 419, `resumePos` in
 [Compile.lean](proof/BloodJit/Compile.lean). Both entries take the address of the control
 block in `rdi`. The theorem holds for every list of answers: after any number of them the
 code reports the next request or the end that the interpreter reports for the same
@@ -485,6 +498,11 @@ calls nest too deeply is rejected. `run` does not call the checker.
   The carry and zero flags of these instructions, `cmp` and `test` and the conditions agree
   wherever our model defines them. All other instructions, decoding, memory accesses and
   jumps are not compared.
+- **Places of traps.** Every branch to a trap leaves its number and the frame pointer in the
+  control block. The theorem says nothing about these two words, and the table from the
+  numbers to the source comes from the front end. The comparison checks the line of every
+  trap against official Blood. For one inside of `std` it only checks that the JIT names some
+  line. Unit tests check columns.
 - **Host side.** Mapping memory, filling the control block, the indirect call and the loop
   that answers requests are tested. Fresh mappings keep code, stack and context apart. The
   model has no signals: a handler that interrupts the code writes below the stack pointer,
@@ -505,8 +523,8 @@ operands compete. Others cover [texts](tests/texts/cases.blood),
 [errors](tests/errors/cases.blood), [literals](tests/literals/cases.blood),
 [lists](tests/lists/cases.blood), [failing hosts](tests/hosts/cases.blood), [built
 texts](tests/builds/cases.blood), [structs](tests/structs/cases.blood),
-[enums](tests/enums/cases.blood) and [values in patterns](tests/matches/cases.blood). All of
-them also call functions of a host file, which the official compiler compiles as a part of
+[enums](tests/enums/cases.blood), [values in patterns](tests/matches/cases.blood) and the
+[lines of traps](tests/places/cases.blood). All of them also call functions of a host file, which the official compiler compiles as a part of
 the program. A second official build traces these calls, and their order and arguments have
 to match the requests of the JIT. The JIT has matched the official compiler in all of them.
 For example, Blood reads a left operand `ctx[i]` after the right operand, which the lowering

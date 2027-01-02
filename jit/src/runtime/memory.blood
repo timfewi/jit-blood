@@ -149,6 +149,9 @@ pub linear struct Loaded {
     priv raises: Vec<u64>
     priv hosts: Vec<HostFunction>
     priv host_raises: Vec<Vec<u64>>
+    priv places: Vec<u32>
+    priv returns: Vec<Return>
+    priv lines: Vec<u32>
     priv arity: u64
     priv depth: u64
     priv code: u64
@@ -174,10 +177,17 @@ const NO_MEMORY: Halted = Halted { outcome: .OutOfMemory }
 /// `word` is what the machine code returned and `code_fuel` the fuel that it had left. The
 /// runtime takes the fuel for its own work with texts off that. If the run `is_stopped`, the
 /// machine code still waits for the answer to its last request.
-pub struct Report { pub outcome: Outcome, pub fuel_left: u64, priv text: std.bytes.Bytes, priv word: u64, priv code_fuel: u64, priv is_stopped: bool = false, priv fields: Vec<u64> = [] }
+pub struct Report { pub outcome: Outcome, pub fuel_left: u64, priv text: std.bytes.Bytes, priv word: u64, priv code_fuel: u64, priv is_stopped: bool = false, priv fields: Vec<u64> = [], priv position: Option<Position> = .None }
 
 /// The fields of the error that the function failed with, a `bool` as 0 or 1.
 pub fn Report.fields(report: Report) -> [u64] { report.fields.view_of() }
+
+/// Where the expression starts that ended the run with a trap or needed too much memory. A
+/// function of the library stands for its call in the source. There is none in any other case
+/// and if only the end of the program showed that there is not enough fuel for the text that it
+/// returns or for what the runtime did with texts before, or that the text is longer than
+/// `Loaded.limit_result` allows.
+pub fn Report.position(report: Report) -> Option<Position> { report.position }
 
 /// The result of an entry function that returns a `[u8]` or `str`. It is empty in every other case.
 pub fn Report.text(report: Report) -> [u8] { report.text.view_of() }
@@ -278,6 +288,9 @@ pub fn load(image: Image, depth: u64, stack_limit: u64) -> Loaded needs { Memory
         raises: image.raises.clone()
         hosts: image.hosts.clone()
         host_raises: image.host_raises.clone()
+        places: image.places.clone()
+        returns: image.returns.clone()
+        lines: image.lines.clone()
         arity: image.arity
         depth
         code
@@ -389,7 +402,7 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
         if !records { loaded.is_truncated = true }
         if records { loaded.exchanges.push(Exchange { function, arguments: words.clone(), fuel_left: block.read_at(9), answer: .None }) }
         loaded.charge(0) catch {
-            Halted { outcome } => return loaded.stopped(outcome)
+            Halted { outcome } => return loaded.refused(outcome)
         }
         let word = if function == loaded.hosts.len() {
             loaded.region_text(words[0], 1)[0].to_u64()
@@ -401,7 +414,7 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
         } else if function > loaded.hosts.len() {
             let request = function - loaded.hosts.len()
             (if request >= TEXT_JOIN { loaded.extend_text(request, words, context)? } else { loaded.serve_list(request, words)? }) catch {
-                Halted { outcome } => return loaded.stopped(outcome)
+                Halted { outcome } => return loaded.refused(outcome)
             }
         } else {
             let texts: Vec<[u8]> = []
@@ -410,7 +423,7 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
             }
             let value = answer(Request { function, arguments: move words, fuel_left: loaded.fuel_left(), code_fuel: block.read_at(9), texts: move texts, affordable: loaded.affordable(loaded.hosts[function].result) })?
             loaded.accept(function, move value) catch {
-                Halted { outcome } => return loaded.stopped(outcome)
+                Halted { outcome } => return loaded.refused(outcome)
                 BadAnswer { reason } => fail BadAnswer { reason }
             }
         }
@@ -428,7 +441,7 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
     let code_fuel = block.read_at(9)
     let fuel_left = loaded.fuel_left()
     let text = std.bytes.Bytes.new()
-    if trapped is .Some(trap) { return Report { outcome: .Trapped(trap), fuel_left, text: move text, word: 0, code_fuel } }
+    if trapped is .Some(trap) { return Report { outcome: .Trapped(trap), fuel_left, text: move text, word: 0, code_fuel, position: loaded.position_at(loaded.places.get_cloned(block.read_at(13)) ?? 0) } }
     assert status == 0
     let word = block.read_at(12)
     for i in 0..loaded.raises.len() {
@@ -450,6 +463,48 @@ pub fn Loaded.run_with(mut loaded: Loaded, arguments: [u64], context: [u8], fuel
 priv fn Loaded.stopped(loaded: Loaded, outcome: Outcome) -> Report needs { std.Unsafe } {
     let code_fuel = std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(9)
     Report { outcome, fuel_left: loaded.fuel_left(), text: std.bytes.Bytes.new(), word: 0, code_fuel, is_stopped: true }
+}
+
+/// The report of a run that ends at the request which the program waits for.
+priv fn Loaded.refused(loaded: Loaded, outcome: Outcome) -> Report needs { std.Unsafe } {
+    let report = loaded.stopped(outcome)
+    let back = loaded.stack_word(std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(13)) ?? 0
+    report.position = if loaded.call_at(back) is .Some(place) { loaded.position_at(place) } else { .None }
+    report
+}
+
+/// The word at an address of the stack, without the page below it that nothing can read.
+priv fn Loaded.stack_word(loaded: Loaded, address: u64) -> Option<u64> needs { std.Unsafe } {
+    if address % 8 != 0 || address < loaded.stack + PAGE || address > loaded.block - 8 { return .None }
+    .Some(std.ffi.MutPtr.from_raw<u64>(address).read())
+}
+
+/// The place of the call that returns to this address.
+priv fn Loaded.call_at(loaded: Loaded, address: u64) -> Option<u32> {
+    if address < loaded.code { return .None }
+    let low: u64 = 0
+    let high = loaded.returns.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        if loaded.returns[middle].at < address - loaded.code { low = middle + 1 } else { high = middle }
+    }
+    if low < loaded.returns.len() && loaded.returns[low].at == address - loaded.code { .Some(loaded.returns[low].place) } else { .None }
+}
+
+/// The position of a place in the function that ran last. Code without a place belongs to the
+/// next caller that has one. Frames of callers have higher addresses.
+priv fn Loaded.position_at(loaded: Loaded, place: u32) -> Option<Position> needs { std.Unsafe } {
+    let found = place
+    let frame = std.ffi.MutPtr.from_raw<u64>(loaded.block).read_at(14)
+    while found == 0 {
+        let .Some(older) = loaded.stack_word(frame) else { return .None }
+        let .Some(back) = loaded.stack_word(frame + 8) else { return .None }
+        let .Some(call) = loaded.call_at(back) else { return .None }
+        if older <= frame { return .None }
+        found = call
+        frame = older
+    }
+    position_in(loaded.lines, found)
 }
 
 /// The same for a run that the runtime ends behind the last request. The checker accepts a
@@ -705,6 +760,24 @@ priv fn Loaded.mark_region(loaded: Loaded, word: u64, mut used: Vec<bool>) {
     if address < ANSWERS || address >= TEXTS { return }
     let i = loaded.region_at(address)
     if i < used.len() { used[i] = true }
+}
+
+test "only words of the stack tell where a run ended" {
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower("fn main() -> u64 { 1 }")?.image("main")?, 5, 1_048_576)?
+            defer release(move loaded)?
+            let first = loaded.stack + PAGE
+            assert loaded.stack_word(first) == .Some(0) && loaded.stack_word(loaded.block - 8) is .Some(_)
+            for address in [0u64, loaded.stack, first - 8, first + 4, loaded.block, std.u64.MAX - 7] { assert loaded.stack_word(address) is .None }
+            let block = std.ffi.MutPtr.from_raw<u64>(loaded.block)
+            for address in [0u64, loaded.stack, first - 8, first, loaded.block - 8, loaded.block] {
+                block.write_at(13, address)
+                block.write_at(14, address)
+                assert loaded.position_at(0) is .None && loaded.refused(.OutOfMemory).position is .None
+            }
+        }
+    }
 }
 
 test "a search keeps the texts of both ends of the stack and of the registers" {

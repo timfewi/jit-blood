@@ -35,6 +35,107 @@ test "arithmetic follows operator precedence" {
     }
 }
 
+/// The outcome and the place of a run as text.
+priv fn shown(report: Report) -> str {
+    let how = match report.outcome {
+        .Trapped(trap) => trap.name()
+        .OutOfMemory => "memory"
+        .Failed(_) => "failure"
+        .Returned(_) => "result"
+    }
+    if report.position() is .Some(at) { "$how ${at.line}:${at.column}" } else { how }
+}
+
+test "a trap names the start of its expression" {
+    let wrong: Vec<str> = []
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            for (body, n, expected) in [
+                ("n + 1 - 5", 2u64, "integer_overflow 3:1"), ("1 + n * (n - 9)", 2, "integer_overflow 3:9"), ("1 +\n  n * 4 +\n  (n -\n 9)", 2, "integer_overflow 5:3")
+                ("2 * (\n  n - 9)", 2, "integer_overflow 3:5"), ("((n - 9) * 2)", 2, "integer_overflow 3:2"), ("7 / n", 0, "division_by_zero 3:1"), ("(1 + 7) % n", 0, "division_by_zero 3:1"), ("let é = 1\né", 0, "refused"), ("let t = \"é\"; t.len() - 9 + n", 0, "integer_overflow 3:15")
+                ("1 << n", 64, "shift_out_of_bounds 3:1"), ("let a: u8 = 7; (a >> n.to_u8()).to_u64()", 8, "shift_out_of_bounds 3:16"), ("let a: u8 = 250; 1 + (a + n.to_u8()).to_u64()", 8, "integer_overflow 3:22")
+                ("1 + d[n].to_u64()", 3, "bounds_check 3:5"), ("let c = d; 1 + c[n].to_u64()", 3, "bounds_check 3:16"), ("d[n + 1 ..].len()", 3, "bounds_check 3:1"), ("let c = d; (c[n] * (d[0] + 255)).to_u64()", 1, "integer_overflow 3:20")
+                ("let v = [n, 2]; 1 + v[n]", 2, "refused"), ("let v: Vec<u64> = [n, 2]; 1 + v[n]", 2, "bounds_check 3:31"), ("let v: Vec<u64> = [n, 2]; 1; v[n] = 4; 1", 2, "refused")
+                ("let v: Vec<u64> = [n, 2]\n  v[n] = 4\n1", 2, "bounds_check 4:3"), ("let x = n; x -= 3; x", 2, "integer_overflow 3:12"), ("let x: u64 =\n (if n > 5 { 1 } else { 9 }) -\n 3\nx", 6, "integer_overflow 4:2")
+                ("while n > 3 { }\n1", 4, "fuel_exhausted 3:1"), ("let i = n\nfor _ in 0..3 {\n  loop { i += 1; if i == 0 { break } }\n}\n1", 4, "fuel_exhausted 5:3"), ("main(d, n + 1)", 2, "call_depth_exceeded 3:1")
+                ("let s = \"$$n\"\n s.push_byte((n + 100).to_u8())\ns.len()", 40, "requires_violation 4:2"), ("let s = \"a$${n}b$${n - 3}\"; s.len()", 2, "integer_overflow 3:18")
+                ("std.bytes.read_u32_le(d, n) ?? 1", 9, "refused"), ("let v: Vec<u64> = []\nloop {\n  v.push(1); if v.len() == 0 { break } }\n1", 1, "memory 5:3"), ("half(d, n)", 1, "integer_overflow 1:82")
+                ("1 +\n half(d, 2)", 1, "fuel_exhausted 1:46"), ("n", 1, "result"), ("if n is 1 { 2 } else { 3 }", 1, "refused"), ("match n { 1 => 5 - 7 * n, _ => 2 }", 1, "integer_overflow 3:16")
+            ] {
+                let source = "fn half(d: [u8], n: u64) -> u64 { if n > 1 { std.bytes.count_byte(d, 7) } else { n - 2 } }\nfn main(d: [u8], n: u64) -> u64 {\n$body }"
+                let fuel: u64 = if body.contains("half(d, 2)") { 2 } else { FUEL * 100 }
+                let found = if refusal(source) == "accepted" { shown(report(source, [n], [1, 2, 3], fuel, 50)?) } else { "refused" }
+                if found != expected { wrong.push("$body: $found instead of $expected") }
+            }
+        }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "a run that the runtime ends names the call in the source" {
+    let ask = HostFunction { name: "ask", parameters: [.U64], result: .Bytes }
+    let source = "fn f(n: u64) -> u64 {\n  1 + ask(n).len()\n}\nfn main(n: u64) -> [u8] {\n  let k = f(n)\n  let t = ask(k)\n  t[if n == 9 { 11 } else { 0 }..]\n}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower_with(source, [ask])?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            for (n, fuel, expected) in [
+                (1u64, 100u64, "result"), (300_000, 100, "fuel_exhausted 2:7"), (2, 2, "fuel_exhausted 6:11"), (2, 1, "fuel_exhausted 2:7"), (2, 0, "fuel_exhausted 5:11"), (9, 100, "bounds_check 7:3"), (1, 100, "result")
+            ] {
+                let end = loaded.run_with([n], [], fuel) { request => .Text([7u8 for _ in 0..request.arguments[0]]) }?
+                assert shown(end) == expected
+            }
+            loaded.limit_result(1)
+            let end = loaded.run_with([2], [], 100) { request => .Text([7u8 for _ in 0..request.arguments[0]]) }?
+            assert shown(end) == "fuel_exhausted"
+        }
+    }
+}
+
+test "fuel that only lacks behind the program belongs to no place" {
+    let ask = HostFunction { name: "ask", parameters: [], result: .Bytes }
+    let source = "fn main(n: u64) -> u64 {\n  let t = ask()\n  let k = t.len()\n  for i in 0..n { k += i }\n  k / (n - 1)\n}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } {
+            let loaded = load(lower_with(source, [ask])?.image("main")?, 5, STACK_LIMIT)?
+            defer release(move loaded)?
+            let used = 100 - loaded.run_with([5], [], 100) { _ => .Text([7u8 for _ in 0..256]) }?.fuel_left
+            let enough = loaded.run_with([5], [], used) { _ => .Text([7u8 for _ in 0..256]) }?
+            assert shown(enough) == "result" && enough.fuel_left == 0
+            let late = loaded.run_with([5], [], used - 1) { _ => .Text([7u8 for _ in 0..256]) }?
+            assert shown(late) == "fuel_exhausted"
+            let early = loaded.run_with([5], [], used - 2) { _ => .Text([7u8 for _ in 0..256]) }?
+            assert shown(early) == "fuel_exhausted 4:3"
+        }
+    }
+}
+
+/// How the program ends with more and more fuel below `most`, without repetitions in a row.
+priv fn endings(source: str, arguments: [u64], most: u64) -> str needs { Memory, Code, std.Unsafe } fails { SourceError, std.os.Errno, UnknownEntry, Unsupported, BadArguments } {
+    let found: Vec<str> = []
+    let loaded = load(lower(source)?.image("main")?, 5, STACK_LIMIT)?
+    defer release(move loaded)?
+    for fuel in 0..most {
+        let end = shown(loaded.run(arguments, "", fuel)?)
+        if found.is_empty() || found[found.len() - 1] != end { found.push(move end) }
+    }
+    std.text.join(found, ", ")
+}
+
+test "a result belongs to the last expression" {
+    let source = "struct Bad { }\nfn give(n: u64) -> u64 fails { Bad } {\n  if n == 0 { fail Bad { } }\n  n + 1\n}\nfn main(n: u64) -> u64 {\n  let k: u64 = 0\n  for i in 0..1 {\n    k += give(n) ?? 0\n  }\n  k\n}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } { assert endings(source, [5], 40)? == "fuel_exhausted 8:3, fuel_exhausted 9:10, fuel_exhausted 4:3, fuel_exhausted 9:10, fuel_exhausted 8:3, result" }
+    }
+}
+
+test "a call behind a comparison of lists keeps its place in a group" {
+    let source = "struct Bad { }\nfn give(n: u64) -> Vec<u64> fails { Bad } {\n  if n == 0 { fail Bad { } }\n  [n]\n}\nfn same(n: u64) -> bool fails { Bad } {\n  let v: Vec<u64> = [n]\n  (\n    v ==\n      give(n)?\n  )\n}\nfn main(n: u64) -> u64 {\n  if same(n) ?? false { 1 } else { 2 }\n}"
+    provide { std.Unsafe } {
+        provide { Memory, Code } { assert endings(source, [5], 60)? == "fuel_exhausted 14:6, fuel_exhausted 7:21, fuel_exhausted 10:7, fuel_exhausted 4:3, fuel_exhausted 10:7, fuel_exhausted 8:3, fuel_exhausted 14:6, result" }
+    }
+}
+
 test "operators trap like the official compiler" {
     provide { std.Unsafe } {
         provide { Memory, Code } {

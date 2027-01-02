@@ -29,7 +29,7 @@ test "a result is written in the form of its type" {
     }
 }
 
-test "a trap is named and gives its own exit code" {
+test "a trap is named with its place and gives its own exit code" {
     provide { std.Unsafe } {
         provide { jit_blood.Memory, jit_blood.Code } {
             for case in [
@@ -37,7 +37,7 @@ test "a trap is named and gives its own exit code" {
             ] {
                 let (body, name) = case
                 let end = finished("fn main(d: [u8], n: u64) -> u64 {\n$body\n}", "", "", "run main.blood 1 --depth 5 --fuel 100")?
-                assert end.status == TRAPPED && end.out == "" && end.err == "trap: $name\n"
+                assert end.status == TRAPPED && end.out == "" && end.err == "trap: $name at main.blood:2:${if name == "fuel_exhausted" { "12" } else { "1" }}\n"
             }
         }
     }
@@ -82,7 +82,7 @@ test "the given fuel limits the program and not its host" {
             let host = "fn spin(n: u64) -> u64 { let s: u64 = 0; for i in 0..n { s += 1 }; s }"
             assert finished(program, host, "", "run main.blood 10 --host host.blood --fuel 21")?.out == "100\n"
             let end = finished(program, host, "", "run main.blood 10 --host host.blood --fuel 20")?
-            assert end.status == TRAPPED && end.err == "trap: fuel_exhausted\n"
+            assert end.status == TRAPPED && end.err == "trap: fuel_exhausted at main.blood:1:42\n"
         }
     }
 }

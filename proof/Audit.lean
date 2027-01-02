@@ -22,6 +22,7 @@ def audited : List Name :=
     ``BloodJit.CrossCheck.div_flags, ``BloodJit.CrossCheck.shl_agrees, ``BloodJit.CrossCheck.shr_agrees,
     ``BloodJit.CrossCheck.cond_agrees,
     ``BloodJit.encodeAll_loop, ``BloodJit.zeros_loop, ``BloodJit.fnsCode_loop,
+    ``BloodJit.stubsCode_loop,
     ``Certificate.parse, ``Certificate.check, ``main]
 
 /-- Every declaration of the modules `BloodJit.*` and `Certify`. -/

@@ -53,12 +53,12 @@ returns() {
   cmp /dev/null "$work/$name.err"
 }
 
-# Like `expect` for a program that ends with the trap `wanted`.
+# Like `expect` for a program that ends with the trap `wanted`, with or without its place.
 traps() {
   local name=$1 wanted=$2
   shift 2
   expect "$name" 101 "$@"
-  printf 'trap: %s\n' "$wanted" | cmp - "$work/$name.err"
+  printf 'trap: %s\n' "$wanted" | cmp - <(sed -E 's/ at .+:[0-9]+:[0-9]+$//' "$work/$name.err")
   cmp /dev/null "$work/$name.out"
 }
 
@@ -226,6 +226,7 @@ awk 'BEGIN { for (i = 0; i < 20000; i++) printf "ask %d 0 %d\nanswer 0\n", 49998
 traps request_fuel fuel_exhausted jit run "$work/requests.blood" 5 --host "$work/silent.blood" --fuel 9
 echo 'fn ask(i: u64) { let _ = 7 / (3 - i) }' >"$work/divides.blood"
 traps host_trap division_by_zero jit run "$work/requests.blood" 9 --host "$work/divides.blood"
+echo "trap: division_by_zero at $work/divides.blood:1:26" | cmp - "$work/host_trap.err"
 echo 'fn ask(i: u64) { x }' >"$work/broken.blood"
 refuses broken_host "$work/broken.blood:1:18: unknown name \`x\`" jit run "$work/requests.blood" 9 --host "$work/broken.blood"
 echo 'fn ask(i: u64) { let a = i; let b = a; let c = b; let d = c; let e = d; let f = e; let g = f; let h = g; let j = h; let k = j; let l = k; let m = l; let _ = m }' >"$work/wide.blood"

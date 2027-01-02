@@ -370,6 +370,11 @@ def doubled (count : Nat) : List String :=
   ["jit-blood 3", "entry 0", "lit 5"] ++ (List.range count).map (fun i => s!"seq {i} {i}") ++
     [s!"fn 0 0 {count}", "code 00"]
 
+/-- A large tree inside of a deep one. Its size takes one pass, and not one for each level. -/
+def towering (count depth : Nat) : List String :=
+  ["jit-blood 3", "entry 0", "lit 5"] ++ (List.range count).map (fun i => s!"seq {i} {i}") ++
+    (List.range depth).map (fun i => s!"at {count + i}") ++ [s!"fn 0 0 {count + depth}", "code 00"]
+
 /-- Functions whose locals would need gigabytes of code. -/
 def padded (count : Nat) : List String :=
   ["jit-blood 3", "entry 0", "lit 5"] ++ List.replicate count "fn 0 1048573 0" ++ ["code 00"]
@@ -383,10 +388,14 @@ def nested (depth : Nat) : List String :=
 
 #guard verdict (nested 1000)
 #guard !verdict (nested 1001)
-#guard imageLength sampleProgram == ((assemble sampleProgram 0).getD []).length
+#guard [sampleProgram, askingProgram].all fun p => imageLength p == ((assemble p 0).getD []).length
 #guard !verdict (padded 1000)
 #guard verdict (crowded 2000)
 #guard !verdict (doubled 100)
+#guard !verdict (towering 16 980)
+#guard (Sites.mk 600 #[(550, .fuel)]).trapAt .fuel 550 == 600
+#guard (Sites.mk 600 #[(550, .fuel)]).trapAt .fuel 540 == trapPos .fuel
+#guard (Sites.mk 600 #[(550, .fuel)]).trapAt .depth 550 == trapPos .depth
 
 end Tests
 

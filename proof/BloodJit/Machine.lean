@@ -6,11 +6,18 @@ import BloodJit.Layout
 
 namespace BloodJit
 
+/-- A branch to `pos` ends at the code for the trap `t`, either at once or through a stub that only
+changes `rcx`. -/
+def SiteAt (E : Env) (t : Trap) (pos : Nat) : Prop :=
+  pos < 2 ^ 31 ∧ (pos = trapPos t ∨
+    ∃ w is, At E pos (.movImm .rcx w :: .jmp (rel (trapPos t) (pos + 15)) :: is))
+
 /-- Facts about the code image and memory regions that never change during a run.
 `K` is the stack slot of the control block. -/
 structure Global (E : Env) (p : Prog) (K : Nat) : Prop where
   small : E.code.length < 2 ^ 31
-  fnAt : ∀ (f : Nat) (fn : Fn), p[f]? = some fn → At E (fnPos p f) (fn.code (fnPos p) trapPos (fnPos p f))
+  fnAt : ∀ (f : Nat) (fn : Fn), p[f]? = some fn → At E (fnPos p f) (fn.code (fnPos p) (sitePos p) (fnPos p f))
+  siteAt : ∀ (t : Trap) (pos : Nat), SiteAt E t (sitePos p t pos)
   fnFit : ∀ (f : Nat) (fn : Fn), p[f]? = some fn →
     fn.arity ≤ fn.locals ∧ fn.arity < 2 ^ 20 ∧ fn.frame < 2 ^ 20 ∧ fn.frame ≤ p.frame
   finishAt : At E finishPos finishCode
@@ -33,7 +40,7 @@ structure Frame where
 def Frame.slot (fr : Frame) (i : Nat) : Nat := slotIdx fr.A fr.b i
 
 def Frame.labels (p : Prog) (fr : Frame) : Labels :=
-  { arity := fr.A, fnAt := fnPos p, trapAt := trapPos, epilogue := fr.ep }
+  { arity := fr.A, fnAt := fnPos p, trapAt := sitePos p, epilogue := fr.ep }
 
 structure Frame.Ok (p : Prog) (K : Nat) (fr : Frame) : Prop where
   arity : fr.A ≤ fr.L

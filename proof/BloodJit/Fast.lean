@@ -65,7 +65,8 @@ theorem assembleFast_eq (p : Prog) (main : Nat) : assembleFast p main = assemble
   simp only [assembleFast, assemble, startsOnto_eq, Array.empty_append, position_eq]
 
 /-- Length of the image, known without generating it. -/
-def imageLength (p : Prog) : Nat := (startsOnto #[] p fnBase).back?.getD 0
+def imageLength (p : Prog) : Nat :=
+  (startsOnto #[] p fnBase).back?.getD 0 + 15 * (p.map (siteCount ·.body)).sum
 
 def wfFast (p : Prog) : Bool :=
   let table := p.toArray

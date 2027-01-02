@@ -1,0 +1,365 @@
+namespace cases
+
+struct Pair { left: u64, right: u64 }
+
+enum Shape { Dot, Line(u64) }
+
+pub fn sums(a: u64, b: u64) -> u64 {
+    a +
+        b * 3 -
+        (b -
+            5)
+}
+
+pub fn in_parentheses(a: u64, b: u64) -> u64 {
+    2 * (
+        a -
+            b
+    ) + 7
+}
+
+pub fn group_in_front(a: u64, b: u64) -> u64 {
+    (
+        a + 1
+    ) - b
+}
+
+pub fn divides(a: u64, b: u64) -> u64 {
+    1 +
+        100 /
+            (a % b)
+}
+
+pub fn shifts(a: u64, b: u64) -> u64 {
+    let x = a |
+        1 <<
+            b
+    x +
+        1
+}
+
+pub fn bytes(a: u8, b: u8) -> u8 {
+    let x = a +
+        b
+    let y = 9 *
+        x
+    y >>
+        b
+}
+
+pub fn untyped(n: u64) -> u64 {
+    let x: u64 =
+        (if n > 5 { 1 } else { 9 }) -
+            3
+    x
+}
+
+pub fn assigns(n: u64) -> u64 {
+    let x = n
+    x -=
+        4
+    x *= x -
+        6
+    x
+}
+
+pub fn reads_context(d: [u8], n: u64) -> u64 {
+    1 +
+        d[
+            n
+        ].to_u64() +
+        d[
+            n + 1].to_u64()
+}
+
+pub fn cuts(d: [u8], n: u64) -> u64 {
+    let t: [u8] = d[
+        n..
+    ]
+    t[1..
+        3].len() +
+        t[2].to_u64()
+}
+
+pub fn lists(n: u64) -> u64 {
+    let v: Vec<u64> = [1, 2, 3]
+    let x = 10 +
+        v[
+            n
+        ]
+    v[
+        n - 1
+    ] = 5
+    v[n + 1] +=
+        x
+    x + v[0]
+}
+
+pub fn read_last(d: [u8], n: u64) -> u64 {
+    let t: [u8] = d[1..]
+    let b = t[n] ==
+        9 /
+            (n - 3).to_u8()
+    if b { 1 } else { 2 }
+}
+
+pub fn branches(n: u64) -> u64 {
+    if n -
+        1 == 0 {
+        n - 2
+    } else if n > 5 &&
+        100 /
+            (n - 7) > 3 {
+        4
+    } else {
+        20 -
+            n * 5
+    }
+}
+
+pub fn loops(n: u64) -> u64 {
+    let s: u64 = 9
+    for i in n -
+        1..8 {
+        s -=
+            i
+    }
+    while s / n > 0 {
+        s = s -
+            2
+    }
+    s
+}
+
+fn lowers(a: u64, b: u64) -> u64 {
+    a -
+        b
+}
+
+pub fn calls(n: u64) -> u64 {
+    lowers(
+        n,
+        lowers(5, n)
+    ) +
+        lowers(
+            4 / n,
+            1
+        )
+}
+
+pub fn holes(n: u64) -> u64 {
+    let s = "a${n - 1}b${8 /
+        (n - 2)}"
+    s.len() -
+        3
+}
+
+pub fn fields(n: u64) -> u64 {
+    let p = Pair {
+        left: n -
+            1
+        right: 7 /
+            (n - 2)
+    }
+    p.right -=
+        2
+    p.left +
+        p.right - 5
+}
+
+pub fn arms(n: u64) -> u64 {
+    let s = if n > 2 { Shape.Line(n) } else { Shape.Dot }
+    match n -
+        1 {
+        0 => 7 - n * 8
+        _ => match s {
+            .Dot => 1 -
+                n
+            .Line(m) => 9 /
+                (m - 4)
+        }
+    }
+}
+
+pub fn falls_back(n: u64) -> u64 {
+    let o: Option<u64> = if n > 4 { .Some(n -
+        6) } else { .None }
+    o ??
+        3 -
+            n
+}
+
+pub fn in_library(d: [u8], n: u64) -> u64 {
+    let s = "x"
+    s.push_byte(
+        (n + 120).to_u8()
+    )
+    d.find_byte(
+        n,
+        3,
+        'a'
+    )
+}
+
+pub fn from_host(n: u64) -> u64 {
+    1 +
+        asked(n)
+}
+
+pub fn nested_groups(a: u64, b: u64) -> u64 {
+    (
+        (
+            a - b
+        ) * 3
+        + (
+            a *
+                b - 9)
+    )
+}
+
+pub fn group_operands(d: [u8], v: u64, n: u64) -> u64 {
+    let c: [u8] = d
+    let l: Vec<u64> = [v, 2]
+    1 + (
+        c[
+            n
+        ]).to_u64() + (
+
+        l[n] * (v + 1)
+    ) + ~(
+        v - n) % (
+        (
+            n)
+    ) + (
+        d[n + 1].to_u64() +
+            l[n - 1])
+}
+
+pub fn group_choices(a: u64, n: u64) -> u64 {
+    let o: Option<u64> = if n > 4 { .Some(n) } else { .None }
+    let x = (
+        o ??
+            a - n
+    )
+    let y = (
+        if a > 9 {
+            a - 10 } else { n - 3 }
+    )
+    if (
+        a > 1 &&
+            a - 2 > n
+    ) || !(
+        a - n
+            == 1) { x } else { x + y }
+}
+
+pub fn join_elements(d: [u8], a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 1]
+    let t: [u8] = d[1..]
+    let x = l[a + 1] *
+        l[b + 1]
+    let y = l[a] +
+        l[l[b]]
+    let z = (
+        t[a]) ^ (
+        d[b + 1])
+    let w = d[a] &
+        t[l[
+            b + 0]]
+    x + y +
+        z.to_u64() + w.to_u64()
+}
+
+pub fn compare_elements(d: [u8], a: u64, b: u64) -> u64 {
+    let l: Vec<u8> = [1, 0, 2]
+    let t: [u8] = d[1..]
+    if t[a + 1] ==
+        d[b + 1] { return 1 }
+    if l[a] <
+        l[l[b].to_u64()] { return 2 }
+    if d[
+        a] > l[
+        b] { return 3 }
+    4
+}
+
+pub fn change_elements(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 1]
+    l[a] +=
+        l[b + 1]
+    l[
+        b] *=
+        l[l[a] % 4]
+    l[a] =
+        l[b]
+    l[0] * 100 + l[1] * 10 + l[2]
+}
+
+pub fn nested_number(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 7]
+    l[a] +
+        l[l[b]]
+}
+
+pub fn nested_byte(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 1]
+    let w: Vec<u8> = [2, 0, 7]
+    l[a] +
+        l[w[b]]
+}
+
+pub fn nested_in_text(d: [u8], a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 9]
+    let t: [u8] = d[1..]
+    if t[a] ==
+        d[
+            l[l[b]]] { 1 } else { 2 }
+}
+
+pub fn nested_in_input(d: [u8], a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 9]
+    let t: [u8] = d[1..]
+    if d[a] <
+        t[l[b]] { 2 } else { 3 }
+}
+
+pub fn nested_input_byte(d: [u8], a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 9]
+    l[a] +
+        l[d[b] % 8]
+}
+
+pub fn nested_plain_byte(d: [u8], a: u64, b: u64) -> u64 {
+    let t: [u8] = d[3..]
+    if t[a] >
+        t[t[b]] { 2 } else { 3 }
+}
+
+pub fn nested_change(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 7]
+    l[a] +=
+        l[l[b]]
+    l[a]
+}
+
+pub fn nested_byte_change(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 7]
+    let w: Vec<u8> = [2, 0, 7]
+    l[a] +=
+        l[w[b]]
+    l[a]
+}
+
+pub fn nested_target(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 7]
+    l[l[a]] =
+        l[b + 1]
+    l[0] * 100 + l[2]
+}
+
+pub fn nested_target_change(a: u64, b: u64) -> u64 {
+    let l: Vec<u64> = [2, 0, 7]
+    l[l[a]] *=
+        l[b + 1]
+    l[0] * 100 + l[2]
+}
