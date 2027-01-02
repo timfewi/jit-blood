@@ -2266,6 +2266,21 @@ test "only a text of its own gets into a list" {
     assert std.text.join(wrong, "\n") == ""
 }
 
+test "a parameter shows a text of its list without a declared type" {
+    for case in [("x.len()", "accepted"), ("let y: [u8] = x; y.len()", "accepted"), ("x.push(\"b\"); 1", "only a `str` variable with a text of its own can"), ("let w: Vec<str> = [x]; w.len()", "write `.clone()` behind it"), ("v.push(\"b\"); 1", "this list cannot be changed")] {
+        let (body, expected) = case
+        assert refusal("fn main() { }\nfn f(v: Vec<str>) -> u64 { let x = v[0]; $body }").ends_with(expected)
+    }
+    assert refusal("fn main() { }\nfn f(mut v: Vec<str>) -> u64 { let x = v[0]; x.len() }").contains("cannot take the text of another one")
+}
+
+test "only the function `join` of `std.text` builds a text" {
+    for case in [("fn main(join: str) -> u64 { join.len() }", false), ("fn join(s: str) -> u64 { s.len() }\nfn main(s: str) -> u64 { join(s) }", false), ("fn main(v: str) -> u64 { let w: Vec<str> = []; std.text.join(w, v).len() }", true)] {
+        let (source, expected) = case
+        assert may_append(source, tokenize(source)?.list) == expected
+    }
+}
+
 test "only programs with lists of texts let a search look at lists" {
     for case in [("let v: Vec<u64> = [n]\nlet t = \"$$n\"", false), ("let v: Vec<str> = []", true), ("let v = Vec.new<str>()", true), ("let w: Vec<u64> = [n]; let v = w.clone(); v.push(n)", false)] {
         let (body, expected) = case

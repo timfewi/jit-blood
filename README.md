@@ -304,8 +304,8 @@ which copies nothing here. Blood would move some of them, as in `v.push(t)`, `[t
 `v[0] = t`, which the JIT refuses. While a `[u8]` variable shows a text of a list, the list
 cannot change, even if nothing uses the variable afterwards. A text of the list cannot grow
 in its place, as in `v[0].push("x")`. Blood takes no `v.get(i) ?? "a"` or `v.pop() ?? "a"` as
-a `[u8]`, so give that text to a variable first. Without a declared type `let x = v[0]` is
-refused, so write `let x: [u8] = v[0]` to only look at the text.
+a `[u8]`, so give that text to a variable first. Write `let x: [u8] = v[0]` to only look at
+the text. Without the type `let x = v[0]` is refused, unless `v` is a parameter without `mut`.
 
 Blood reads `v[i]` in front of an arithmetic operator or a comparison first but checks its
 bounds after computing the other operand. If that is an element as well, Blood computes its

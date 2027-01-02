@@ -85,3 +85,7 @@ with_structs 12
 handed 0
 handed 4
 handed 12
+looked_at 0
+looked_at 1
+looked_at 2
+looked_at 3

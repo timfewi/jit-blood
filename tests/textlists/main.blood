@@ -96,4 +96,8 @@ pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.I
     if run == 84 { show(handed(0)?)? }
     if run == 85 { show(handed(4)?)? }
     if run == 86 { show(handed(12)?)? }
+    if run == 87 { std.sys.Stdio.write_out("${looked_at(0)}\n")? }
+    if run == 88 { std.sys.Stdio.write_out("${looked_at(1)}\n")? }
+    if run == 89 { std.sys.Stdio.write_out("${looked_at(2)}\n")? }
+    if run == 90 { std.sys.Stdio.write_out("${looked_at(3)}\n")? }
 }

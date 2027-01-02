@@ -311,3 +311,11 @@ pub fn handed(n: u64) -> str fails { std.Overflow } {
     w.push(v.pop() ?? "-")
     std.text.join(w, "|")
 }
+
+fn size_of(v: Vec<str>, i: u64) -> u64 {
+    let x = v[i]
+    let y: [u8] = x
+    if x == "$i" { 0 } else { y.len() + x.len() }
+}
+
+pub fn looked_at(n: u64) -> u64 { size_of(["long", "1", ""], n) }

@@ -4932,11 +4932,13 @@ priv fn has_holes(tokens: [Token]) -> bool {
 priv fn may_append(source: str, tokens: [Token]) -> bool {
     let appends = false
     let has_text = false
-    for t in tokens {
+    for i in 0..tokens.len() {
+        let t = tokens[i]
         if t.kind == .Text { has_text = true }
         if t.kind != .Name { continue }
         let name = source[t.from..t.to]
-        if name == "push" || name == "push_byte" || name == "push_u64" || name == "join" { appends = true }
+        if name == "push" || name == "push_byte" || name == "push_u64" { appends = true }
+        if name == "join" && i > 1 && source[tokens[i - 1].from..tokens[i - 1].to] == "." && source[tokens[i - 2].from..tokens[i - 2].to] == "text" { appends = true }
         if name == "str" || name == "to_str" || name == "from_utf8_slice" { has_text = true }
     }
     appends && has_text

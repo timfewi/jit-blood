@@ -358,7 +358,11 @@ priv fn Generator.made(mut g: Generator, k: Kind, depth: u64) -> str {
     let less = if depth == 0 { 0 } else { depth - 1 }
     g.still += 1
     defer g.still -= 1
-    "made_${kind_name(element(k))}(${g.other(element(k), less)}, ${g.expression(.U64, less)})"
+    let first = g.other(element(k), less)
+    if k == .ListText { g.calm += 1 }
+    let second = g.expression(.U64, less)
+    if k == .ListText { g.calm -= 1 }
+    "made_${kind_name(element(k))}($first, $second)"
 }
 
 /// A struct in parentheses where it could end a condition. A text cannot leave its variable.
@@ -478,7 +482,7 @@ priv fn Generator.source(mut g: Generator, k: Kind, depth: u64) -> str {
     for v in g.variables {
         if v.id == x && (v.shown || g.calm > 0) { return "$x.clone()" }
     }
-    x
+    if k == .Name && x.ends_with("]") { "$x.clone()" } else { x }
 }
 
 /// A question about the variant of an enum. The caller forgets the variables that it binds.
@@ -845,8 +849,8 @@ priv fn Generator.change(mut g: Generator) {
     if k == .ListText { g.line(shortened(id)) }
 }
 
-/// Keeps the texts of a list from growing without a limit in a loop.
-priv fn shortened(id: str) -> str { "if std.text.join($id, \"\").len() > 90 { $id.clear() }" }
+/// Keeps a list of texts from growing without a limit in a loop, also one of empty texts.
+priv fn shortened(id: str) -> str { "if $id.len() > 9 || std.text.join($id, \"\").len() > 90 { $id.clear() }" }
 
 /// An element of a list of texts that is only read.
 priv fn Generator.word(mut g: Generator, depth: u64) -> Option<str> {
@@ -1021,7 +1025,7 @@ priv fn Generator.shown(mut g: Generator, depth: u64) -> str {
 
 /// A `str` that is no variable.
 priv fn Generator.new_text(mut g: Generator, depth: u64) -> str {
-    if !g.apart && g.chance(12) { return g.item(.Text, if depth == 0 { 0 } else { depth - 1 }) }
+    if !g.apart && depth > 0 && g.chance(15) { return g.item(.Text, depth - 1) }
     if !g.apart && depth > 0 && g.chance(5) { return "std.text.join(${g.list(.ListText, depth - 1)}, ${g.literal(.Text)})" }
     let form = g.pick(10)
     if form < 4 && depth > 0 { return g.shown(depth) }
