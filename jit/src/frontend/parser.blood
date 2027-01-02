@@ -3476,7 +3476,7 @@ priv fn Parser.struct_member(mut p: Parser, v: Value, index: u64) -> Value fails
     let i = p.field(index, name, 0, "", [])?
     let ty = p.errors[index].types[i]
     let offset = p.layouts[index].offsets[i]
-    if v.place is .Some(slot) && p.binding_of(slot) is .Some(binding) { return p.read(Spot { binding, slot: slot + offset, ty }, v.from) }
+    if v.place is .Some(slot) && p.holder_of(slot) is .Some(binding) { return p.read(Spot { binding, slot: slot + offset, ty }, v.from) }
     let node = v.node
     if p.width(ty) > 1 {
         let slot = p.hidden_slots(p.width(v.ty))
@@ -4404,8 +4404,13 @@ priv fn Parser.each_byte(mut p: Parser, name: str, text: u64) -> Value fails { S
 
 /// The variable with a slot if it can change.
 priv fn Parser.binding_of(p: Parser, slot: u64) -> Option<u64> {
+    if p.holder_of(slot) is .Some(b) && p.bindings[b].mutable { .Some(b) } else { .None }
+}
+
+/// The variable, parameter or name from a pattern with a slot.
+priv fn Parser.holder_of(p: Parser, slot: u64) -> Option<u64> {
     for i in 0..p.bindings.len() {
-        if p.bindings[i].mutable && p.bindings[i].slot is .Some(first) && slot >= first && slot < first + p.width(p.bindings[i].ty) { return .Some(i) }
+        if p.bindings[i].slot is .Some(first) && slot >= first && slot < first + p.width(p.bindings[i].ty) { return .Some(i) }
     }
     .None
 }

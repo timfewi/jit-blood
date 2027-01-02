@@ -1708,3 +1708,4 @@ check refutable_let | 5:16: a name with a capital letter in front is a constant 
 check non_exhaustive_match | 5:48: a name with a capital letter in front is a constant in a pattern, which is not supported here; bind a name like `x` and compare it
 check untyped_literal | 4:10: give the numbers in this `if` or `match` a type, for example 5u64
 check untyped_literal | 4:13: give the numbers in this `if` or `match` a type, for example 5u64
+access live_view | 9:5: `v` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that

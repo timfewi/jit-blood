@@ -8477,3 +8477,13 @@ r
 let r: u64 = 1
 for i in 0..(match n > 1 { true | false => { 3 } }) { r += i }
 r
+=== file
+struct P { k: u64 = 1, s: str = "a" }
+enum W { One(P), No }
+fn main(n: u64) -> u64 {
+    let w: W = .One(P { s: "x$n" })
+    let .One(p) = w else { return 1 }
+    let v: [u8] = p.s
+    match (p).s { _ => () }
+    v.len()
+}
