@@ -234,7 +234,7 @@ test "the longest pass takes one branch of two" {
     let short = p.add(.Lit(1))
     let long = p.add(.CtxAt(short))
     let condition = p.add(.CndTerm(short))
-    let bodies: Vec<(Node, u64)> = [(.Lit(1), 10), (.Ite(condition, long, short), 19 + 24 + 5), (.Ite(condition, short, long), 19 + 24), (.Seq(long, long), 48), (.Loop(condition, long), 45 + 19 + 24)]
+    let bodies: Vec<(Node, u64)> = [(.Lit(1), 10), (.Ite(condition, long, short), 19 + 24 + 5), (.Ite(condition, short, long), 19 + 24), (.Seq(long, long), 48), (.Loop(condition, long), 1 + 19 + 24)]
     p.functions.push(Function { name: "main", arity: 0, locals: 3, body: 0 })
     for case in bodies {
         let (node, bytes) = case
@@ -243,7 +243,25 @@ test "the longest pass takes one branch of two" {
         assert p.longest_pass() <= p.function_size(0)
     }
     p.functions.push(Function { name: "short", arity: 0, locals: 0, body: short })
-    assert p.longest_pass() == 27 + 88
+    assert p.longest_pass() == 28 + 19 + 24
+}
+
+test "the longest pass leaves the passes of inner loops to their own fuel" {
+    let p = Program.new([])
+    let short = p.add(.Lit(1))
+    let long = p.add(.CtxAt(short))
+    let condition = p.add(.CndTerm(short))
+    p.functions.push(Function { name: "main", arity: 0, locals: 3, body: 0 })
+    let inner = p.add(.Loop(condition, long))
+    let outer = p.add(.Loop(condition, p.add(.Seq(inner, short))))
+    let twice = p.add(.Seq(outer, outer))
+    let looped_condition = p.add(.Loop(p.add(.CndTerm(inner)), short))
+    let bodies: Vec<(u64, u64)> = [(inner, 28 + 19 + 24), (outer, 28 + 19 + 17 + 10), (twice, 28 + 19 + 17 + 10), (p.add(.Seq(twice, long)), 27 + 2 * 17 + 24), (looped_condition, 28 + 19 + 24), (p.add(.Ite(condition, outer, long)), 28 + 19 + 17 + 10)]
+    for case in bodies {
+        let (body, bytes) = case
+        p.functions[0].body = body
+        assert p.longest_pass() == bytes
+    }
 }
 
 test "an empty program has no frame and no code" {
