@@ -30,14 +30,23 @@ Check the proof, certify a program and compare random programs with the official
 compiler:
 
 ```sh
-(cd proof && lake build)
+just verify-lean
 build/jit-blood certificate examples/primes.blood 100 --observe > build/primes.cert
 proof/.lake/build/bin/certify build/primes.cert
 blood build jit_blood_cli.fuzz.main -o build/fuzz
+python3 scripts/certificates.py
 scripts/differential.sh
 scripts/limits.sh
 scripts/acceptance.sh
 ```
+
+`just verify` runs both stages of CI. `just verify-lean` builds the proof and checker,
+audits the axioms and uses `leanchecker` to replay the checker and its imports in a fresh
+Lean kernel environment, even when GitHub restores the build from the cache.
+`just verify-tests` runs the Blood checks and tests, the comparisons above and the flake
+check. `just certificates` runs the certificate tests alone. They flip each bit in turn
+in one image with two host calls and check that the checker reports the exact byte.
+They also change the recorded inputs, requests, answers, outcome and remaining fuel.
 
 `run` takes the arguments of the entry function. `--entry NAME` selects another function
 than `main`, `--context FILE` fills its `[u8]` or `str` parameter with up to 1 GiB, and
@@ -514,7 +523,12 @@ The theorem is about `assemble` in Lean. The Blood code generator is a second im
 of the same function, and it is not verified itself. The link is a certificate per program:
 `jit-blood certificate` writes the lowered program and the emitted bytes, and
 [Certify.lean](proof/Certify.lean) accepts them only if they equal the verified compiler's
-output. `--observe` adds a recorded run with all requests and answers, which the checker
+output. `Certificate.check_sound` proves that a successful check of a parsed certificate
+implies this equality, a well-formed program and consistent argument counts for host
+functions. By `Certificate.code_unique`, any two accepted certificates with the same
+lowered functions and entry have identical machine code.
+
+`--observe` adds a recorded run with all requests and answers, which the checker
 replays in the reference interpreter, once for each request. If a function of the host traps
 or needs too much memory, the record ends with its call, and the certificate does not tell
 why. It also ends with a request if the runtime ends the run for lack of memory or fuel. If
@@ -595,6 +609,7 @@ reproduces.
 | [jit/src/runtime](jit/src/runtime)                 | Executable memory and the call into the code        |
 | [cli/src](cli/src)                                 | Command line and generator for random programs      |
 | [proof](proof)                                     | Lean model, compiler, proof and certificate checker |
+| [scripts/certificates.py](scripts/certificates.py) | Checks of changed machine code and recorded runs    |
 | [scripts/differential.sh](scripts/differential.sh) | Comparison with the official compiler               |
 | [scripts/limits.sh](scripts/limits.sh)             | Certificates at the limits of the JIT               |
 | [scripts/acceptance.sh](scripts/acceptance.sh)     | Programs that both compilers have to refuse         |

@@ -64,13 +64,16 @@ the skill of the new compiler to the agents. A checkout can have the local recip
 ## Checks
 
 Run `just` for a list of the recipes. Use `just test` while editing and `just check` before
-handing off. `just verify` adds release tests, builds, the proof, the limits, the refused
-programs, the comparison and the flake check, and belongs before every release and merge.
+handing off. `just verify` runs both stages of CI and belongs before every release and merge.
+`just verify-lean` builds the proof and checker, runs the axiom audit and replays the
+proof in a fresh Lean kernel environment. `just verify-tests` includes `just check`,
+release tests, builds, certificate mutations, the limits, the refused programs, the
+comparison and the flake check.
 `nix develop` provides all tools for them. A checkout can have a pre-commit hook in `.githooks`
 that runs `just check` and enters that shell by itself. Do not bypass it. The repository does
 not contain it, and a linked worktree has no such directory. Run `just check` there by hand.
 
-GitHub runs `just verify` for every pull request. One that changes only Markdown files,
+GitHub runs both stages on Ubuntu 26.04 for every pull request. One that changes only Markdown files,
 `LICENSE`, texts in `licenses`, `.editorconfig` or `.gitignore` passes without the checks. A
 push to `main` runs only if `proof`, `flake.nix` or `flake.lock` changed, to fill the cache of
 the built proof. `main` is protected: it only takes commits that are up to date with it and have
