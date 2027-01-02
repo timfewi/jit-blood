@@ -2657,8 +2657,9 @@ priv fn Parser.bind_parts(mut p: Parser, index: u64, names: Vec<(str, u64)>, slo
 }
 
 /// Notes that the last variable shows a text of the matched value. Its text ends with it like
-/// that of a `str` variable, unless it belongs to a parameter. An older name at its position has
-/// ended, so nothing shows a text through that one any more.
+/// that of a `str` variable, unless it belongs to a parameter. A text that belongs to no variable
+/// is the name's own. An older name at its position has ended, so nothing shows a text through
+/// that one any more.
 priv fn Parser.note_part(mut p: Parser, lender: Lender, origin: u32) {
     let b = p.bindings.len() - 1
     if b < 64 {
@@ -2666,7 +2667,8 @@ priv fn Parser.note_part(mut p: Parser, lender: Lender, origin: u32) {
     }
     p.bindings[b].is_part = true
     p.bindings[b].depth = p.loops.len()
-    p.bindings[b].lender = Lender { level: if lender.level == 0 { 0 } else { own_lender(b).level }, variables: lender.variables, parts: lender.parts | variable_bit(b) }
+    let variables = if lender.level != 0 && lender.variables == 0 { variable_bit(b) } else { lender.variables }
+    p.bindings[b].lender = Lender { level: if lender.level == 0 { 0 } else { own_lender(b).level }, variables, parts: lender.parts | variable_bit(b) }
     p.bindings[b].origin = if origin == NOWHERE { SOMEWHERE } else { origin }
 }
 

@@ -8487,3 +8487,29 @@ fn main(n: u64) -> u64 {
     match (p).s { _ => () }
     v.len()
 }
+=== file
+fn keep(t: [u8], n: u64) -> [u8] { if n > 9 { t[1..] } else { t } }
+pub fn main() -> u64 {
+    match "abc" {
+        a => {
+            let t: [u8] = a
+            keep(t, match a { _ => 0u64 }).len()
+        }
+    }
+}
+=== file
+fn size(t: [u8], n: u64) -> u64 { t.len() + n }
+pub fn main() -> u64 {
+    match "abc" {
+        a => size(a, match a { "x" => 1u64, _ => 0 })
+    }
+}
+=== file
+pub fn main() -> u64 {
+    match "abc" {
+        a => {
+            let t: [u8] = a
+            t[match a { _ => 0u64 }].to_u64()
+        }
+    }
+}

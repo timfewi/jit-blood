@@ -1709,3 +1709,6 @@ check non_exhaustive_match | 5:48: a name with a capital letter in front is a co
 check untyped_literal | 4:10: give the numbers in this `if` or `match` a type, for example 5u64
 check untyped_literal | 4:13: give the numbers in this `if` or `match` a type, for example 5u64
 access live_view | 9:5: `v` shows the text of a variable that may have changed or that another pattern looked at; write `.clone()` in front of that
+access live_view | 7:41: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 5:52: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
+access live_view | 6:36: this expression changes or moves a `str` variable whose text is in use; do that in a statement of its own
